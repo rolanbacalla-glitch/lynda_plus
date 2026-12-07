@@ -319,7 +319,7 @@ const AdminPlatformIntegrationsTab: React.FC<AdminPlatformIntegrationsTabProps> 
               <ArrowUpRight className="w-3.5 h-3.5" />
             </Link>
             <Link
-              to="/dashboard/settings"
+              to="/dashboard/settings/team"
               className="inline-flex items-center gap-1 font-semibold text-[var(--sys-primary)] hover:underline"
             >
               <span>Team &amp; Billing Settings</span>

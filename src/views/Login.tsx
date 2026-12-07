@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -42,16 +42,33 @@ const Login: React.FC = () => {
   const navigate = useNavigate();
   const selectedPlan = searchParams.get('plan');
 
+  const enteringDemoRef = useRef(false);
+
   const isPendingVerification = Boolean(
     auth.currentUser && !auth.isDemoMode && !auth.currentUser.emailVerified
   );
 
-  // Visiting /login while in Demo Mode exits and resets the demo sandbox
+  const { isDemoMode, logout } = auth;
+
+  // Visiting /login while already in Demo Mode exits and resets the demo sandbox
+  // (skipped when the user just clicked "Preview Demo Workspace" on this page)
   useEffect(() => {
-    if (auth.isDemoMode) {
-      void auth.logout();
+    if (isDemoMode && !enteringDemoRef.current) {
+      void logout();
     }
-  }, [auth]);
+  }, [isDemoMode, logout]);
+
+  // Redirect already-verified real users straight to the workspace
+  useEffect(() => {
+    if (
+      auth.currentUser &&
+      !auth.isDemoMode &&
+      auth.currentUser.emailVerified &&
+      searchParams.get('verified') !== '1'
+    ) {
+      navigate('/dashboard', { replace: true });
+    }
+  }, [auth.currentUser, auth.isDemoMode, navigate, searchParams]);
 
   // Countdown timer for verification email resend button
   useEffect(() => {
@@ -277,10 +294,12 @@ const Login: React.FC = () => {
       setError('');
       setNotice('');
       setLoading(true);
+      enteringDemoRef.current = true;
       window.sessionStorage.setItem('lyndaplus_pre_demo_theme', theme);
       await auth.loginAsDemo();
       navigate('/dashboard');
     } catch (err: unknown) {
+      enteringDemoRef.current = false;
       setError(getFriendlyErrorMessage(err instanceof Error ? err.message : String(err)));
     } finally {
       setLoading(false);

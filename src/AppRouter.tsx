@@ -117,6 +117,7 @@ const AppRouter: React.FC = () => {
                     <Route path="inbox" element={<Inbox />} />
                     <Route path="sessions" element={<Sessions />} />
                     <Route path="tasks" element={<Tasks />} />
+                    <Route path="settings" element={<TeamSettings />} />
                     <Route path="settings/team" element={<TeamSettings />} />
                     <Route path="admin" element={<AdminConsole />} />
                   </Route>

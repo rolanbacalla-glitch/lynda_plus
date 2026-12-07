@@ -634,6 +634,7 @@ const DashboardLayout: React.FC = () => {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         onPurchase={handlePurchase}
+        userEmail={currentUser?.email || undefined}
       />
     </div>
   );

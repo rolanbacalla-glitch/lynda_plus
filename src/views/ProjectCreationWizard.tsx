@@ -64,6 +64,7 @@ const ProjectCreationWizard: React.FC = () => {
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [selectedStimulusUrl, setSelectedStimulusUrl] = useState<string>('');
   const localFileInputRef = useRef<HTMLInputElement | null>(null);
+  const publishedBlobRef = useRef<string | null>(null);
 
   const [geminiFinding, setGeminiFinding] = useState<GeminiBiasFinding | null>(null);
   const [auditingGemini, setAuditingGemini] = useState(false);
@@ -77,7 +78,11 @@ const ProjectCreationWizard: React.FC = () => {
 
   useEffect(() => {
     return () => {
-      if (localPreviewUrl && localPreviewUrl.startsWith('blob:')) {
+      if (
+        localPreviewUrl &&
+        localPreviewUrl.startsWith('blob:') &&
+        publishedBlobRef.current !== localPreviewUrl
+      ) {
         URL.revokeObjectURL(localPreviewUrl);
       }
     };
@@ -158,6 +163,9 @@ const ProjectCreationWizard: React.FC = () => {
         figmaUrl: isSafeFigmaUrl(figmaUrlInput) ? figmaUrlInput.trim() : undefined,
         exposureSeconds,
       });
+      if (resolvedStimulus.startsWith('blob:')) {
+        publishedBlobRef.current = resolvedStimulus;
+      }
       if (launchPreview) {
         navigate(`/dashboard/preview?study=${encodeURIComponent(created.id)}`);
       } else {

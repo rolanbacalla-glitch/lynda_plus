@@ -1381,7 +1381,9 @@ async function startServer() {
     return `http://localhost:${PORT}`;
   }
 
-  app.post('/api/stripe/checkout', aiRateLimiter, async (req, res) => {
+  const billingRateLimiter = createAiRateLimiter(30, 15 * 60 * 1000);
+
+  app.post('/api/stripe/checkout', billingRateLimiter, async (req, res) => {
     const body = (req.body || {}) as { packId?: unknown; userEmail?: unknown };
     const packId = typeof body.packId === 'string' ? body.packId.trim() : '';
     const pack = STRIPE_PACK_CATALOG[packId];
@@ -1401,8 +1403,8 @@ async function startServer() {
     const origin = resolveSafeBillingOrigin(req);
     const params = new URLSearchParams({
       mode: 'payment',
-      success_url: `${origin}/dashboard/settings?billing=success&pack=${encodeURIComponent(packId)}&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${origin}/dashboard/settings?billing=cancelled`,
+      success_url: `${origin}/dashboard/settings/team?billing=success&pack=${encodeURIComponent(packId)}&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}/dashboard/settings/team?billing=cancelled`,
       'line_items[0][price_data][currency]': 'gbp',
       'line_items[0][price_data][unit_amount]': String(pack.amountPence),
       'line_items[0][price_data][product_data][name]': `LyndaPlus ${pack.label}`,
@@ -1453,7 +1455,7 @@ async function startServer() {
   const STRIPE_SESSION_ID_RE = /^cs_(test|live)_[A-Za-z0-9_]{8,120}$/;
   const claimedStripeSessions = new Set<string>();
 
-  app.post('/api/stripe/verify-session', aiRateLimiter, async (req, res) => {
+  app.post('/api/stripe/verify-session', billingRateLimiter, async (req, res) => {
     const body = (req.body || {}) as { sessionId?: unknown };
     const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
 
@@ -1539,7 +1541,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/stripe/portal', aiRateLimiter, async (req, res) => {
+  app.post('/api/stripe/portal', billingRateLimiter, async (req, res) => {
     const body = (req.body || {}) as { userEmail?: unknown };
     const email =
       typeof body.userEmail === 'string' && body.userEmail.includes('@')
@@ -1588,7 +1590,7 @@ async function startServer() {
       const origin = resolveSafeBillingOrigin(req);
       const portalParams = new URLSearchParams({
         customer: customerId,
-        return_url: `${origin}/dashboard/settings`,
+        return_url: `${origin}/dashboard/settings/team`,
       });
 
       const portalRes = await fetch('https://api.stripe.com/v1/billing_portal/sessions', {

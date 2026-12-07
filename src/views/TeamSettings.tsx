@@ -89,6 +89,7 @@ const TeamSettings: React.FC = () => {
   } | null>(null);
   const [verifyingBilling, setVerifyingBilling] = useState(false);
   const [isInviteOpen, setIsInviteOpen] = useState(false);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<TeamMember['role']>('Editor');
   const [integrationConfig, setIntegrationConfig] = useState<IntegrationConfig>(() =>
@@ -375,19 +376,38 @@ const TeamSettings: React.FC = () => {
                         <option value="Editor">Editor</option>
                         <option value="Viewer">Viewer</option>
                       </select>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (window.confirm(`Remove ${member.name} from this workspace?`)) {
-                            removeTeamMember(member.id);
-                          }
-                        }}
-                        aria-label={`Remove ${member.name}`}
-                        title={`Remove ${member.name}`}
-                        className="w-9 h-9 rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)] inline-flex items-center justify-center text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-bg)] transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {confirmRemoveId === member.id ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              removeTeamMember(member.id);
+                              setConfirmRemoveId(null);
+                            }}
+                            className="h-9 px-2.5 text-xs font-semibold rounded-[var(--sys-radius-sm)] text-white cursor-pointer"
+                            style={{ backgroundColor: 'var(--sys-danger-fg)' }}
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRemoveId(null)}
+                            className="h-9 px-2.5 text-xs sys-btn-secondary cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRemoveId(member.id)}
+                          aria-label={`Remove ${member.name}`}
+                          title={`Remove ${member.name}`}
+                          className="w-9 h-9 rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)] inline-flex items-center justify-center text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-bg)] transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </>
                   ) : (
                     <span className="text-xs font-mono font-semibold text-[var(--sys-on-surface-secondary)] px-2.5 py-1.5 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)]">

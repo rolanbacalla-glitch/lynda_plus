@@ -288,6 +288,22 @@ const PublicStudyRunner: React.FC = () => {
             <div className="py-10 text-center text-sm text-[var(--sys-on-surface-muted)]">
               Loading research study...
             </div>
+          ) : !study ? (
+            <div className="py-8 text-center space-y-4">
+              <h1 className="text-xl font-semibold text-[var(--sys-on-surface)]">
+                Study Not Found or Closed
+              </h1>
+              <p className="text-sm text-[var(--sys-on-surface-muted)] max-w-md mx-auto">
+                We couldn&apos;t find an active study for this link. Double-check the URL shared by
+                your researcher or confirm the study is currently Live.
+              </p>
+              <Link
+                to="/"
+                className="inline-flex items-center gap-2 rounded-lg bg-[var(--sys-primary)] px-4 py-2 text-sm font-medium text-white no-underline"
+              >
+                Return to LyndaPlus
+              </Link>
+            </div>
           ) : isStudyClosed ? (
             <div className="py-8 text-center space-y-4">
               <h1 className="text-xl font-semibold text-[var(--sys-on-surface)]">
