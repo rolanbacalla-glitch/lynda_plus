@@ -2,16 +2,20 @@ import React, { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   Check,
   CheckCircle2,
   Eye,
   ImagePlus,
   Layers,
   Loader2,
+  Plus,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Wand2,
 } from 'lucide-react';
 import { auditResearchQuestion } from '../data/biasAnalyzer';
@@ -41,6 +45,19 @@ const METHODS: { value: StudyMethod; desc: string }[] = [
   { value: 'Usability Study', desc: 'Multi-task walkthrough combining screen behaviour and open feedback.' },
 ];
 
+interface DraftQuestion {
+  id: string;
+  text: string;
+}
+
+const MAX_QUESTIONS = 50;
+
+const QUICK_QUESTION_TEMPLATES = [
+  'Walk me through what you expected to happen at this step.',
+  'Was anything unclear, missing, or surprising on this screen?',
+  'How would you explain this feature to a colleague in one sentence?',
+];
+
 const ProjectCreationWizard: React.FC = () => {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [name, setName] = useState('Workspace Billing Clarity Audit');
@@ -48,9 +65,13 @@ const ProjectCreationWizard: React.FC = () => {
     'Validate whether returning admins understand seat proration before confirming an annual upgrade.'
   );
   const [method, setMethod] = useState<StudyMethod>('Usability Study');
-  const [question, setQuestion] = useState(
-    'Explain how much you enjoyed reviewing the new subscription checkout screen.'
-  );
+  const [questions, setQuestions] = useState<DraftQuestion[]>([
+    {
+      id: 'q-1',
+      text: 'Explain how much you enjoyed reviewing the new subscription checkout screen.',
+    },
+  ]);
+  const nextQuestionIdRef = useRef(2);
   const [exposureSeconds, setExposureSeconds] = useState(5);
   const [targetParticipants, setTargetParticipants] = useState(25);
   const [privacyShield, setPrivacyShield] = useState(true);
@@ -74,7 +95,9 @@ const ProjectCreationWizard: React.FC = () => {
   } | null>(null);
   const localFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [geminiFinding, setGeminiFinding] = useState<GeminiBiasFinding | null>(null);
+  const [geminiFindingsById, setGeminiFindingsById] = useState<
+    Record<string, GeminiBiasFinding>
+  >({});
   const [auditingGemini, setAuditingGemini] = useState(false);
   const [geminiAuditError, setGeminiAuditError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
@@ -84,7 +107,75 @@ const ProjectCreationWizard: React.FC = () => {
   const { isDemoMode, currentUser } = useAuth();
   const navigate = useNavigate();
 
-  const audit = useMemo(() => auditResearchQuestion(question), [question]);
+  const questionAudits = useMemo(
+    () =>
+      questions.map((item) => ({
+        item,
+        audit: auditResearchQuestion(item.text),
+      })),
+    [questions]
+  );
+
+  const nonEmptyQuestions = useMemo(
+    () => questions.map((q) => q.text.trim()).filter((t) => t.length > 0),
+    [questions]
+  );
+
+  const overallNeutrality = useMemo(() => {
+    const scored = questionAudits.filter(({ item }) => item.text.trim().length > 0);
+    if (scored.length === 0) {
+      return { score: 100, status: 'neutral' as const, category: 'Ready' };
+    }
+    const avg = Math.round(
+      scored.reduce((sum, entry) => {
+        const g = geminiFindingsById[entry.item.id];
+        const s =
+          g && g.question === entry.item.text.trim()
+            ? Math.max(0, Math.min(100, Math.round(g.score)))
+            : entry.audit.score;
+        return sum + s;
+      }, 0) / scored.length
+    );
+    const hasBiased = scored.some(({ audit }) => audit.status === 'biased');
+    const hasWarning = scored.some(({ audit }) => audit.status === 'warning');
+    return {
+      score: avg,
+      status: hasBiased ? ('biased' as const) : hasWarning ? ('warning' as const) : ('neutral' as const),
+      category: hasBiased ? 'Needs Rewrite' : hasWarning ? 'Minor Friction' : 'Neutral',
+    };
+  }, [questionAudits, geminiFindingsById]);
+
+  const handleAddQuestion = (initialText = '') => {
+    if (questions.length >= MAX_QUESTIONS) return;
+    const id = `q-${nextQuestionIdRef.current++}`;
+    setQuestions((prev) => [...prev, { id, text: initialText }]);
+  };
+
+  const handleUpdateQuestion = (id: string, nextText: string) => {
+    setQuestions((prev) => prev.map((q) => (q.id === id ? { ...q, text: nextText } : q)));
+    setGeminiAuditError(null);
+  };
+
+  const handleRemoveQuestion = (id: string) => {
+    setQuestions((prev) => (prev.length <= 1 ? prev : prev.filter((q) => q.id !== id)));
+    setGeminiFindingsById((prev) => {
+      if (!(id in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[id];
+      return copy;
+    });
+  };
+
+  const handleMoveQuestion = (index: number, direction: -1 | 1) => {
+    setQuestions((prev) => {
+      const target = index + direction;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(target, 0, moved);
+      return next;
+    });
+  };
 
   const activeStimulusPreview =
     selectedStimulusUrl ||
@@ -147,6 +238,13 @@ const ProjectCreationWizard: React.FC = () => {
       (isSafeStimulusImageUrl(localPreviewUrl) ? localPreviewUrl || '' : '') ||
       (isSafeHttpsUrl(stimulusUrlInput) ? stimulusUrlInput.trim() : '');
 
+    const cleanedQuestions = questions
+      .map((q) => q.text.trim())
+      .filter((t) => t.length > 0)
+      .slice(0, MAX_QUESTIONS);
+    const primaryQ =
+      cleanedQuestions[0] || 'Walk me through your experience completing this flow from start to finish.';
+
     try {
       const created = await addProject({
         name: name.trim() || 'Untitled Research Study',
@@ -155,13 +253,11 @@ const ProjectCreationWizard: React.FC = () => {
         participants: 0,
         targetParticipants,
         timeToInsight: 'Pending',
-        neutralityScore:
-          geminiFinding && geminiFinding.question === question.trim()
-            ? Math.max(0, Math.min(100, Math.round(geminiFinding.score)))
-            : audit.score,
+        neutralityScore: overallNeutrality.score,
         completionRate: 0,
         objective: objective.trim(),
-        primaryQuestion: question.trim(),
+        primaryQuestion: primaryQ,
+        questions: cleanedQuestions.length > 0 ? cleanedQuestions : [primaryQ],
         stimulusImageUrl: resolvedStimulus || undefined,
         figmaUrl: isSafeFigmaUrl(figmaUrlInput) ? figmaUrlInput.trim() : undefined,
         exposureSeconds,
@@ -273,18 +369,20 @@ const ProjectCreationWizard: React.FC = () => {
             />
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label
-                htmlFor="primary-question"
-                className="text-xs font-semibold text-[var(--sys-on-surface-secondary)]"
-              >
-                Primary Research Question
-              </label>
-              <div className="flex items-center gap-3">
+              <div>
+                <span className="text-xs font-semibold text-[var(--sys-on-surface-secondary)]">
+                  Questionnaire Prompts ({questions.length})
+                </span>
+                <p className="text-[11px] text-[var(--sys-on-surface-tertiary)] mt-0.5">
+                  Add as many questions as you need. Question 1 serves as your primary prompt and every question is shown to participants in order.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
-                  disabled={auditingGemini || question.trim().length < 8}
+                  disabled={auditingGemini || nonEmptyQuestions.length === 0}
                   onClick={async () => {
                     if (isDemoMode) {
                       setGeminiAuditError(
@@ -292,14 +390,28 @@ const ProjectCreationWizard: React.FC = () => {
                       );
                       return;
                     }
+                    const auditable = questions.filter((q) => q.text.trim().length >= 5);
+                    if (auditable.length === 0) {
+                      setGeminiAuditError('Write at least one question (5+ characters) before running a Gemini audit.');
+                      return;
+                    }
                     setAuditingGemini(true);
                     setGeminiAuditError(null);
                     try {
-                      const findings = await auditQuestionsWithGemini([question]);
-                      if (findings[0]) {
-                        setGeminiFinding({ ...findings[0], question: question.trim() });
+                      const findings = await auditQuestionsWithGemini(
+                        auditable.map((q) => q.text.trim())
+                      );
+                      if (findings.length > 0) {
+                        const mapped: Record<string, GeminiBiasFinding> = {};
+                        auditable.forEach((item, idx) => {
+                          const hit = findings[idx];
+                          if (hit) {
+                            mapped[item.id] = { ...hit, question: item.text.trim() };
+                          }
+                        });
+                        setGeminiFindingsById((prev) => ({ ...prev, ...mapped }));
                       } else {
-                        setGeminiAuditError('Gemini returned no audit findings for this prompt.');
+                        setGeminiAuditError('Gemini returned no audit findings for these prompts.');
                       }
                     } catch (err) {
                       setGeminiAuditError(
@@ -309,105 +421,32 @@ const ProjectCreationWizard: React.FC = () => {
                       setAuditingGemini(false);
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold sys-btn-secondary cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold sys-btn-secondary cursor-pointer disabled:opacity-50"
                 >
                   {auditingGemini ? (
                     <Loader2 className="w-3 h-3 animate-spin" />
                   ) : (
                     <Sparkles className="w-3 h-3 text-[var(--sys-primary)]" />
                   )}
-                  <span>{auditingGemini ? 'Auditing...' : 'Deep Audit with Gemini'}</span>
+                  <span>
+                    {auditingGemini
+                      ? 'Auditing...'
+                      : `Deep Audit ${questions.length > 1 ? `All (${nonEmptyQuestions.length})` : 'with Gemini'}`}
+                  </span>
                 </button>
                 <span
                   className="text-xs font-mono font-semibold tabular-nums"
                   style={{
                     color:
-                      audit.status === 'biased'
+                      overallNeutrality.status === 'biased'
                         ? 'var(--sys-danger-fg)'
-                        : audit.status === 'warning'
+                        : overallNeutrality.status === 'warning'
                         ? 'var(--sys-warning-fg)'
                         : 'var(--sys-success-fg)',
                   }}
                 >
-                  Neutrality {audit.score}/100
+                  Avg Neutrality {overallNeutrality.score}/100
                 </span>
-              </div>
-            </div>
-            <SpellCheckField
-              id="primary-question"
-              multiline
-              rows={3}
-              value={question}
-              onChange={(next) => {
-                setQuestion(next);
-                setGeminiAuditError(null);
-              }}
-              autoCorrectEnabled={autoCorrect}
-              placeholder="Write your main participant prompt..."
-            />
-
-            {/* Live Bias Audit Feedback */}
-            <div
-              className="p-4 rounded-[var(--sys-radius-md)] border space-y-2"
-              style={{
-                backgroundColor:
-                  audit.status === 'biased'
-                    ? 'var(--sys-danger-bg)'
-                    : audit.status === 'warning'
-                    ? 'var(--sys-warning-bg)'
-                    : 'var(--sys-success-bg)',
-                borderColor: 'var(--sys-outline-variant)',
-              }}
-            >
-              <div className="flex items-start gap-3">
-                {audit.status === 'neutral' ? (
-                  <CheckCircle2
-                    className="w-4 h-4 shrink-0 mt-0.5"
-                    style={{ color: 'var(--sys-success-fg)' }}
-                  />
-                ) : (
-                  <AlertTriangle
-                    className="w-4 h-4 shrink-0 mt-0.5"
-                    style={{
-                      color:
-                        audit.status === 'biased' ? 'var(--sys-danger-fg)' : 'var(--sys-warning-fg)',
-                    }}
-                  />
-                )}
-                <div className="flex-1 space-y-1.5">
-                  <p
-                    className="text-xs font-semibold"
-                    style={{
-                      color:
-                        audit.status === 'biased'
-                          ? 'var(--sys-danger-fg)'
-                          : audit.status === 'warning'
-                          ? 'var(--sys-warning-fg)'
-                          : 'var(--sys-success-fg)',
-                    }}
-                  >
-                    {audit.category}
-                    {audit.matchedPhrase ? ` — "${audit.matchedPhrase}"` : ''}
-                  </p>
-                  <p className="text-xs text-[var(--sys-on-surface)] leading-relaxed">
-                    {audit.explanation}
-                  </p>
-                  {audit.suggestion && (
-                    <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
-                      <p className="text-xs font-semibold text-[var(--sys-on-surface)]">
-                        Suggested: “{audit.suggestion}”
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setQuestion(audit.suggestion!)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sys-btn-primary whitespace-nowrap cursor-pointer"
-                      >
-                        <Wand2 className="w-3.5 h-3.5" />
-                        Apply Rewrite
-                      </button>
-                    </div>
-                  )}
-                </div>
               </div>
             </div>
 
@@ -421,37 +460,233 @@ const ProjectCreationWizard: React.FC = () => {
               </p>
             )}
 
-            {geminiFinding && (
-              <div className="p-4 rounded-[var(--sys-radius-md)] border border-[var(--sys-primary)] bg-[var(--sys-surface-low)] space-y-2">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--sys-primary)]">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Gemini Methodology Audit · {geminiFinding.category}</span>
-                  </span>
-                  <span className="font-mono font-bold text-[var(--sys-on-surface)] tabular-nums">
-                    Score {geminiFinding.score}/100
-                  </span>
-                </div>
-                <p className="text-xs text-[var(--sys-on-surface-secondary)] leading-relaxed">
-                  {geminiFinding.explanation}
-                </p>
-                {geminiFinding.rewrite && (
-                  <div className="pt-1 flex flex-wrap items-center justify-between gap-3">
-                    <p className="text-xs font-semibold text-[var(--sys-on-surface)]">
-                      Gemini Rewrite: “{geminiFinding.rewrite}”
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setQuestion(geminiFinding.rewrite)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sys-btn-primary whitespace-nowrap cursor-pointer"
-                    >
-                      <Wand2 className="w-3.5 h-3.5" />
-                      Apply Gemini Rewrite
-                    </button>
+            <div className="space-y-4">
+              {questionAudits.map(({ item, audit: qAudit }, index) => {
+                const gFinding = geminiFindingsById[item.id];
+                const isFirst = index === 0;
+                const isLast = index === questions.length - 1;
+                const hasText = item.text.trim().length > 0;
+
+                return (
+                  <div
+                    key={item.id}
+                    className="p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <label
+                          htmlFor={`study-question-${item.id}`}
+                          className="text-xs font-bold text-[var(--sys-on-surface)]"
+                        >
+                          Question {index + 1}
+                        </label>
+                        {isFirst && (
+                          <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-[var(--sys-radius-xs)] bg-[var(--sys-primary-container)] text-[var(--sys-on-primary-container)]">
+                            Primary
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {hasText && (
+                          <span
+                            className="text-[11px] font-mono font-semibold tabular-nums"
+                            style={{
+                              color:
+                                qAudit.status === 'biased'
+                                  ? 'var(--sys-danger-fg)'
+                                  : qAudit.status === 'warning'
+                                  ? 'var(--sys-warning-fg)'
+                                  : 'var(--sys-success-fg)',
+                            }}
+                          >
+                            {qAudit.score}/100
+                          </span>
+                        )}
+                        {questions.length > 1 && (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={isFirst}
+                              onClick={() => handleMoveQuestion(index, -1)}
+                              aria-label={`Move question ${index + 1} up`}
+                              title="Move up"
+                              className="p-1 rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-lowest)] text-[var(--sys-on-surface-secondary)] hover:text-[var(--sys-on-surface)] disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isLast}
+                              onClick={() => handleMoveQuestion(index, 1)}
+                              aria-label={`Move question ${index + 1} down`}
+                              title="Move down"
+                              className="p-1 rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-lowest)] text-[var(--sys-on-surface-secondary)] hover:text-[var(--sys-on-surface)] disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveQuestion(item.id)}
+                              aria-label={`Remove question ${index + 1}`}
+                              title="Remove question"
+                              className="p-1 rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-lowest)] text-[var(--sys-danger-fg)] hover:opacity-80 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <SpellCheckField
+                      id={`study-question-${item.id}`}
+                      multiline
+                      rows={isFirst ? 3 : 2}
+                      value={item.text}
+                      onChange={(next) => handleUpdateQuestion(item.id, next)}
+                      autoCorrectEnabled={autoCorrect}
+                      placeholder={
+                        isFirst
+                          ? 'Write your primary participant question...'
+                          : `Write question ${index + 1}...`
+                      }
+                    />
+
+                    {/* Live Bias Audit Feedback per question */}
+                    {hasText && (
+                      qAudit.status === 'neutral' ? (
+                        <div
+                          className="px-3 py-2 rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)] flex items-center gap-2 text-xs"
+                          style={{
+                            backgroundColor: 'var(--sys-success-bg)',
+                            color: 'var(--sys-success-fg)',
+                          }}
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span className="font-medium">
+                            {qAudit.category} — {qAudit.explanation}
+                          </span>
+                        </div>
+                      ) : (
+                        <div
+                          className="p-3.5 rounded-[var(--sys-radius-sm)] border space-y-1.5"
+                          style={{
+                            backgroundColor:
+                              qAudit.status === 'biased'
+                                ? 'var(--sys-danger-bg)'
+                                : 'var(--sys-warning-bg)',
+                            borderColor: 'var(--sys-outline-variant)',
+                          }}
+                        >
+                          <div className="flex items-start gap-2.5">
+                            <AlertTriangle
+                              className="w-4 h-4 shrink-0 mt-0.5"
+                              style={{
+                                color:
+                                  qAudit.status === 'biased'
+                                    ? 'var(--sys-danger-fg)'
+                                    : 'var(--sys-warning-fg)',
+                              }}
+                            />
+                            <div className="flex-1 space-y-1.5">
+                              <p
+                                className="text-xs font-semibold"
+                                style={{
+                                  color:
+                                    qAudit.status === 'biased'
+                                      ? 'var(--sys-danger-fg)'
+                                      : 'var(--sys-warning-fg)',
+                                }}
+                              >
+                                {qAudit.category}
+                                {qAudit.matchedPhrase ? ` — "${qAudit.matchedPhrase}"` : ''}
+                              </p>
+                              <p className="text-xs text-[var(--sys-on-surface)] leading-relaxed">
+                                {qAudit.explanation}
+                              </p>
+                              {qAudit.suggestion && (
+                                <div className="pt-1.5 flex flex-wrap items-center justify-between gap-2">
+                                  <p className="text-xs font-semibold text-[var(--sys-on-surface)]">
+                                    Suggested: “{qAudit.suggestion}”
+                                  </p>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleUpdateQuestion(item.id, qAudit.suggestion!)}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs sys-btn-primary whitespace-nowrap cursor-pointer"
+                                  >
+                                    <Wand2 className="w-3.5 h-3.5" />
+                                    Apply Rewrite
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    )}
+
+                    {gFinding && (
+                      <div className="p-3.5 rounded-[var(--sys-radius-sm)] border border-[var(--sys-primary)] bg-[var(--sys-surface-lowest)] space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--sys-primary)]">
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>Gemini Audit · {gFinding.category}</span>
+                          </span>
+                          <span className="font-mono font-bold text-[var(--sys-on-surface)] tabular-nums">
+                            Score {gFinding.score}/100
+                          </span>
+                        </div>
+                        <p className="text-xs text-[var(--sys-on-surface-secondary)] leading-relaxed">
+                          {gFinding.explanation}
+                        </p>
+                        {gFinding.rewrite && (
+                          <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs font-semibold text-[var(--sys-on-surface)]">
+                              Gemini Rewrite: “{gFinding.rewrite}”
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateQuestion(item.id, gFinding.rewrite)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs sys-btn-primary whitespace-nowrap cursor-pointer"
+                            >
+                              <Wand2 className="w-3.5 h-3.5" />
+                              Apply Gemini Rewrite
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
-                )}
+                );
+              })}
+            </div>
+
+            {/* Add Question Controls */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <button
+                type="button"
+                disabled={questions.length >= MAX_QUESTIONS}
+                onClick={() => handleAddQuestion()}
+                className="inline-flex items-center gap-2 min-h-[38px] px-4 py-2 text-xs font-semibold sys-btn-primary cursor-pointer disabled:opacity-40"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Question</span>
+              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] text-[var(--sys-on-surface-tertiary)]">Quick add:</span>
+                {QUICK_QUESTION_TEMPLATES.map((tpl, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    disabled={questions.length >= MAX_QUESTIONS}
+                    onClick={() => handleAddQuestion(tpl)}
+                    className="px-2.5 py-1 text-[11px] font-medium rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-low)] text-[var(--sys-on-surface-secondary)] hover:border-[var(--sys-outline)] hover:text-[var(--sys-on-surface)] cursor-pointer disabled:opacity-40"
+                  >
+                    + {i === 0 ? 'Expectation probe' : i === 1 ? 'Friction check' : 'Comprehension check'}
+                  </button>
+                ))}
               </div>
-            )}
+            </div>
           </div>
 
           <div className="pt-4 border-t border-[var(--sys-outline-variant)] flex items-center justify-between">
@@ -811,8 +1046,25 @@ const ProjectCreationWizard: React.FC = () => {
             <div className="p-4 flex justify-between gap-4">
               <span className="text-[var(--sys-on-surface-tertiary)]">Script Neutrality</span>
               <span className="font-mono font-semibold text-[var(--sys-primary)] tabular-nums">
-                {audit.score}/100 ({audit.category})
+                {overallNeutrality.score}/100 ({overallNeutrality.category})
               </span>
+            </div>
+            <div className="p-4 space-y-2">
+              <div className="flex justify-between gap-4">
+                <span className="text-[var(--sys-on-surface-tertiary)]">Questionnaire</span>
+                <span className="font-semibold text-[var(--sys-on-surface)] tabular-nums">
+                  {nonEmptyQuestions.length} {nonEmptyQuestions.length === 1 ? 'question' : 'questions'}
+                </span>
+              </div>
+              {nonEmptyQuestions.length > 0 && (
+                <ol className="space-y-1 text-xs text-[var(--sys-on-surface-secondary)] list-decimal pl-4">
+                  {nonEmptyQuestions.map((qText, idx) => (
+                    <li key={idx} className="leading-relaxed">
+                      {qText}
+                    </li>
+                  ))}
+                </ol>
+              )}
             </div>
             <div className="p-4 flex justify-between gap-4">
               <span className="text-[var(--sys-on-surface-tertiary)]">Privacy Shield</span>

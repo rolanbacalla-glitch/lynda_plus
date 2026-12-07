@@ -106,6 +106,7 @@ const PublicStudyRunner: React.FC = () => {
   const [step, setStep] = useState<'consent' | 'task' | 'done'>('consent');
   const [consentChecked, setConsentChecked] = useState(false);
   const [responseText, setResponseText] = useState('');
+  const [answersByIndex, setAnswersByIndex] = useState<Record<number, string>>({});
   const [confidence, setConfidence] = useState<number>(4);
   const [clickCoords, setClickCoords] = useState<{ x: number; y: number } | null>(null);
   const [exposureLeft, setExposureLeft] = useState<number>(0);
@@ -156,6 +157,42 @@ const PublicStudyRunner: React.FC = () => {
     return `LP-${base || 'DEMO'}-2026`;
   }, [studyId]);
 
+  const studyTitle = study?.name || `Research Study (${studyId || 'unknown'})`;
+  const studyPrompt =
+    study?.primaryQuestion ||
+    study?.objective ||
+    'Please share your honest, unedited impressions of the workflow or concept described by the researcher.';
+
+  const studyQuestions = useMemo(() => {
+    const raw =
+      (cloudStudy?.questions && cloudStudy.questions.length > 0 ? cloudStudy.questions : null) ||
+      (localProject?.questions && localProject.questions.length > 0 ? localProject.questions : null);
+    if (raw && raw.length > 0) {
+      return raw.map((q) => q.trim()).filter((q) => q.length > 0);
+    }
+    return [studyPrompt];
+  }, [cloudStudy, localProject, studyPrompt]);
+
+  const answeredCount = useMemo(
+    () =>
+      studyQuestions.reduce(
+        (count, _q, idx) => count + ((answersByIndex[idx] || '').trim().length >= 2 ? 1 : 0),
+        0
+      ),
+    [studyQuestions, answersByIndex]
+  );
+
+  const hasValidResponses =
+    studyQuestions.length > 1
+      ? answeredCount === studyQuestions.length
+      : responseText.trim().length >= 5;
+
+  const canSubmit =
+    !submitting &&
+    hasValidResponses &&
+    (!isFiveSecondTest || exposureLeft === 0) &&
+    (!isFirstClickTest || clickCoords !== null);
+
   const handleCopyCode = async () => {
     try {
       await navigator.clipboard.writeText(completionCode);
@@ -186,6 +223,17 @@ const PublicStudyRunner: React.FC = () => {
     if (!studyId) return;
     setSubmitting(true);
     setSubmitError(null);
+
+    const compiledResponse =
+      studyQuestions.length > 1
+        ? studyQuestions
+            .map((qText, idx) => {
+              const ans = (answersByIndex[idx] || '').trim();
+              return `Q${idx + 1}: ${qText}\n${ans || '(No response provided)'}`;
+            })
+            .join('\n\n')
+        : responseText;
+
     try {
       const result = await submitPublicStudyResponse({
         studyId,
@@ -193,7 +241,7 @@ const PublicStudyRunner: React.FC = () => {
         studyName: studyTitle,
         method: studyMethod,
         source,
-        responseText,
+        responseText: compiledResponse,
         confidence,
         clickX: clickCoords?.x ?? null,
         clickY: clickCoords?.y ?? null,
@@ -238,18 +286,6 @@ const PublicStudyRunner: React.FC = () => {
       </div>
     );
   }
-
-  const studyTitle = study?.name || `Research Study (${studyId})`;
-  const studyPrompt =
-    study?.primaryQuestion ||
-    study?.objective ||
-    'Please share your honest, unedited impressions of the workflow or concept described by the researcher.';
-
-  const canSubmit =
-    !submitting &&
-    responseText.trim().length >= 5 &&
-    (!isFiveSecondTest || exposureLeft === 0) &&
-    (!isFirstClickTest || clickCoords !== null);
 
   return (
     <div className="min-h-screen bg-[var(--sys-surface-canvas)] text-[var(--sys-on-surface)] flex flex-col">
@@ -370,10 +406,16 @@ const PublicStudyRunner: React.FC = () => {
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-wider text-[var(--sys-primary)]">
                       Step 2 of 2 · {studyMethod}
+                      {studyQuestions.length > 1 ? ` · ${studyQuestions.length} Questions` : ''}
                     </p>
-                    <h2 className="mt-1 text-xl font-semibold">Research Prompt</h2>
+                    <h2 className="mt-1 text-xl font-semibold">
+                      {studyQuestions.length > 1 ? 'Research Questionnaire' : 'Research Prompt'}
+                    </h2>
                     <p className="mt-2 text-sm text-[var(--sys-on-surface-muted)] leading-relaxed">
-                      {studyPrompt}
+                      {studyQuestions.length > 1
+                        ? study?.objective ||
+                          'Please answer each question below in your own words.'
+                        : studyPrompt}
                     </p>
                   </div>
 
@@ -485,21 +527,61 @@ const PublicStudyRunner: React.FC = () => {
 
                   {(!isFiveSecondTest || exposureLeft === 0) && (
                     <>
-                      <div>
-                        <label htmlFor="participant-response" className="block text-sm font-medium mb-2">
-                          {isFiveSecondTest
-                            ? `What stood out most in the ${exposureSeconds} seconds you viewed?`
-                            : 'Your response'}
-                        </label>
-                        <textarea
-                          id="participant-response"
-                          rows={5}
-                          value={responseText}
-                          onChange={(e) => setResponseText(e.target.value)}
-                          placeholder="Share what was clear, confusing, or unexpected..."
-                          className="w-full rounded-xl border border-[var(--sys-outline)] bg-[var(--sys-surface-canvas)] p-3.5 text-sm text-[var(--sys-on-surface)] focus:outline-none focus:ring-2 focus:ring-[var(--sys-primary)]"
-                        />
-                      </div>
+                      {studyQuestions.length > 1 ? (
+                        <div className="space-y-4">
+                          <div className="flex items-center justify-between text-xs text-[var(--sys-on-surface-muted)] tabular-nums">
+                            <span>Answer all {studyQuestions.length} questions to submit</span>
+                            <span className="font-mono font-semibold text-[var(--sys-primary)]">
+                              {answeredCount}/{studyQuestions.length} answered
+                            </span>
+                          </div>
+                          {studyQuestions.map((qText, idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-xl border border-[var(--sys-outline)] bg-[var(--sys-surface-canvas)] p-4 space-y-2"
+                            >
+                              <label
+                                htmlFor={`participant-question-${idx}`}
+                                className="block text-sm font-medium text-[var(--sys-on-surface)] leading-snug"
+                              >
+                                <span className="font-mono text-xs font-semibold text-[var(--sys-primary)] mr-2">
+                                  Q{idx + 1}.
+                                </span>
+                                {qText}
+                              </label>
+                              <textarea
+                                id={`participant-question-${idx}`}
+                                rows={3}
+                                value={answersByIndex[idx] || ''}
+                                onChange={(e) =>
+                                  setAnswersByIndex((prev) => ({
+                                    ...prev,
+                                    [idx]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Write your response..."
+                                className="w-full rounded-lg border border-[var(--sys-outline)] bg-[var(--sys-surface-card)] p-3 text-sm text-[var(--sys-on-surface)] focus:outline-none focus:ring-2 focus:ring-[var(--sys-primary)]"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div>
+                          <label htmlFor="participant-response" className="block text-sm font-medium mb-2">
+                            {isFiveSecondTest
+                              ? `What stood out most in the ${exposureSeconds} seconds you viewed?`
+                              : 'Your response'}
+                          </label>
+                          <textarea
+                            id="participant-response"
+                            rows={5}
+                            value={responseText}
+                            onChange={(e) => setResponseText(e.target.value)}
+                            placeholder="Share what was clear, confusing, or unexpected..."
+                            className="w-full rounded-xl border border-[var(--sys-outline)] bg-[var(--sys-surface-canvas)] p-3.5 text-sm text-[var(--sys-on-surface)] focus:outline-none focus:ring-2 focus:ring-[var(--sys-primary)]"
+                          />
+                        </div>
+                      )}
 
                       <div>
                         <span className="block text-sm font-medium mb-2 tabular-nums">

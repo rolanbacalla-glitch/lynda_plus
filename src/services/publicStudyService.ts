@@ -25,6 +25,11 @@ export async function fetchPublicStudy(studyId: string): Promise<PublicStudyDoc 
       status: data.status === 'Closed' ? 'Closed' : 'Live',
       objective: String(data.objective || ''),
       primaryQuestion: String(data.primaryQuestion || ''),
+      questions: Array.isArray(data.questions)
+        ? data.questions
+            .filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+            .slice(0, 50)
+        : undefined,
       privacyShieldEnabled: Boolean(data.privacyShieldEnabled),
       exposureSeconds: Number(data.exposureSeconds || 5),
       stimulusImageUrl:
@@ -77,7 +82,7 @@ export async function submitPublicStudyResponse(
 
   const cleanOwnerId = (input.ownerId || '').trim();
   const cleanStudyId = input.studyId.trim();
-  const safeResponseText = clamp(scrubbed || input.responseText, 4000, 'Response submitted');
+  const safeResponseText = clamp(scrubbed || input.responseText, 20000, 'Response submitted');
   const safeConfidence = Math.min(5, Math.max(1, Math.round(input.confidence || 4)));
 
   const record: StudyResponse = {

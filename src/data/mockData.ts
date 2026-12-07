@@ -48,6 +48,7 @@ export interface Project {
   lastUpdated: string;
   objective: string;
   primaryQuestion: string;
+  questions?: string[];
   stimulusImageUrl?: string;
   figmaUrl?: string;
   exposureSeconds?: number;
@@ -171,6 +172,7 @@ export interface PublicStudyDoc {
   status: 'Live' | 'Closed';
   objective: string;
   primaryQuestion: string;
+  questions?: string[];
   privacyShieldEnabled: boolean;
   exposureSeconds: number;
   stimulusImageUrl?: string;

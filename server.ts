@@ -410,7 +410,7 @@ async function startServer() {
         'Audit each interview question for leading phrasing, confirmation bias, or double-barrelled questions.',
         'Provide a neutrality score (0-100), category, concise explanation, and a neutral rewrite.',
         '',
-        ...inputQuestions.slice(0, 20).map((q, i) => `${i + 1}. ${q}`),
+        ...inputQuestions.slice(0, 50).map((q, i) => `${i + 1}. ${q}`),
       ].join('\n');
 
       const response = await ai.models.generateContent({
@@ -1645,6 +1645,7 @@ async function startServer() {
       method?: unknown;
       objective?: unknown;
       primaryQuestion?: unknown;
+      questions?: unknown;
       privacyShieldEnabled?: unknown;
       stimulusImageDataUrl?: unknown;
       personas?: unknown;
@@ -1662,6 +1663,12 @@ async function startServer() {
       typeof body.objective === 'string' ? body.objective.trim().slice(0, 1000) : '';
     const primaryQuestion =
       typeof body.primaryQuestion === 'string' ? body.primaryQuestion.trim().slice(0, 1000) : '';
+    const questionnaireQuestions = Array.isArray(body.questions)
+      ? body.questions
+          .filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+          .map((q) => q.trim().slice(0, 1000))
+          .slice(0, 50)
+      : [];
     const privacyShieldEnabled = Boolean(body.privacyShieldEnabled);
     const rawStimulusImage =
       typeof body.stimulusImageDataUrl === 'string' ? body.stimulusImageDataUrl.trim() : '';
@@ -1779,7 +1786,14 @@ async function startServer() {
       `Methodology: ${method}`,
       `Privacy Shield Enforced: ${privacyShieldEnabled ? 'Yes (browser-level PII masking active)' : 'No'}`,
       objective ? `Study Objective: ${objective}` : '',
-      primaryQuestion ? `Primary Research Question / Prompt: ${primaryQuestion}` : '',
+      questionnaireQuestions.length > 1
+        ? [
+            `Full Questionnaire (${questionnaireQuestions.length} questions):`,
+            ...questionnaireQuestions.map((q, i) => `Q${i + 1}. ${q}`),
+          ].join('\n')
+        : primaryQuestion
+        ? `Primary Research Question / Prompt: ${primaryQuestion}`
+        : '',
       '',
       'Selected AI Personas (simulate each one distinctly):',
       personaBriefs,

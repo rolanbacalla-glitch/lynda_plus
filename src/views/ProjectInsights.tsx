@@ -22,6 +22,7 @@ import {
   Plus,
   Printer,
   ShieldCheck,
+  Trash2,
   Upload,
   Users,
   Video,
@@ -181,6 +182,7 @@ const ProjectInsights: React.FC = () => {
     addInsight,
     promoteInsightToTask,
     updateProjectStimulus,
+    updateProjectQuestions,
     logDriveExport,
   } = useResearch();
   const { driveAccessToken, connectGoogleDrive, isDemoMode } = useAuth();
@@ -210,6 +212,10 @@ const ProjectInsights: React.FC = () => {
   const [stimulusUploadNotice, setStimulusUploadNotice] = useState<string | null>(null);
   const [stimulusUploadError, setStimulusUploadError] = useState<string | null>(null);
   const stimulusFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [newQuestionInput, setNewQuestionInput] = useState('');
+  const [savingQuestions, setSavingQuestions] = useState(false);
+  const [questionNotice, setQuestionNotice] = useState<string | null>(null);
+  const [questionError, setQuestionError] = useState<string | null>(null);
   const figmaPrototypeUrl = figmaDraft ?? project?.figmaUrl ?? '';
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [showHotspots, setShowHotspots] = useState(true);
@@ -1462,6 +1468,141 @@ const ProjectInsights: React.FC = () => {
                 </div>
               ))}
             </div>
+          </section>
+
+          {/* Study Questionnaire Manager */}
+          <section className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 space-y-4">
+            {(() => {
+              const currentQuestions =
+                project.questions && project.questions.length > 0
+                  ? project.questions
+                  : project.primaryQuestion
+                  ? [project.primaryQuestion]
+                  : [];
+
+              const handleAddStudyQuestion = async () => {
+                const text = newQuestionInput.trim();
+                if (!text || savingQuestions || currentQuestions.length >= 50) return;
+                setSavingQuestions(true);
+                setQuestionError(null);
+                setQuestionNotice(null);
+                try {
+                  await updateProjectQuestions(project.id, [...currentQuestions, text]);
+                  setNewQuestionInput('');
+                  setQuestionNotice('Question added and synced to the live participant link.');
+                } catch (err) {
+                  setQuestionError(
+                    err instanceof Error ? err.message : 'Unable to save question.'
+                  );
+                } finally {
+                  setSavingQuestions(false);
+                }
+              };
+
+              const handleRemoveStudyQuestion = async (removeIdx: number) => {
+                if (savingQuestions || currentQuestions.length <= 1) return;
+                setSavingQuestions(true);
+                setQuestionError(null);
+                setQuestionNotice(null);
+                try {
+                  const nextList = currentQuestions.filter((_, i) => i !== removeIdx);
+                  await updateProjectQuestions(project.id, nextList);
+                  setQuestionNotice('Question removed from questionnaire.');
+                } catch (err) {
+                  setQuestionError(
+                    err instanceof Error ? err.message : 'Unable to remove question.'
+                  );
+                } finally {
+                  setSavingQuestions(false);
+                }
+              };
+
+              return (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-base font-bold text-[var(--sys-on-surface)]">
+                      Study Questionnaire
+                    </h2>
+                    <span className="text-xs font-mono font-semibold text-[var(--sys-on-surface-tertiary)] tabular-nums">
+                      {currentQuestions.length}{' '}
+                      {currentQuestions.length === 1 ? 'question' : 'questions'}
+                    </span>
+                  </div>
+
+                  <ol className="space-y-2 text-xs">
+                    {currentQuestions.map((qText, idx) => (
+                      <li
+                        key={idx}
+                        className="flex items-start justify-between gap-2 p-2.5 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)]"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-mono font-semibold text-[var(--sys-primary)] mr-1.5">
+                            Q{idx + 1}.
+                          </span>
+                          <span className="text-[var(--sys-on-surface)] leading-relaxed">
+                            {qText}
+                          </span>
+                        </div>
+                        {currentQuestions.length > 1 && (
+                          <button
+                            type="button"
+                            disabled={savingQuestions}
+                            onClick={() => void handleRemoveStudyQuestion(idx)}
+                            aria-label={`Remove question ${idx + 1}`}
+                            className="p-1 text-[var(--sys-danger-fg)] hover:opacity-75 cursor-pointer shrink-0 disabled:opacity-40"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={newQuestionInput}
+                      onChange={(e) => setNewQuestionInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleAddStudyQuestion();
+                        }
+                      }}
+                      placeholder="Add another question to this study..."
+                      className="flex-1 h-9 px-3 text-xs sys-input"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingQuestions || !newQuestionInput.trim() || currentQuestions.length >= 50}
+                      onClick={() => void handleAddStudyQuestion()}
+                      className="inline-flex items-center gap-1 h-9 px-3 text-xs sys-btn-primary cursor-pointer disabled:opacity-40 shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{savingQuestions ? 'Saving…' : 'Add'}</span>
+                    </button>
+                  </div>
+
+                  {questionNotice && (
+                    <p
+                      className="text-xs px-2.5 py-1.5 rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)]"
+                      style={{ backgroundColor: 'var(--sys-success-bg)', color: 'var(--sys-success-fg)' }}
+                    >
+                      {questionNotice}
+                    </p>
+                  )}
+                  {questionError && (
+                    <p
+                      role="alert"
+                      className="text-xs px-2.5 py-1.5 rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)]"
+                      style={{ backgroundColor: 'var(--sys-danger-bg)', color: 'var(--sys-danger-fg)' }}
+                    >
+                      {questionError}
+                    </p>
+                  )}
+                </>
+              );
+            })()}
           </section>
 
           {/* Interactive Click Density Layer */}

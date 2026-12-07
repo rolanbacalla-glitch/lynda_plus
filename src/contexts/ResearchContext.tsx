@@ -127,6 +127,7 @@ interface ResearchContextValue {
     projectId: string,
     patch: { stimulusImageUrl?: string; figmaUrl?: string; exposureSeconds?: number }
   ) => Promise<void>;
+  updateProjectQuestions: (projectId: string, questions: string[]) => Promise<void>;
   deleteProject: (projectId: string) => void;
   syncPublicStudy: (project: Project) => Promise<void>;
   recordLocalStudyResponse: (response: StudyResponse) => void;
@@ -547,6 +548,11 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               lastUpdated: String(data.lastUpdated || 'Just now'),
               objective: String(data.objective || ''),
               primaryQuestion: String(data.primaryQuestion || ''),
+              questions: Array.isArray(data.questions)
+                ? data.questions
+                    .filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+                    .slice(0, 50)
+                : undefined,
               stimulusImageUrl:
                 typeof data.stimulusImageUrl === 'string' && isSafeStimulusImageUrl(data.stimulusImageUrl)
                   ? data.stimulusImageUrl
@@ -988,6 +994,19 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
+  const sanitizeQuestionsList = (raw?: string[], fallbackPrimary?: string): string[] => {
+    const cleaned = Array.isArray(raw)
+      ? raw
+          .filter((q): q is string => typeof q === 'string')
+          .map((q) => clampStr(q, 1000))
+          .filter((q) => q.length > 0)
+          .slice(0, 50)
+      : [];
+    if (cleaned.length > 0) return cleaned;
+    const primary = clampStr(fallbackPrimary || '', 1000);
+    return primary ? [primary] : [];
+  };
+
   const syncPublicStudy = async (project: Project): Promise<void> => {
     if (!activeUid) return;
     const ownerId = project.ownerId || activeUid;
@@ -998,6 +1017,8 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       60,
       Math.max(1, Math.round(Number(project.exposureSeconds || 5)))
     );
+    const safeQuestions = sanitizeQuestionsList(project.questions, project.primaryQuestion);
+    const safePrimary = safeQuestions[0] || clampStr(project.primaryQuestion, 1000);
     try {
       await setDoc(doc(db, 'publicStudies', project.id), {
         ownerId,
@@ -1006,7 +1027,8 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         method: project.method,
         status: project.status === 'Live' ? 'Live' : 'Closed',
         objective: clampStr(project.objective, 1000),
-        primaryQuestion: clampStr(project.primaryQuestion, 1000),
+        primaryQuestion: safePrimary,
+        questions: safeQuestions,
         privacyShieldEnabled: Boolean(state.workspaceSettings.privacyShieldDefault),
         exposureSeconds: safeExposure,
         stimulusImageUrl: safeStimulus,
@@ -1030,11 +1052,15 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const cloudFigma = isSafeFigmaUrl(project.figmaUrl)
       ? clampStr(project.figmaUrl, 1024)
       : '';
+    const safeQuestions = sanitizeQuestionsList(project.questions, project.primaryQuestion);
+    const safePrimary = safeQuestions[0] || clampStr(project.primaryQuestion, 1000);
 
     const created: Project = {
       ...project,
       id,
       ownerId: activeUid ?? undefined,
+      primaryQuestion: safePrimary,
+      questions: safeQuestions.length > 0 ? safeQuestions : undefined,
       stimulusImageUrl: activeUid
         ? cloudStimulus || undefined
         : project.stimulusImageUrl || undefined,
@@ -1058,7 +1084,8 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           completionRate: Math.min(100, Math.max(0, project.completionRate)),
           lastUpdated: 'Just now',
           objective: clampStr(project.objective, 1000),
-          primaryQuestion: clampStr(project.primaryQuestion, 1000),
+          primaryQuestion: safePrimary,
+          questions: safeQuestions,
           privacyShieldEnabled: state.workspaceSettings.privacyShieldDefault,
           stimulusImageUrl: cloudStimulus,
           figmaUrl: cloudFigma,
@@ -1179,6 +1206,50 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 stimulusImageUrl: nextStimulus || undefined,
                 figmaUrl: nextFigma || undefined,
                 exposureSeconds: nextExposure,
+                lastUpdated: 'Just now',
+              }
+            : p
+        ),
+      }));
+    }
+  };
+
+  const updateProjectQuestions = async (
+    projectId: string,
+    rawQuestions: string[]
+  ): Promise<void> => {
+    const target = state.projects.find((p) => p.id === projectId);
+    const safeQuestions = sanitizeQuestionsList(rawQuestions, target?.primaryQuestion);
+    const safePrimary = safeQuestions[0] || target?.primaryQuestion || '';
+
+    if (activeUid) {
+      try {
+        await updateDoc(doc(db, 'projects', projectId), {
+          primaryQuestion: safePrimary,
+          questions: safeQuestions,
+          lastUpdated: 'Just now',
+          updatedAt: serverTimestamp(),
+        });
+        if (target) {
+          await syncPublicStudy({
+            ...target,
+            primaryQuestion: safePrimary,
+            questions: safeQuestions,
+          });
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `projects/${projectId}`);
+        throw err;
+      }
+    } else {
+      setState((prev) => ({
+        ...prev,
+        projects: prev.projects.map((p) =>
+          p.id === projectId
+            ? {
+                ...p,
+                primaryQuestion: safePrimary,
+                questions: safeQuestions,
                 lastUpdated: 'Just now',
               }
             : p
@@ -1921,6 +1992,7 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         addProject,
         updateProjectStatus,
         updateProjectStimulus,
+        updateProjectQuestions,
         deleteProject,
         syncPublicStudy,
         recordLocalStudyResponse,

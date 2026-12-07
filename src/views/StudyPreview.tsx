@@ -54,6 +54,23 @@ const StudyPreview: React.FC = () => {
     const stimulusImg = activeStudy.stimulusImageUrl || ASSETS.checkoutUi;
     const exposureDuration = activeStudy.exposureSeconds || 5;
     const isFirstClickOnly = activeStudy.method === 'First-Click Test';
+    const studyQuestions =
+      activeStudy.questions && activeStudy.questions.length > 0
+        ? activeStudy.questions
+        : activeStudy.primaryQuestion
+        ? [activeStudy.primaryQuestion]
+        : ['Walk us through anything that felt unclear or unexpected during this test.'];
+
+    const questionSections: StudySection[] = studyQuestions.map((qText, idx) => ({
+      id: `q-${idx + 1}`,
+      type: 'survey',
+      title:
+        studyQuestions.length > 1
+          ? `Question ${idx + 1} of ${studyQuestions.length}`
+          : 'Open Reflection',
+      prompt: qText,
+    }));
+
     if (isFirstClickOnly) {
       return [
         {
@@ -61,18 +78,12 @@ const StudyPreview: React.FC = () => {
           type: 'first-click',
           title: `${activeStudy.name} (${activeStudy.method})`,
           prompt:
-            activeStudy.primaryQuestion ||
             activeStudy.objective ||
+            studyQuestions[0] ||
             'Click where you would proceed next in this workflow.',
           image: stimulusImg,
         },
-        {
-          id: '2',
-          type: 'survey',
-          title: 'Post-Task Reflection',
-          prompt:
-            'Walk us through what made your chosen click target clear or unexpected.',
-        },
+        ...questionSections,
       ];
     }
     return [
@@ -82,7 +93,7 @@ const StudyPreview: React.FC = () => {
         title: `${activeStudy.name} (${activeStudy.method})`,
         duration: exposureDuration,
         prompt:
-          activeStudy.primaryQuestion ||
+          studyQuestions[0] ||
           'What stood out most about the screen or concept you just viewed?',
         image: stimulusImg,
       },
@@ -95,14 +106,7 @@ const StudyPreview: React.FC = () => {
           'Click where you would proceed next in this workflow.',
         image: stimulusImg,
       },
-      {
-        id: '3',
-        type: 'survey',
-        title: 'Open Reflection',
-        prompt:
-          activeStudy.primaryQuestion ||
-          'Walk us through anything that felt unclear or unexpected during this test.',
-      },
+      ...(studyQuestions.length > 1 ? questionSections.slice(1) : questionSections),
     ];
   }, [activeStudy]);
 
@@ -158,7 +162,7 @@ const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({
     sections[0]?.type === 'five-second' ? sections[0].duration || 5 : 0
   );
   const [recallText, setRecallText] = useState('');
-  const [surveyText, setSurveyText] = useState('');
+  const [surveyAnswersById, setSurveyAnswersById] = useState<Record<string, string>>({});
   const [clickCoords, setClickCoords] = useState<{ xPct: number; yPct: number } | null>(null);
   const [isFinished, setIsFinished] = useState(false);
 
@@ -213,7 +217,7 @@ const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({
                 setSectionIdx(0);
                 setTimeLeft(sections[0]?.type === 'five-second' ? sections[0].duration || 5 : 0);
                 setRecallText('');
-                setSurveyText('');
+                setSurveyAnswersById({});
                 setClickCoords(null);
                 setIsFinished(false);
               }}
@@ -395,8 +399,10 @@ const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({
           <h2 className="text-xl font-bold text-[var(--sys-on-surface)]">{current.prompt}</h2>
           <textarea
             rows={4}
-            value={surveyText}
-            onChange={(e) => setSurveyText(e.target.value)}
+            value={surveyAnswersById[current.id] || ''}
+            onChange={(e) =>
+              setSurveyAnswersById((prev) => ({ ...prev, [current.id]: e.target.value }))
+            }
             placeholder="Share your feedback..."
             className="w-full p-4 text-sm sys-input resize-none"
           />
@@ -406,7 +412,9 @@ const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({
               onClick={handleNext}
               className="inline-flex items-center gap-2 min-h-[42px] px-5 py-2 text-xs sys-btn-primary cursor-pointer"
             >
-              <span>Submit Study Preview</span>
+              <span>
+                {sectionIdx < sections.length - 1 ? 'Next Question' : 'Submit Study Preview'}
+              </span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>

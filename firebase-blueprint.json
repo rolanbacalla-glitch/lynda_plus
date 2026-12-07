@@ -62,7 +62,11 @@
         "primaryQuestion": {
           "type": "string",
           "maxLength": 1000,
-          "description": "Core prompt audited for observer bias."
+          "description": "Core prompt audited for observer bias (mirrors questions[0])."
+        },
+        "questions": {
+          "type": "array",
+          "description": "Ordered list of up to 50 questionnaire prompts (each <= 1000 chars)."
         },
         "privacyShieldEnabled": {
           "type": "boolean",
@@ -594,6 +598,10 @@
           "type": "string",
           "maxLength": 1000
         },
+        "questions": {
+          "type": "array",
+          "description": "Ordered list of up to 50 questionnaire prompts rendered on /s/:studyId."
+        },
         "privacyShieldEnabled": {
           "type": "boolean"
         },
@@ -664,7 +672,7 @@
         "responseText": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 4000
+          "maxLength": 20000
         },
         "confidence": {
           "type": "number"

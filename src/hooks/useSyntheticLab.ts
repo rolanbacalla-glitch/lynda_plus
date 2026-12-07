@@ -193,6 +193,7 @@ export function useSyntheticLab() {
           method: study.method,
           objective: study.objective,
           primaryQuestion: study.primaryQuestion,
+          questions: study.questions,
           privacyShieldEnabled,
           stimulusImageDataUrl: isSafeRasterDataUrl(study.stimulusImageUrl)
             ? study.stimulusImageUrl
