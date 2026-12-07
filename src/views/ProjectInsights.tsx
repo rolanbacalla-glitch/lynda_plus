@@ -486,7 +486,7 @@ const ProjectInsights: React.FC = () => {
               </div>
             </div>
 
-            <div className="rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] relative aspect-video bg-[var(--sys-surface-low)]">
+            <div className="rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] relative aspect-video bg-[#0B0C10]">
               <video
                 ref={videoRef}
                 src={HIGHLIGHT_REEL_VIDEO_URL}
@@ -514,18 +514,50 @@ const ProjectInsights: React.FC = () => {
                 }}
                 className="w-full h-full object-cover cursor-pointer"
               />
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent flex flex-col justify-end p-5 md:p-6 text-white">
-                <p className="text-xs font-mono text-white/80 tabular-nums mb-1.5">
-                  {activeChapter.time} · {activeChapter.speaker} · {isPlaying ? 'Playing' : 'Paused'}
-                </p>
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent flex flex-col justify-end p-5 md:p-6 text-white">
+                <div className="flex items-center gap-2 text-xs font-mono text-white/80 tabular-nums mb-1.5">
+                  <span className="px-1.5 py-0.5 rounded bg-white/15 text-white font-semibold">
+                    {activeChapter.time}
+                  </span>
+                  <span>·</span>
+                  <span>{activeChapter.speaker}</span>
+                  <span>·</span>
+                  <span>{isPlaying ? 'Playing' : 'Paused'}</span>
+                </div>
                 <p className="text-sm md:text-base font-medium leading-relaxed max-w-2xl">
                   {activeChapter.quote}
                 </p>
-                <div className="mt-3 h-1 w-full rounded-full bg-white/25 overflow-hidden">
+                {/* Interactive Scrubber with Chapter Markers */}
+                <div className="pointer-events-auto relative mt-3.5 h-1.5 w-full rounded-full bg-white/20">
                   <div
-                    className="h-full bg-white transition-all duration-150"
+                    className="h-full rounded-full bg-white transition-all duration-150"
                     style={{ width: `${videoProgress}%` }}
                   />
+                  {VIDEO_CHAPTERS.map((chapter, idx) => {
+                    const leftPct = Math.min(92, Math.max(4, idx * 38 + 4));
+                    const isCurrent = chapter.id === activeChapter.id;
+                    return (
+                      <button
+                        key={chapter.id}
+                        type="button"
+                        title={`${chapter.time} · ${chapter.label}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveChapterId(chapter.id);
+                          setSearchParams({ chapter: chapter.id }, { replace: true });
+                          const video = videoRef.current;
+                          if (video) {
+                            video.currentTime = chapter.startSeconds;
+                            void video.play();
+                          }
+                        }}
+                        style={{ left: `${leftPct}%` }}
+                        className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full border border-[#0B0C10] transition-transform cursor-pointer hover:scale-125 ${
+                          isCurrent ? 'bg-[var(--sys-primary)] scale-125' : 'bg-white/85'
+                        }`}
+                      />
+                    );
+                  })}
                 </div>
               </div>
             </div>
