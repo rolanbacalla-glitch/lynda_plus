@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import React, { useMemo, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Check,
@@ -7,20 +7,31 @@ import {
   Crosshair,
   ExternalLink,
   HardDrive,
+  Link2,
   Pause,
   Play,
   Plus,
   Video,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { useResearch } from '../contexts/ResearchContext';
 import { useAuth } from '../hooks/useAuth';
 import { exportStudyBriefToDrive } from '../services/googleDriveService';
+import {
+  exportInsightToJira,
+  exportInsightToLinear,
+} from '../services/integrationService';
 import { ASSETS, mockThemes, type InsightItem } from '../data/mockData';
+
+const HIGHLIGHT_REEL_VIDEO_URL =
+  'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4';
 
 const VIDEO_CHAPTERS = [
   {
     id: 'ch1',
     time: '04:12',
+    startSeconds: 0,
     label: 'Address lookup friction',
     speaker: 'Sarah Chen',
     quote:
@@ -29,6 +40,7 @@ const VIDEO_CHAPTERS = [
   {
     id: 'ch2',
     time: '09:40',
+    startSeconds: 12,
     label: 'Order summary clarity',
     speaker: 'Marcus Miller',
     quote:
@@ -37,6 +49,7 @@ const VIDEO_CHAPTERS = [
   {
     id: 'ch3',
     time: '14:05',
+    startSeconds: 24,
     label: 'Seat role hesitation',
     speaker: 'Elena Rodriguez',
     quote:
@@ -52,13 +65,22 @@ const CLICK_HOTSPOTS = [
 
 const ProjectInsights: React.FC = () => {
   const { projectId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { projects, insights, addInsight, promoteInsightToTask, logDriveExport } = useResearch();
   const { driveAccessToken, connectGoogleDrive } = useAuth();
 
   const project = projects.find((p) => p.id === projectId) || projects[0];
   const [severityFilter, setSeverityFilter] = useState<'All' | InsightItem['severity']>('All');
-  const [activeChapterId, setActiveChapterId] = useState(VIDEO_CHAPTERS[0].id);
+  const initialChapterId =
+    VIDEO_CHAPTERS.find((c) => c.id === searchParams.get('chapter'))?.id ?? VIDEO_CHAPTERS[0].id;
+  const [activeChapterId, setActiveChapterId] = useState(initialChapterId);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isMuted, setIsMuted] = useState(true);
+  const [videoProgress, setVideoProgress] = useState(0);
+  const [copiedClipLink, setCopiedClipLink] = useState(false);
+  const [exportStatusByInsight, setExportStatusByInsight] = useState<Record<string, string>>({});
+  const [figmaPrototypeUrl, setFigmaPrototypeUrl] = useState('');
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const [showHotspots, setShowHotspots] = useState(true);
   const [showNewForm, setShowNewForm] = useState(false);
   const [newTitle, setNewTitle] = useState('');
@@ -322,16 +344,66 @@ const ProjectInsights: React.FC = () => {
                       Source: {insight.participantName}
                     </span>
 
-                    <button
-                      type="button"
-                      disabled={insight.promotedToTask}
-                      onClick={() => promoteInsightToTask(insight.id)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[var(--sys-radius-sm)] transition-colors cursor-pointer disabled:cursor-default ${
-                        insight.promotedToTask
-                          ? 'bg-[var(--sys-surface-low)] text-[var(--sys-on-surface-tertiary)] border border-[var(--sys-outline-variant)]'
-                          : 'sys-btn-secondary'
-                      }`}
-                    >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const url = new URL(window.location.href);
+                          url.searchParams.set('chapter', activeChapter.id);
+                          try {
+                            const res = await exportInsightToLinear(insight, url.toString());
+                            setExportStatusByInsight((prev) => ({
+                              ...prev,
+                              [insight.id]: res.issueKey ? `Linear: ${res.issueKey}` : 'Sent to Linear',
+                            }));
+                          } catch (err) {
+                            setExportStatusByInsight((prev) => ({
+                              ...prev,
+                              [insight.id]: err instanceof Error ? err.message : 'Linear export failed',
+                            }));
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)] text-[var(--sys-on-surface)] hover:bg-[var(--sys-surface-low)] cursor-pointer"
+                      >
+                        Linear
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const url = new URL(window.location.href);
+                          url.searchParams.set('chapter', activeChapter.id);
+                          try {
+                            const res = await exportInsightToJira(insight, url.toString());
+                            setExportStatusByInsight((prev) => ({
+                              ...prev,
+                              [insight.id]: res.issueKey ? `Jira: ${res.issueKey}` : 'Sent to Jira',
+                            }));
+                          } catch (err) {
+                            setExportStatusByInsight((prev) => ({
+                              ...prev,
+                              [insight.id]: err instanceof Error ? err.message : 'Jira export failed',
+                            }));
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)] text-[var(--sys-on-surface)] hover:bg-[var(--sys-surface-low)] cursor-pointer"
+                      >
+                        Jira
+                      </button>
+                      {exportStatusByInsight[insight.id] && (
+                        <span className="text-[11px] font-mono text-[var(--sys-primary)]">
+                          {exportStatusByInsight[insight.id]}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        disabled={insight.promotedToTask}
+                        onClick={() => promoteInsightToTask(insight.id)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[var(--sys-radius-sm)] transition-colors cursor-pointer disabled:cursor-default ${
+                          insight.promotedToTask
+                            ? 'bg-[var(--sys-surface-low)] text-[var(--sys-on-surface-tertiary)] border border-[var(--sys-outline-variant)]'
+                            : 'sys-btn-secondary'
+                        }`}
+                      >
                       {insight.promotedToTask ? (
                         <>
                           <Check className="w-3.5 h-3.5" />
@@ -344,6 +416,7 @@ const ProjectInsights: React.FC = () => {
                         </>
                       )}
                     </button>
+                    </div>
                   </div>
                 </article>
               ))}
@@ -361,30 +434,99 @@ const ProjectInsights: React.FC = () => {
                   Select a timestamped chapter to inspect participant evidence.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsPlaying((p) => !p)}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs sys-btn-primary cursor-pointer whitespace-nowrap"
-              >
-                {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                <span>{isPlaying ? 'Pause Reel' : 'Play Clip'}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = new URL(window.location.href);
+                    url.searchParams.set('chapter', activeChapter.id);
+                    void navigator.clipboard.writeText(url.toString());
+                    setCopiedClipLink(true);
+                    window.setTimeout(() => setCopiedClipLink(false), 2000);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)] text-[var(--sys-on-surface)] hover:bg-[var(--sys-surface-low)] cursor-pointer whitespace-nowrap"
+                >
+                  {copiedClipLink ? (
+                    <Check className="w-3.5 h-3.5 text-[var(--sys-primary)]" />
+                  ) : (
+                    <Link2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>{copiedClipLink ? 'Copied' : 'Copy Clip Link'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextMuted = !isMuted;
+                    setIsMuted(nextMuted);
+                    if (videoRef.current) {
+                      videoRef.current.muted = nextMuted;
+                    }
+                  }}
+                  aria-label={isMuted ? 'Unmute clip' : 'Mute clip'}
+                  className="inline-flex items-center justify-center p-2 rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)] text-[var(--sys-on-surface)] hover:bg-[var(--sys-surface-low)] cursor-pointer"
+                >
+                  {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const video = videoRef.current;
+                    if (!video) return;
+                    if (video.paused) {
+                      void video.play();
+                    } else {
+                      video.pause();
+                    }
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs sys-btn-primary cursor-pointer whitespace-nowrap"
+                >
+                  {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  <span>{isPlaying ? 'Pause Reel' : 'Play Clip'}</span>
+                </button>
+              </div>
             </div>
 
             <div className="rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] relative aspect-video bg-[var(--sys-surface-low)]">
-              <img
-                src={ASSETS.heroStudio}
-                alt="Synthesised research session highlight"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
+              <video
+                ref={videoRef}
+                src={HIGHLIGHT_REEL_VIDEO_URL}
+                poster={ASSETS.heroStudio}
+                muted={isMuted}
+                playsInline
+                preload="metadata"
+                onPlay={() => setIsPlaying(true)}
+                onPause={() => setIsPlaying(false)}
+                onEnded={() => setIsPlaying(false)}
+                onTimeUpdate={(e) => {
+                  const el = e.currentTarget;
+                  if (el.duration > 0) {
+                    setVideoProgress((el.currentTime / el.duration) * 100);
+                  }
+                }}
+                onClick={() => {
+                  const video = videoRef.current;
+                  if (!video) return;
+                  if (video.paused) {
+                    void video.play();
+                  } else {
+                    video.pause();
+                  }
+                }}
+                className="w-full h-full object-cover cursor-pointer"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent flex flex-col justify-end p-5 md:p-6 text-white">
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent flex flex-col justify-end p-5 md:p-6 text-white">
                 <p className="text-xs font-mono text-white/80 tabular-nums mb-1.5">
                   {activeChapter.time} · {activeChapter.speaker} · {isPlaying ? 'Playing' : 'Paused'}
                 </p>
                 <p className="text-sm md:text-base font-medium leading-relaxed max-w-2xl">
                   {activeChapter.quote}
                 </p>
+                <div className="mt-3 h-1 w-full rounded-full bg-white/25 overflow-hidden">
+                  <div
+                    className="h-full bg-white transition-all duration-150"
+                    style={{ width: `${videoProgress}%` }}
+                  />
+                </div>
               </div>
             </div>
 
@@ -397,7 +539,12 @@ const ProjectInsights: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setActiveChapterId(chapter.id);
-                      setIsPlaying(true);
+                      setSearchParams({ chapter: chapter.id }, { replace: true });
+                      const video = videoRef.current;
+                      if (video) {
+                        video.currentTime = chapter.startSeconds;
+                        void video.play();
+                      }
                     }}
                     className={`text-left p-3.5 rounded-[var(--sys-radius-sm)] border transition-colors cursor-pointer ${
                       active
@@ -496,6 +643,32 @@ const ProjectInsights: React.FC = () => {
                 </li>
               ))}
             </ul>
+          </section>
+
+          {/* Figma Prototype Link */}
+          <section className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 space-y-3">
+            <h2 className="text-base font-bold text-[var(--sys-on-surface)]">Figma Prototype</h2>
+            <p className="text-xs text-[var(--sys-on-surface-tertiary)]">
+              Link a Figma prototype URL to open the source frames alongside these hotspots.
+            </p>
+            <input
+              type="url"
+              value={figmaPrototypeUrl}
+              onChange={(e) => setFigmaPrototypeUrl(e.target.value)}
+              placeholder="https://www.figma.com/proto/..."
+              className="w-full h-9 px-3 text-xs sys-input"
+            />
+            {figmaPrototypeUrl && (
+              <a
+                href={figmaPrototypeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sys-primary)] hover:underline"
+              >
+                <span>Open Figma Prototype</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
           </section>
         </div>
       </div>

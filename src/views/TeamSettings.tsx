@@ -14,6 +14,11 @@ import { useAuth } from '../hooks/useAuth';
 import { useResearch } from '../contexts/ResearchContext';
 import { useTheme } from '../contexts/ThemeContext';
 import type { TeamMember } from '../data/mockData';
+import {
+  getIntegrationConfig,
+  saveIntegrationConfig,
+  type IntegrationConfig,
+} from '../services/integrationService';
 
 const ROLE_GUIDE: { name: TeamMember['role']; desc: string }[] = [
   {
@@ -44,6 +49,10 @@ const TeamSettings: React.FC = () => {
   const [isInviteOpen, setIsInviteOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<TeamMember['role']>('Editor');
+  const [integrationConfig, setIntegrationConfig] = useState<IntegrationConfig>(() =>
+    getIntegrationConfig()
+  );
+  const [integrationsSaved, setIntegrationsSaved] = useState(false);
   const [savingPolicy, setSavingPolicy] = useState(false);
 
   const handleInvite = (e: React.FormEvent) => {
@@ -423,6 +432,133 @@ const TeamSettings: React.FC = () => {
           </form>
         </div>
       )}
+
+      {/* Client-side Integrations (Linear & Jira) */}
+      <section className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-[var(--sys-on-surface)]">
+              Issue Tracker Integrations
+            </h2>
+            <p className="text-xs text-[var(--sys-on-surface-tertiary)] mt-0.5">
+              Configure client-side credentials in this browser to push insights directly to Linear or Jira.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              saveIntegrationConfig(integrationConfig);
+              setIntegrationsSaved(true);
+              window.setTimeout(() => setIntegrationsSaved(false), 2000);
+            }}
+            className="px-4 py-2 text-xs sys-btn-primary cursor-pointer self-start sm:self-auto"
+          >
+            {integrationsSaved ? 'Saved' : 'Save Credentials'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="space-y-3 p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)]">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--sys-on-surface-secondary)]">
+              Linear
+            </h3>
+            <div>
+              <label className="block text-xs font-medium text-[var(--sys-on-surface-secondary)] mb-1">
+                Personal API Key
+              </label>
+              <input
+                type="password"
+                value={integrationConfig.linearApiKey}
+                onChange={(e) =>
+                  setIntegrationConfig((c) => ({ ...c, linearApiKey: e.target.value }))
+                }
+                placeholder="lin_api_..."
+                className="w-full h-9 px-3 text-xs sys-input"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[var(--sys-on-surface-secondary)] mb-1">
+                Team ID
+              </label>
+              <input
+                type="text"
+                value={integrationConfig.linearTeamId}
+                onChange={(e) =>
+                  setIntegrationConfig((c) => ({ ...c, linearTeamId: e.target.value }))
+                }
+                placeholder="e.g. 9f8a7b6c-..."
+                className="w-full h-9 px-3 text-xs sys-input"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-3 p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)]">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--sys-on-surface-secondary)]">
+              Jira Cloud
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--sys-on-surface-secondary)] mb-1">
+                  Site URL
+                </label>
+                <input
+                  type="url"
+                  value={integrationConfig.jiraBaseUrl}
+                  onChange={(e) =>
+                    setIntegrationConfig((c) => ({ ...c, jiraBaseUrl: e.target.value }))
+                  }
+                  placeholder="https://your-org.atlassian.net"
+                  className="w-full h-9 px-3 text-xs sys-input"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--sys-on-surface-secondary)] mb-1">
+                  Project Key
+                </label>
+                <input
+                  type="text"
+                  value={integrationConfig.jiraProjectKey}
+                  onChange={(e) =>
+                    setIntegrationConfig((c) => ({ ...c, jiraProjectKey: e.target.value }))
+                  }
+                  placeholder="e.g. UX"
+                  className="w-full h-9 px-3 text-xs sys-input"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--sys-on-surface-secondary)] mb-1">
+                  Account Email
+                </label>
+                <input
+                  type="email"
+                  value={integrationConfig.jiraEmail}
+                  onChange={(e) =>
+                    setIntegrationConfig((c) => ({ ...c, jiraEmail: e.target.value }))
+                  }
+                  placeholder="you@company.com"
+                  className="w-full h-9 px-3 text-xs sys-input"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--sys-on-surface-secondary)] mb-1">
+                  API Token
+                </label>
+                <input
+                  type="password"
+                  value={integrationConfig.jiraApiToken}
+                  onChange={(e) =>
+                    setIntegrationConfig((c) => ({ ...c, jiraApiToken: e.target.value }))
+                  }
+                  placeholder="ATATT3x..."
+                  className="w-full h-9 px-3 text-xs sys-input"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 };
