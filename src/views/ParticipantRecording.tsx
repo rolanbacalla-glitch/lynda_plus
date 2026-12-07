@@ -104,10 +104,10 @@ const ParticipantRecording: React.FC = () => {
           <h2 className="text-base font-bold text-[var(--sys-on-surface)]">Pre-Flight Checklist</h2>
           <ul className="space-y-3 text-sm text-[var(--sys-on-surface-secondary)]">
             {[
-              'Biometric face redaction active in buffer',
-              'Billing & document screen regions masked',
-              'Encrypted EU-West upload stream verified',
-              'Automatic post-session transcript synthesis',
+              'Privacy overlay preview active (simulated)',
+              'Sensitive screen region masking preview',
+              'Session timer & local consent flow ready',
+              'Live media capture & transcription (Beta — coming soon)',
             ].map((item) => (
               <li key={item} className="flex items-start gap-2.5">
                 <Check className="w-4 h-4 text-[var(--sys-primary)] shrink-0 mt-0.5" />

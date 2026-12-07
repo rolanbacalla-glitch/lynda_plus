@@ -101,10 +101,9 @@ const ProjectInsights: React.FC = () => {
 
   const studyInsights = useMemo(() => {
     const matched = insights.filter((i) => i.projectId === project.id);
-    const source = matched.length > 0 ? matched : insights;
     return severityFilter === 'All'
-      ? source
-      : source.filter((item) => item.severity === severityFilter);
+      ? matched
+      : matched.filter((item) => item.severity === severityFilter);
   }, [insights, project.id, severityFilter]);
 
   const activeChapter =

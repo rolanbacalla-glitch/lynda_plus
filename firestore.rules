@@ -259,7 +259,7 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     match /projects/{projectId} {
       allow get: if isSignedIn() && isValidId(projectId) && (isOwner(existing().ownerId) || isAdmin());
-      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
       allow create: if isVerifiedUser() && isValidId(projectId) &&
         isValidProject(incoming()) &&
         incoming().createdAt == request.time &&
@@ -289,7 +289,7 @@ service cloud.firestore {
 
     match /insights/{insightId} {
       allow get: if isSignedIn() && isValidId(insightId) && (isOwner(existing().ownerId) || isAdmin());
-      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
       allow create: if isVerifiedUser() && isValidId(insightId) &&
         isValidInsight(incoming()) &&
         incoming().createdAt == request.time &&
@@ -314,7 +314,7 @@ service cloud.firestore {
 
     match /sessions/{sessionId} {
       allow get: if isSignedIn() && isValidId(sessionId) && (isOwner(existing().ownerId) || isAdmin());
-      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
       allow create: if isVerifiedUser() && isValidId(sessionId) &&
         isValidSession(incoming()) &&
         incoming().createdAt == request.time &&
@@ -344,7 +344,7 @@ service cloud.firestore {
 
     match /participants/{participantId} {
       allow get: if isSignedIn() && isValidId(participantId) && (isOwner(existing().ownerId) || isAdmin());
-      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
       allow create: if isVerifiedUser() && isValidId(participantId) &&
         isValidParticipant(incoming()) &&
         incoming().createdAt == request.time &&
@@ -367,7 +367,7 @@ service cloud.firestore {
 
     match /tasks/{taskId} {
       allow get: if isSignedIn() && isValidId(taskId) && (isOwner(existing().ownerId) || isAdmin());
-      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
       allow create: if isVerifiedUser() && isValidId(taskId) &&
         isValidTask(incoming()) &&
         incoming().createdAt == request.time &&
@@ -390,7 +390,7 @@ service cloud.firestore {
 
     match /driveExports/{exportId} {
       allow get: if isSignedIn() && isValidId(exportId) && (isOwner(existing().ownerId) || isAdmin());
-      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
       allow create: if isVerifiedUser() && isValidId(exportId) &&
         isValidDriveExport(incoming()) &&
         incoming().createdAt == request.time;
@@ -400,7 +400,7 @@ service cloud.firestore {
 
     match /workspaceSettings/{settingId} {
       allow get: if isSignedIn() && isValidId(settingId);
-      allow list: if isBootstrappedAdmin();
+      allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(settingId) &&
         isValidWorkspaceSettings(incoming()) &&
         incoming().updatedAt == request.time;
@@ -412,7 +412,7 @@ service cloud.firestore {
 
     match /admins/{adminUid} {
       allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
-      allow list: if isBootstrappedAdmin();
+      allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(adminUid) &&
         isValidAdminAccount(incoming(), adminUid) &&
         incoming().createdAt == request.time;

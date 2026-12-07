@@ -94,7 +94,7 @@ export function buildStudyBriefMarkdown(project: Project, insights: InsightItem[
     `- Status: ${project.status}`,
     `- Participants: ${project.participants} / ${project.targetParticipants}`,
     `- Script Neutrality Score: ${project.neutralityScore}/100`,
-    `- Privacy Shield: In-buffer Client-Side PII Redaction Enabled (EU/UK Sovereign Storage)`,
+    `- Privacy Shield: Preview Mode (Visual Overlay Only — Full Media Redaction Planned)`,
     `- Exported: ${new Date().toISOString()}`,
     '',
     '## Study Objective',

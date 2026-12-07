@@ -196,7 +196,7 @@ const AgenticSession: React.FC = () => {
                 <span aria-hidden="true" className="opacity-40">·</span>
                 <span>Sarah Chen (Shared Screen)</span>
               </div>
-              <span className="font-mono opacity-80">1080p Encrypted Stream</span>
+              <span className="font-mono opacity-80">Simulated Session Preview</span>
             </div>
           </div>
 

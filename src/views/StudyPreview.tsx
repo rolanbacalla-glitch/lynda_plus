@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, RotateCcw, X } from 'lucide-react';
 import { ASSETS } from '../data/mockData';
+import { useResearch } from '../contexts/ResearchContext';
 
 interface StudySection {
   id: string;
@@ -45,7 +46,49 @@ const StudyPreview: React.FC = () => {
   const [isFinished, setIsFinished] = useState(false);
 
   const navigate = useNavigate();
-  const current = PREVIEW_SECTIONS[sectionIdx];
+  const [searchParams] = useSearchParams();
+  const { projects } = useResearch();
+
+  const studyId = searchParams.get('study');
+  const activeStudy = useMemo(
+    () => (studyId ? projects.find((p) => p.id === studyId) || null : null),
+    [projects, studyId]
+  );
+
+  const sections = useMemo<StudySection[]>(() => {
+    if (!activeStudy) return PREVIEW_SECTIONS;
+    return [
+      {
+        id: '1',
+        type: 'five-second',
+        title: `${activeStudy.name} (${activeStudy.method})`,
+        duration: 5,
+        prompt:
+          activeStudy.primaryQuestion ||
+          'What stood out most about the screen or concept you just viewed?',
+        image: ASSETS.checkoutUi,
+      },
+      {
+        id: '2',
+        type: 'first-click',
+        title: `Task Flow — ${activeStudy.name}`,
+        prompt:
+          activeStudy.objective ||
+          'Click where you would proceed next in this workflow.',
+        image: ASSETS.checkoutUi,
+      },
+      {
+        id: '3',
+        type: 'survey',
+        title: 'Open Reflection',
+        prompt:
+          activeStudy.primaryQuestion ||
+          'Walk us through anything that felt unclear or unexpected during this test.',
+      },
+    ];
+  }, [activeStudy]);
+
+  const current = sections[sectionIdx];
   const showStimulus = current.type === 'five-second' && timeLeft > 0;
 
   useEffect(() => {

@@ -23,6 +23,7 @@ import DriveVault from './views/DriveVault';
 import IntegrationsHub from './views/IntegrationsHub';
 import AdminConsole from './views/AdminConsole';
 import Login from './views/Login';
+import PublicStudyRunner from './views/PublicStudyRunner';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { currentUser, loading } = useAuth();
@@ -47,6 +48,7 @@ const AppRouter: React.FC = () => {
               <Routes>
                 <Route path="/" element={<App />} />
                 <Route path="/login" element={<Login />} />
+                <Route path="/s/:studyId" element={<PublicStudyRunner />} />
                 <Route
                   path="/dashboard"
                   element={

@@ -1,4 +1,4 @@
-# Lyssna-Plus Design System (DESIGN.md)
+# LyndaPlus Design System (DESIGN.md)
 
 ## Visual Philosophy: "Airy Intelligence"
 The platform should feel like an invisible collaborator—professional, transparent, and incredibly fast. It avoids the "Enterprise Gray" of the past in favor of a modern, high-contrast, yet soft aesthetic.

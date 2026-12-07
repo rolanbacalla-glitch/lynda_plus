@@ -29,7 +29,7 @@ LyndaPlus is a high-end, AI-powered user research platform designed to deliver d
 
 ```bash
 git clone [repository-url]
-cd Lyssna-Plus
+cd LyndaPlus
 npm install
 ```
 
@@ -57,7 +57,7 @@ Manual deployment can also be triggered from the **Actions** tab on GitHub by se
 
 ## 📐 Design Philosophy: "Airy Intelligence"
 
-Lyssna-Plus follows a strict design system defined in `design.md`, focusing on:
+LyndaPlus follows a strict design system defined in `design.md`, focusing on:
 
 - **Visual Clarity**: Modern light-theme with premium Slate/Indigo hues.
 - **Interactivity**: Glassmorphism, smooth animations, and real-time AI feedback loops.

@@ -27,7 +27,7 @@ const IntegrationsHub: React.FC = () => {
   const effectiveInsights = studyInsights.length > 0 ? studyInsights : insights.slice(0, 3);
 
   const studyLink = activeStudy
-    ? `${window.location.origin}/dashboard/preview?study=${encodeURIComponent(activeStudy.id)}&source=${provider.toLowerCase().replace(/\s+/g, '-')}`
+    ? `${window.location.origin}/s/${encodeURIComponent(activeStudy.id)}?source=${provider.toLowerCase().replace(/\s+/g, '-')}`
     : '';
 
   const linearMarkdownPayload = activeStudy

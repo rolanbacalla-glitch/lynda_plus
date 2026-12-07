@@ -363,7 +363,8 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     };
 
-    void seedIfEmpty();
+    // Do not auto-seed mock data into real Google-authenticated Firestore workspaces.
+    void seedIfEmpty;
 
     const unsubs: (() => void)[] = [];
 

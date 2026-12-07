@@ -36,6 +36,24 @@ const PRICING_TIERS: PricingTier[] = [
     cta: 'Start Free',
   },
   {
+    id: 'pro',
+    name: 'Pro',
+    audience: 'For solo researchers & small product squads.',
+    monthlyPrice: 112,
+    annualPrice: 89,
+    quotaValue: 'Unlimited viewers',
+    quotaUnit: '3 creators · 15 redacted sessions / mo',
+    features: [
+      'Everything in Starter',
+      '15 redacted sessions/mo with Privacy Shield',
+      'Unlimited viewer seats for PM, Design & Engineering',
+      'Public /s/:studyId participant links + Prolific & Respondent routing',
+      'Google Drive brief exports & thematic synthesis',
+    ],
+    featured: false,
+    cta: 'Start 14-Day Pro Trial',
+  },
+  {
     id: 'team',
     name: 'Team',
     audience: 'For product squads testing live flows weekly.',
@@ -87,7 +105,7 @@ const Pricing: React.FC = () => {
       id="pricing"
       className="py-20 md:py-28 bg-[var(--sys-surface-lowest)] border-t border-[var(--sys-outline-variant)]"
     >
-      <div className="max-w-6xl mx-auto px-6 md:px-10">
+      <div className="max-w-7xl mx-auto px-6 md:px-10">
         {/* Centered Header + Segmented Billing Switch */}
         <div className="text-center max-w-xl mx-auto mb-14 space-y-5">
           <div className="space-y-2">
@@ -138,8 +156,8 @@ const Pricing: React.FC = () => {
           </div>
         </div>
 
-        {/* 3-Column Tier Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+        {/* 4-Column Tier Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 items-stretch">
           {PRICING_TIERS.map((tier) => {
             const activePrice =
               tier.monthlyPrice === null
