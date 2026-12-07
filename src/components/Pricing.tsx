@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { Check, ShieldCheck, X } from 'lucide-react';
+import { Check, CheckCircle2, Mail, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 
 interface PricingTier {
@@ -96,6 +97,8 @@ const Pricing: React.FC = () => {
   const [demoModalOpen, setDemoModalOpen] = useState(false);
   const [demoEmail, setDemoEmail] = useState('');
   const [demoOrg, setDemoOrg] = useState('');
+  const [demoError, setDemoError] = useState('');
+  const [demoSubmitting, setDemoSubmitting] = useState(false);
   const [demoSubmitted, setDemoSubmitted] = useState(false);
   const { currentUser } = useAuth();
   const navigate = useNavigate();
@@ -111,6 +114,7 @@ const Pricing: React.FC = () => {
 
   const handleSelectPlan = (tierId: string) => {
     if (tierId === 'regulated') {
+      setDemoError('');
       setDemoSubmitted(false);
       setDemoModalOpen(true);
       return;
@@ -118,9 +122,51 @@ const Pricing: React.FC = () => {
     navigate(currentUser ? '/dashboard' : `/login?plan=${encodeURIComponent(tierId)}`);
   };
 
-  const handleDemoSubmit = (e: React.FormEvent) => {
+  const handleDemoSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!demoEmail.trim() || !demoOrg.trim()) return;
+    const email = demoEmail.trim();
+    const org = demoOrg.trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setDemoError('Please enter a valid work email address.');
+      return;
+    }
+    if (!org) {
+      setDemoError('Please enter your organisation name.');
+      return;
+    }
+
+    setDemoError('');
+    setDemoSubmitting(true);
+
+    const payload = {
+      email,
+      organisation: org,
+      plan: 'regulated',
+      billing,
+      submittedAt: new Date().toISOString(),
+    };
+
+    try {
+      const existing = JSON.parse(window.localStorage.getItem('lynda_demo_requests') || '[]');
+      window.localStorage.setItem('lynda_demo_requests', JSON.stringify([payload, ...existing]));
+    } catch {
+      // Ignore storage errors
+    }
+
+    const apiBase = import.meta.env.VITE_API_BASE_URL as string | undefined;
+    if (apiBase) {
+      try {
+        await fetch(`${apiBase.replace(/\/$/, '')}/api/demo-request`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+      } catch {
+        // Fallback to local confirmation + mailto link
+      }
+    }
+
+    setDemoSubmitting(false);
     setDemoSubmitted(true);
   };
 
@@ -306,95 +352,129 @@ const Pricing: React.FC = () => {
         </div>
       </div>
 
-      {/* Compliance Demo Request Modal */}
-      {demoModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="compliance-demo-title"
-          onClick={() => setDemoModalOpen(false)}
-        >
+      {/* Compliance Demo Request Modal (Portalled to body) */}
+      {demoModalOpen &&
+        createPortal(
           <div
-            className="w-full max-w-md rounded-[var(--sys-radius-xl)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)] p-6 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="compliance-demo-title"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setDemoModalOpen(false);
+            }}
           >
-            <div className="flex items-start justify-between gap-4 mb-4">
-              <div>
-                <h3 id="compliance-demo-title" className="text-lg font-bold text-[var(--sys-on-surface)]">
-                  Book a Compliance Demo
-                </h3>
-                <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-1">
-                  Review UK/EU data residency, DPA/BAA terms, and SAML SSO with our team.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDemoModalOpen(false)}
-                aria-label="Close modal"
-                className="p-1.5 rounded-lg text-[var(--sys-on-surface-secondary)] hover:bg-[var(--sys-surface-low)] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {demoSubmitted ? (
-              <div className="py-4 text-center space-y-3">
-                <p className="text-sm font-semibold text-[var(--sys-on-surface)]">
-                  Demo request received for {demoOrg}
-                </p>
-                <p className="text-xs text-[var(--sys-on-surface-secondary)]">
-                  We will email <span className="font-medium text-[var(--sys-on-surface)]">{demoEmail}</span> within 1 working day with proposed slots and our security pack.
-                </p>
+            <div className="w-full max-w-md rounded-[var(--sys-radius-xl)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline)] p-6 shadow-2xl">
+              <div className="flex items-start justify-between gap-4 mb-4">
+                <div>
+                  <h3 id="compliance-demo-title" className="text-lg font-bold text-[var(--sys-on-surface)]">
+                    Book a Compliance Demo
+                  </h3>
+                  <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-1">
+                    Review UK/EU data residency, DPA/BAA terms, and SAML SSO with our team.
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => setDemoModalOpen(false)}
-                  className="mt-2 px-5 py-2 rounded-full bg-[var(--sys-on-surface)] text-[var(--sys-surface-lowest)] text-xs font-semibold cursor-pointer"
+                  aria-label="Close modal"
+                  className="p-1.5 rounded-lg text-[var(--sys-on-surface-secondary)] hover:bg-[var(--sys-surface-low)] cursor-pointer"
                 >
-                  Done
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-            ) : (
-              <form onSubmit={handleDemoSubmit} className="space-y-4">
-                <div>
-                  <label htmlFor="demo-work-email" className="block text-xs font-medium text-[var(--sys-on-surface)] mb-1">
-                    Work email
-                  </label>
-                  <input
-                    id="demo-work-email"
-                    type="email"
-                    required
-                    value={demoEmail}
-                    onChange={(e) => setDemoEmail(e.target.value)}
-                    placeholder="name@company.co.uk"
-                    className="w-full rounded-[var(--sys-radius-md)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-canvas)] px-3 py-2 text-sm text-[var(--sys-on-surface)]"
-                  />
+
+              {demoSubmitted ? (
+                <div className="py-4 text-center space-y-4">
+                  <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-500">
+                    <CheckCircle2 className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <p className="text-sm font-semibold text-[var(--sys-on-surface)]">
+                      Demo request received for {demoOrg}
+                    </p>
+                    <p className="text-xs text-[var(--sys-on-surface-secondary)]">
+                      We will email <span className="font-medium text-[var(--sys-on-surface)]">{demoEmail}</span> within 1 working day with proposed slots and our security pack.
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-center gap-2 pt-1">
+                    <a
+                      href={`mailto:rolan.bacalla@gmail.com?subject=${encodeURIComponent(`LyndaPlus Compliance Demo — ${demoOrg}`)}&body=${encodeURIComponent(`Hi LyndaPlus team,\n\nWe would like to book a Compliance Demo for ${demoOrg}.\nWork email: ${demoEmail}\nBilling preference: ${billing}\n`)}`}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[var(--sys-outline)] text-xs font-semibold text-[var(--sys-on-surface)] hover:bg-[var(--sys-surface-low)]"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      Send via Email
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDemoModalOpen(false);
+                        setDemoEmail('');
+                        setDemoOrg('');
+                        setDemoSubmitted(false);
+                      }}
+                      className="px-5 py-2 rounded-full bg-[var(--sys-on-surface)] text-[var(--sys-surface-lowest)] text-xs font-semibold cursor-pointer"
+                    >
+                      Done
+                    </button>
+                  </div>
                 </div>
-                <div>
-                  <label htmlFor="demo-org-name" className="block text-xs font-medium text-[var(--sys-on-surface)] mb-1">
-                    Organisation
-                  </label>
-                  <input
-                    id="demo-org-name"
-                    type="text"
-                    required
-                    value={demoOrg}
-                    onChange={(e) => setDemoOrg(e.target.value)}
-                    placeholder="Acme Financial Ltd"
-                    className="w-full rounded-[var(--sys-radius-md)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-canvas)] px-3 py-2 text-sm text-[var(--sys-on-surface)]"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="w-full min-h-[42px] rounded-full bg-[var(--sys-primary)] text-[var(--sys-on-primary)] text-sm font-semibold cursor-pointer"
-                >
-                  Request Compliance Demo
-                </button>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
+              ) : (
+                <form onSubmit={(e) => void handleDemoSubmit(e)} noValidate className="space-y-4">
+                  {demoError && (
+                    <p
+                      role="alert"
+                      className="rounded-[var(--sys-radius-md)] px-3 py-2 text-xs font-medium"
+                      style={{
+                        backgroundColor: 'var(--sys-danger-bg)',
+                        color: 'var(--sys-danger-fg)',
+                      }}
+                    >
+                      {demoError}
+                    </p>
+                  )}
+                  <div>
+                    <label htmlFor="demo-work-email" className="block text-xs font-medium text-[var(--sys-on-surface)] mb-1">
+                      Work email
+                    </label>
+                    <input
+                      id="demo-work-email"
+                      type="email"
+                      required
+                      autoFocus
+                      value={demoEmail}
+                      onChange={(e) => setDemoEmail(e.target.value)}
+                      placeholder="name@company.co.uk"
+                      className="w-full rounded-[var(--sys-radius-md)] px-3 py-2 text-sm text-[var(--sys-on-surface)] sys-input"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="demo-org-name" className="block text-xs font-medium text-[var(--sys-on-surface)] mb-1">
+                      Organisation
+                    </label>
+                    <input
+                      id="demo-org-name"
+                      type="text"
+                      required
+                      value={demoOrg}
+                      onChange={(e) => setDemoOrg(e.target.value)}
+                      placeholder="Acme Financial Ltd"
+                      className="w-full rounded-[var(--sys-radius-md)] px-3 py-2 text-sm text-[var(--sys-on-surface)] sys-input"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={demoSubmitting}
+                    className="w-full min-h-[42px] rounded-full bg-[var(--sys-primary)] text-[var(--sys-on-primary)] text-sm font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {demoSubmitting ? 'Submitting...' : 'Request Compliance Demo'}
+                  </button>
+                </form>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
     </section>
   );
 };
