@@ -1,9 +1,13 @@
 import { initializeApp } from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
+  deleteUser,
+  EmailAuthProvider,
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
@@ -245,6 +249,67 @@ export function getCachedDriveAccessToken(): string | null {
 
 export function clearCachedDriveAccessToken(): void {
   cachedDriveAccessToken = null;
+}
+
+export type AccountAuthProviderKind = 'password' | 'google' | 'unknown';
+
+export function getAccountAuthProviderKind(user: User | null): AccountAuthProviderKind {
+  if (!user) return 'unknown';
+  const providers = (user.providerData || []).map((p) => p.providerId);
+  if (providers.includes('password')) return 'password';
+  if (providers.includes('google.com')) return 'google';
+  return 'unknown';
+}
+
+export async function reauthenticateCurrentUser(currentPassword?: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('No authenticated account found.');
+  }
+  const providerKind = getAccountAuthProviderKind(user);
+  if (providerKind === 'password') {
+    if (!user.email) {
+      throw new Error('Account email is unavailable for password verification.');
+    }
+    if (!currentPassword) {
+      throw new Error('Enter your current password to confirm account removal.');
+    }
+    const credential = EmailAuthProvider.credential(user.email, currentPassword);
+    await reauthenticateWithCredential(user, credential);
+    return;
+  }
+
+  if (providerKind === 'google') {
+    isSigningIn = true;
+    try {
+      await reauthenticateWithPopup(user, googleProvider);
+    } finally {
+      isSigningIn = false;
+    }
+    return;
+  }
+
+  if (currentPassword && user.email) {
+    const credential = EmailAuthProvider.credential(user.email, currentPassword);
+    await reauthenticateWithCredential(user, credential);
+    return;
+  }
+
+  isSigningIn = true;
+  try {
+    await reauthenticateWithPopup(user, googleProvider);
+  } finally {
+    isSigningIn = false;
+  }
+}
+
+export async function deleteCurrentFirebaseUser(): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('No authenticated account found.');
+  }
+  cachedDriveAccessToken = null;
+  await deleteUser(user);
 }
 
 export async function signOutFirebase(): Promise<void> {

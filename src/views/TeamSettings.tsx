@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   AlertTriangle,
@@ -27,6 +27,8 @@ import {
   type IntegrationConfig,
 } from '../services/integrationService';
 import { verifyCheckoutSession } from '../services/billingService';
+import RemoveAccountModal from '../components/RemoveAccountModal';
+import { getAccountAuthProviderKind } from '../firebase';
 
 const CREDITED_STRIPE_SESSIONS_KEY = 'lynda_credited_stripe_sessions';
 const inFlightStripeSessions = new Set<string>();
@@ -83,7 +85,9 @@ const TeamSettings: React.FC = () => {
     updateWorkspaceSettings,
   } = useResearch();
   const { theme, setTheme } = useTheme();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [isRemoveAccountOpen, setIsRemoveAccountOpen] = useState(false);
   const [billingBanner, setBillingBanner] = useState<{
     tone: 'success' | 'info' | 'error';
     message: string;
@@ -1081,6 +1085,44 @@ const TeamSettings: React.FC = () => {
           )}
         </div>
       </section>
+
+      {/* Account & Permanent Removal */}
+      <section className="rounded-[var(--sys-radius-lg)] sys-surface-lowest border border-[var(--sys-outline-variant)] p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-base font-bold text-[var(--sys-on-surface)]">
+              Account &amp; Data Removal
+            </h2>
+            <p className="text-xs text-[var(--sys-on-surface-secondary)] leading-relaxed max-w-2xl">
+              {isDemoMode
+                ? 'Demo Preview accounts are temporary and automatically cleared when you sign out.'
+                : `Signed in as ${currentUser?.email || 'your account'} (${
+                    getAccountAuthProviderKind(currentUser) === 'google'
+                      ? 'Google Sign-In'
+                      : 'Email & Password'
+                  }). Permanently remove your login, workspace profile, and all owned studies, responses, sessions, and AI dry-run records.`}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={isDemoMode || !currentUser}
+            onClick={() => setIsRemoveAccountOpen(true)}
+            className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 text-xs font-semibold rounded-[var(--sys-radius-sm)] border border-[var(--sys-danger-fg)]/40 text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-bg)] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed self-start sm:self-auto shrink-0"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Remove Account</span>
+          </button>
+        </div>
+      </section>
+
+      <RemoveAccountModal
+        open={isRemoveAccountOpen}
+        onClose={() => setIsRemoveAccountOpen(false)}
+        onDeleted={() => {
+          setIsRemoveAccountOpen(false);
+          navigate('/login?accountDeleted=1', { replace: true });
+        }}
+      />
     </div>
   );
 };

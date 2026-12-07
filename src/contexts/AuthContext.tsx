@@ -20,6 +20,8 @@ import {
   ROOT_ADMIN_EMAIL,
   type WorkspaceRole,
 } from './AuthContextInstance';
+import { deleteAccountCompletely } from '../services/accountService';
+import { syncCurrentUserAccount } from '../services/adminService';
 
 const DEMO_USER_KEY = 'lynda_plus_demo_user';
 const LEGACY_DEMO_WORKSPACE_KEY = 'lyndaplus_workspace_state_v3';
@@ -66,6 +68,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsDemoMode(false);
         setDriveAccessToken(getCachedDriveAccessToken());
         setLoading(false);
+        if (!user.emailVerified) {
+          void syncCurrentUserAccount(user, false);
+        }
       } else if (!window.sessionStorage.getItem(DEMO_USER_KEY)) {
         clearCachedDriveAccessToken();
         setDriveAccessToken(null);
@@ -197,6 +202,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsDemoMode(false);
   };
 
+  const deleteAccount = async (
+    currentPassword?: string
+  ): Promise<{ deletedDocsCount: number }> => {
+    if (isDemoMode || !currentUser) {
+      throw new Error('Demo preview accounts are ephemeral and have no persisted account to remove.');
+    }
+    const result = await deleteAccountCompletely(currentPassword);
+    purgeDemoSessionArtifacts();
+    clearCachedDriveAccessToken();
+    setDriveAccessToken(null);
+    setDelegatedAdminUid(null);
+    setCurrentUser(null);
+    setIsDemoMode(false);
+    return result;
+  };
+
   const simulateDemoLogin = () => {
     // Always start demo preview from a clean factory slate
     purgeDemoSessionArtifacts();
@@ -249,6 +270,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     connectGoogleDrive,
     clearDriveToken,
     loginAsDemo: simulateDemoLogin,
+    deleteAccount,
   };
 
   return (

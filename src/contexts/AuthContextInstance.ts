@@ -23,6 +23,7 @@ export interface AuthContextType {
   connectGoogleDrive: () => Promise<string | null>;
   clearDriveToken: () => void;
   loginAsDemo: () => Promise<void>;
+  deleteAccount: (currentPassword?: string) => Promise<{ deletedDocsCount: number }>;
 }
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);

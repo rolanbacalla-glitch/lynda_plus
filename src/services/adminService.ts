@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -10,9 +11,11 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  where,
+  writeBatch,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type { DataResidencyRegion } from '../contexts/ResearchContext';
 
 export type UserRole = 'Admin' | 'Editor' | 'Viewer';
@@ -210,13 +213,13 @@ async function sha256Hex(input: string): Promise<string> {
 }
 
 // ---------------------------------------------------------------------------
-// Auto-sync verified user into /userAccounts/{uid}
+// Auto-sync signed-in user into /userAccounts/{uid} (including Pending signups)
 // ---------------------------------------------------------------------------
 export async function syncCurrentUserAccount(
   user: User,
   isAdminUser: boolean
 ): Promise<UserAccountRecord | null> {
-  if (!user.uid || !user.email || !user.emailVerified) {
+  if (!user.uid || !user.email) {
     return null;
   }
   const ref = doc(db, 'userAccounts', user.uid);
@@ -227,19 +230,20 @@ export async function syncCurrentUserAccount(
       120
     );
     const provider = clampStr(user.providerData?.[0]?.providerId || 'password', 40);
+    const isVerified = Boolean(user.emailVerified);
 
     if (!snap.exists()) {
       const initial = {
         uid: user.uid,
         email: clampStr(user.email, 160),
         displayName,
-        role: (isAdminUser ? 'Admin' : 'Editor') as UserRole,
-        status: 'Active' as UserAccountStatus,
-        plan: (isAdminUser ? 'Enterprise' : 'Free') as UserPlanTier,
+        role: (isVerified && isAdminUser ? 'Admin' : 'Editor') as UserRole,
+        status: (isVerified ? 'Active' : 'Pending') as UserAccountStatus,
+        plan: (isVerified && isAdminUser ? 'Enterprise' : 'Free') as UserPlanTier,
         workgroupId: '',
         provider,
-        emailVerified: true,
-        hoursQuota: isAdminUser ? 100 : 15,
+        emailVerified: isVerified,
+        hoursQuota: isVerified ? (isAdminUser ? 100 : 15) : 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -252,10 +256,54 @@ export async function syncCurrentUserAccount(
     }
 
     const existing = snap.data();
+    const existingStatus = (existing.status as UserAccountStatus) || 'Active';
+
+    if (!isVerified) {
+      return {
+        uid: user.uid,
+        email: String(existing.email || user.email),
+        displayName: String(existing.displayName || displayName),
+        role: (existing.role as UserRole) || 'Editor',
+        status: existingStatus,
+        plan: (existing.plan as UserPlanTier) || 'Free',
+        workgroupId: String(existing.workgroupId || ''),
+        provider: String(existing.provider || provider),
+        emailVerified: Boolean(existing.emailVerified),
+        hoursQuota: Number(existing.hoursQuota ?? 0),
+        createdAt: formatTs(existing.createdAt),
+        updatedAt: formatTs(existing.updatedAt),
+      };
+    }
+
+    if (existingStatus === 'Pending' && existing.emailVerified === false) {
+      const nextQuota = Math.min(15, Math.max(Number(existing.hoursQuota ?? 0), 15));
+      await updateDoc(ref, {
+        displayName,
+        emailVerified: true,
+        status: 'Active' as UserAccountStatus,
+        hoursQuota: nextQuota,
+        updatedAt: serverTimestamp(),
+      });
+      return {
+        uid: user.uid,
+        email: String(existing.email || user.email),
+        displayName,
+        role: (existing.role as UserRole) || 'Editor',
+        status: 'Active',
+        plan: (existing.plan as UserPlanTier) || 'Free',
+        workgroupId: String(existing.workgroupId || ''),
+        provider: String(existing.provider || provider),
+        emailVerified: true,
+        hoursQuota: nextQuota,
+        createdAt: formatTs(existing.createdAt),
+        updatedAt: new Date().toISOString(),
+      };
+    }
+
     // Only refresh safe self-profile fields so admin-assigned role/status/plan/workgroup are never overwritten
     await updateDoc(ref, {
       displayName,
-      emailVerified: Boolean(user.emailVerified),
+      emailVerified: true,
       updatedAt: serverTimestamp(),
     });
     return {
@@ -263,11 +311,11 @@ export async function syncCurrentUserAccount(
       email: String(existing.email || user.email),
       displayName,
       role: (existing.role as UserRole) || 'Editor',
-      status: (existing.status as UserAccountStatus) || 'Active',
+      status: existingStatus,
       plan: (existing.plan as UserPlanTier) || 'Free',
       workgroupId: String(existing.workgroupId || ''),
       provider: String(existing.provider || provider),
-      emailVerified: Boolean(user.emailVerified),
+      emailVerified: true,
       hoursQuota: Number(existing.hoursQuota ?? 15),
       createdAt: formatTs(existing.createdAt),
       updatedAt: new Date().toISOString(),
@@ -584,6 +632,153 @@ export async function updateUserAccount(
 
 export async function deleteUserAccount(uid: string): Promise<void> {
   await deleteDoc(doc(db, 'userAccounts', uid));
+}
+
+export interface AuthDirectoryUser {
+  uid: string;
+  email: string;
+  displayName: string;
+  emailVerified: boolean;
+  disabled: boolean;
+  provider: string;
+  createdAt: string;
+  lastSignInAt: string;
+}
+
+export async function fetchAdminAuthUsers(): Promise<{
+  users: AuthDirectoryUser[];
+  iamRequired: boolean;
+}> {
+  const user = auth.currentUser;
+  if (!user) return { users: [], iamRequired: false };
+  const idToken = await user.getIdToken();
+  const res = await fetch('/api/admin/auth-users', {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+      Accept: 'application/json',
+    },
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || `Unable to fetch Auth users (${res.status}).`);
+  }
+  return (await res.json()) as { users: AuthDirectoryUser[]; iamRequired: boolean };
+}
+
+export async function approvePendingUserAccount(input: {
+  uid: string;
+  email: string;
+  displayName: string;
+  provider: string;
+  emailVerified: boolean;
+}): Promise<void> {
+  const ref = doc(db, 'userAccounts', input.uid);
+  const snap = await getDoc(ref);
+  if (snap.exists()) {
+    const existingQuota = Number(snap.data()?.hoursQuota ?? 0);
+    await updateDoc(ref, {
+      status: 'Active' as UserAccountStatus,
+      hoursQuota: existingQuota > 0 ? existingQuota : 15,
+      updatedAt: serverTimestamp(),
+    });
+    return;
+  }
+  await setDoc(ref, {
+    uid: input.uid,
+    email: clampStr(input.email, 160),
+    displayName: clampStr(input.displayName, 120) || 'Workspace Member',
+    role: 'Editor' as UserRole,
+    status: 'Active' as UserAccountStatus,
+    plan: 'Free' as UserPlanTier,
+    workgroupId: '',
+    provider: clampStr(input.provider || 'password', 40),
+    emailVerified: Boolean(input.emailVerified),
+    hoursQuota: 15,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+const ADMIN_PURGE_COLLECTIONS = [
+  'projects',
+  'insights',
+  'sessions',
+  'participants',
+  'tasks',
+  'driveExports',
+  'publicStudies',
+  'studyResponses',
+  'sessionAnalyses',
+  'syntheticPersonas',
+  'syntheticRuns',
+] as const;
+
+export async function deleteUserCompletelyByAdmin(targetUid: string): Promise<{
+  deletedDocsCount: number;
+  deletedAuth: boolean;
+  iamRequired: boolean;
+}> {
+  const adminUser = auth.currentUser;
+  if (!adminUser) {
+    throw new Error('Administrator sign-in required.');
+  }
+
+  let deletedAuth = false;
+  let iamRequired = false;
+  const idToken = await adminUser.getIdToken();
+  const res = await fetch(`/api/admin/users/${encodeURIComponent(targetUid)}`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+      Accept: 'application/json',
+    },
+  });
+
+  const payload = (await res.json().catch(() => ({}))) as {
+    deletedAuth?: boolean;
+    iamRequired?: boolean;
+    error?: string;
+  };
+
+  if (!res.ok) {
+    throw new Error(payload.error || `Unable to delete Auth user (${res.status}).`);
+  }
+
+  deletedAuth = Boolean(payload.deletedAuth);
+  iamRequired = Boolean(payload.iamRequired);
+
+  let deletedDocsCount = 0;
+  for (const colName of ADMIN_PURGE_COLLECTIONS) {
+    while (true) {
+      const q = query(collection(db, colName), where('ownerId', '==', targetUid), limit(400));
+      const snap = await getDocs(q);
+      if (snap.empty) break;
+      const batch = writeBatch(db);
+      for (const d of snap.docs) {
+        batch.delete(d.ref);
+      }
+      await batch.commit();
+      deletedDocsCount += snap.size;
+      if (snap.size < 400) break;
+    }
+  }
+
+  const accountRef = doc(db, 'userAccounts', targetUid);
+  const accountSnap = await getDoc(accountRef);
+  if (accountSnap.exists()) {
+    await deleteDoc(accountRef);
+    deletedDocsCount += 1;
+  }
+
+  const adminRef = doc(db, 'admins', targetUid);
+  const adminSnap = await getDoc(adminRef);
+  if (adminSnap.exists()) {
+    await deleteDoc(adminRef);
+    deletedDocsCount += 1;
+  }
+
+  return { deletedDocsCount, deletedAuth, iamRequired };
 }
 
 // ---------------------------------------------------------------------------

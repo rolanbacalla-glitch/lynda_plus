@@ -619,7 +619,7 @@ service cloud.firestore {
             )
           )
         );
-      allow delete: if isVerifiedUser() && isValidId(projectId) && (isOwner(existing().ownerId) || isAdmin());
+      allow delete: if isSignedIn() && isValidId(projectId) && (isOwner(existing().ownerId) || isAdmin());
     }
 
     match /insights/{insightId} {
@@ -644,7 +644,7 @@ service cloud.firestore {
           // Action: Edit insight details
           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'severity', 'mentions', 'updatedAt'])
         );
-      allow delete: if isVerifiedUser() && isValidId(insightId) && (isOwner(existing().ownerId) || isAdmin());
+      allow delete: if isSignedIn() && isValidId(insightId) && (isOwner(existing().ownerId) || isAdmin());
     }
 
     match /sessions/{sessionId} {
@@ -674,7 +674,7 @@ service cloud.firestore {
             )
           )
         );
-      allow delete: if isVerifiedUser() && isValidId(sessionId) && (isOwner(existing().ownerId) || isAdmin());
+      allow delete: if isSignedIn() && isValidId(sessionId) && (isOwner(existing().ownerId) || isAdmin());
     }
 
     match /participants/{participantId} {
@@ -697,7 +697,7 @@ service cloud.firestore {
           // Action: Update panellist notes & status
           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'recentNote', 'tags', 'updatedAt'])
         );
-      allow delete: if isVerifiedUser() && isValidId(participantId) && (isOwner(existing().ownerId) || isAdmin());
+      allow delete: if isSignedIn() && isValidId(participantId) && (isOwner(existing().ownerId) || isAdmin());
     }
 
     match /tasks/{taskId} {
@@ -720,7 +720,7 @@ service cloud.firestore {
           // Action: Edit task priority/assignee/dueDate
           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'assignee', 'dueDate', 'priority', 'updatedAt'])
         );
-      allow delete: if isVerifiedUser() && isValidId(taskId) && (isOwner(existing().ownerId) || isAdmin());
+      allow delete: if isSignedIn() && isValidId(taskId) && (isOwner(existing().ownerId) || isAdmin());
     }
 
     match /driveExports/{exportId} {
@@ -730,7 +730,7 @@ service cloud.firestore {
         isValidDriveExport(incoming()) &&
         incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isVerifiedUser() && isValidId(exportId) && (isOwner(existing().ownerId) || isAdmin());
+      allow delete: if isSignedIn() && isValidId(exportId) && (isOwner(existing().ownerId) || isAdmin());
     }
 
     match /workspaceSettings/{settingId} {
@@ -755,7 +755,7 @@ service cloud.firestore {
         isValidAdminAccount(incoming(), adminUid) &&
         incoming().uid == existing().uid &&
         incoming().createdAt == existing().createdAt;
-      allow delete: if isAdmin() && isValidId(adminUid);
+      allow delete: if isValidId(adminUid) && ((isSignedIn() && request.auth.uid == adminUid) || isAdmin());
     }
 
     match /publicStudies/{studyId} {
@@ -774,7 +774,7 @@ service cloud.firestore {
         incoming().ownerId == existing().ownerId &&
         incoming().studyId == existing().studyId &&
         incoming().updatedAt == request.time;
-      allow delete: if isVerifiedUser() && isValidId(studyId) && (isOwner(existing().ownerId) || isAdmin());
+      allow delete: if isSignedIn() && isValidId(studyId) && (isOwner(existing().ownerId) || isAdmin());
     }
 
     match /studyResponses/{responseId} {
@@ -787,7 +787,7 @@ service cloud.firestore {
         get(/databases/$(database)/documents/publicStudies/$(incoming().studyId)).data.status == 'Live' &&
         incoming().ownerId == get(/databases/$(database)/documents/publicStudies/$(incoming().studyId)).data.ownerId;
       allow update: if false;
-      allow delete: if isVerifiedUser() && isValidId(responseId) && (isOwner(existing().ownerId) || isAdmin());
+      allow delete: if isSignedIn() && isValidId(responseId) && (isOwner(existing().ownerId) || isAdmin());
     }
 
     match /sessionAnalyses/{analysisId} {
@@ -798,25 +798,36 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         (ownsProject(incoming().projectId) || isAdmin());
       allow update: if false;
-      allow delete: if isVerifiedUser() && isValidId(analysisId) && (isOwner(existing().ownerId) || isAdmin());
+      allow delete: if isSignedIn() && isValidId(analysisId) && (isOwner(existing().ownerId) || isAdmin());
     }
 
     match /userAccounts/{userUid} {
       allow get: if isSignedIn() && isValidId(userUid) && (request.auth.uid == userUid || isAdmin());
       allow list: if isAdmin();
-      allow create: if isVerifiedUser() && isValidId(userUid) &&
+      allow create: if isValidId(userUid) &&
         isValidUserAccount(incoming(), userUid) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (
           isAdmin() ||
           (
+            isVerifiedUser() &&
             request.auth.uid == userUid &&
             incoming().role == 'Editor' &&
             incoming().status == 'Active' &&
             incoming().plan == 'Free' &&
             incoming().workgroupId == '' &&
             incoming().hoursQuota <= 15
+          ) ||
+          (
+            isSignedIn() &&
+            request.auth.uid == userUid &&
+            incoming().role == 'Editor' &&
+            incoming().status == 'Pending' &&
+            incoming().emailVerified == false &&
+            incoming().plan == 'Free' &&
+            incoming().workgroupId == '' &&
+            incoming().hoursQuota == 0
           )
         );
       allow update: if isVerifiedUser() && isValidId(userUid) &&
@@ -828,11 +839,22 @@ service cloud.firestore {
           isAdmin() ||
           (
             request.auth.uid == userUid &&
-            // Action: Self profile refresh (cannot self-modify role, status, plan, workgroup, or quota)
-            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'emailVerified', 'updatedAt'])
+            (
+              // Action: Self profile refresh (cannot self-modify role, status, plan, workgroup, or quota)
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'emailVerified', 'updatedAt']) ||
+              // Action: Activate own Pending account upon completing email verification
+              (
+                existing().status == 'Pending' &&
+                existing().emailVerified == false &&
+                incoming().status == 'Active' &&
+                incoming().emailVerified == true &&
+                incoming().hoursQuota <= 15 &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'emailVerified', 'status', 'hoursQuota', 'updatedAt'])
+              )
+            )
           )
         );
-      allow delete: if isAdmin() && isValidId(userUid);
+      allow delete: if isValidId(userUid) && ((isSignedIn() && request.auth.uid == userUid) || isAdmin());
     }
 
     match /workgroups/{groupId} {
@@ -931,7 +953,7 @@ service cloud.firestore {
         incoming().ownerId == existing().ownerId &&
         incoming().basePresetId == existing().basePresetId &&
         incoming().updatedAt == request.time;
-      allow delete: if isVerifiedUser() && isValidId(personaId) && (isOwner(existing().ownerId) || isAdmin());
+      allow delete: if isSignedIn() && isValidId(personaId) && (isOwner(existing().ownerId) || isAdmin());
     }
 
     match /syntheticRuns/{runId} {
@@ -942,7 +964,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         (ownsProject(incoming().projectId) || isAdmin());
       allow update: if false;
-      allow delete: if isVerifiedUser() && isValidId(runId) && (isOwner(existing().ownerId) || isAdmin());
+      allow delete: if isSignedIn() && isValidId(runId) && (isOwner(existing().ownerId) || isAdmin());
     }
   }
 }

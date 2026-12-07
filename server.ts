@@ -12,7 +12,8 @@ import {
   getApps as getAdminApps,
   initializeApp as initializeAdminApp,
 } from 'firebase-admin/app';
-import { getAuth as getAdminAuth } from 'firebase-admin/auth';
+import { getAuth as getAdminAuth, type DecodedIdToken } from 'firebase-admin/auth';
+import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
 import { GoogleGenAI, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -22,29 +23,91 @@ const PORT = Number(process.env.PORT ?? 3000);
 const NODE_ENV = process.env.NODE_ENV ?? 'development';
 const STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY ?? '';
 const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET ?? '';
+const ROOT_ADMIN_EMAIL = 'rolan.bacalla@gmail.com';
 
 let FIREBASE_PROJECT_ID = '';
+let FIREBASE_DATABASE_ID = '';
 try {
   const rawFirebaseCfg = fsSync.readFileSync(
     path.join(__dirname, 'firebase-applet-config.json'),
     'utf8'
   );
-  const parsedFirebaseCfg = JSON.parse(rawFirebaseCfg) as { projectId?: unknown };
+  const parsedFirebaseCfg = JSON.parse(rawFirebaseCfg) as {
+    projectId?: unknown;
+    firestoreDatabaseId?: unknown;
+  };
   if (typeof parsedFirebaseCfg.projectId === 'string') {
     FIREBASE_PROJECT_ID = parsedFirebaseCfg.projectId.trim();
   }
+  if (typeof parsedFirebaseCfg.firestoreDatabaseId === 'string') {
+    FIREBASE_DATABASE_ID = parsedFirebaseCfg.firestoreDatabaseId.trim();
+  }
 } catch {
   FIREBASE_PROJECT_ID = '';
+  FIREBASE_DATABASE_ID = '';
 }
 
-function getFirebaseAdminAuth() {
+function getFirebaseAdminApp() {
   if (!FIREBASE_PROJECT_ID || FIREBASE_PROJECT_ID === 'remixed-project-id') {
     return null;
   }
-  const adminApp = getAdminApps().length
+  return getAdminApps().length
     ? getAdminApp()
     : initializeAdminApp({ projectId: FIREBASE_PROJECT_ID });
-  return getAdminAuth(adminApp);
+}
+
+function getFirebaseAdminAuth() {
+  const adminApp = getFirebaseAdminApp();
+  return adminApp ? getAdminAuth(adminApp) : null;
+}
+
+function getFirebaseAdminDb() {
+  const adminApp = getFirebaseAdminApp();
+  if (!adminApp) return null;
+  if (FIREBASE_DATABASE_ID && FIREBASE_DATABASE_ID !== '(default)') {
+    return getAdminFirestore(adminApp, FIREBASE_DATABASE_ID);
+  }
+  return getAdminFirestore(adminApp);
+}
+
+async function verifyAdminCaller(
+  req: Request
+): Promise<{ decoded: DecodedIdToken } | { status: number; error: string }> {
+  const authHeader = req.get('authorization') || '';
+  const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!idToken) {
+    return { status: 401, error: 'Authentication required.' };
+  }
+  const adminAuth = getFirebaseAdminAuth();
+  if (!adminAuth) {
+    return { status: 503, error: 'Firebase Admin SDK is not configured.' };
+  }
+  let decoded: DecodedIdToken;
+  try {
+    decoded = await adminAuth.verifyIdToken(idToken);
+  } catch {
+    return { status: 401, error: 'Invalid or expired authentication token.' };
+  }
+  if (decoded.email_verified !== true) {
+    return { status: 403, error: 'Verified email is required for administrator actions.' };
+  }
+  const callerEmail = typeof decoded.email === 'string' ? decoded.email.trim().toLowerCase() : '';
+  if (callerEmail === ROOT_ADMIN_EMAIL) {
+    return { decoded };
+  }
+  const adminDb = getFirebaseAdminDb();
+  if (!adminDb) {
+    return { status: 403, error: 'Administrator access denied.' };
+  }
+  try {
+    const snap = await adminDb.collection('admins').doc(decoded.uid).get();
+    if (snap.exists && snap.data()?.role === 'Admin') {
+      return { decoded };
+    }
+  } catch {
+    // Do not fail open if delegated admin check fails
+  }
+  return { status: 403, error: 'Administrator privileges required.' };
 }
 
 type EmailProviderConfig =
@@ -2386,6 +2449,114 @@ async function startServer() {
       const message =
         error instanceof Error ? error.message : 'Failed to run Gemini synthetic dry-run.';
       res.status(502).json({ error: message });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Admin User Authentication Directory (List Pending/Unverified & Delete User)
+  // ---------------------------------------------------------------------------
+  app.get('/api/admin/auth-users', async (req: Request, res: Response) => {
+    const authResult = await verifyAdminCaller(req);
+    if ('error' in authResult) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
+
+    const adminAuth = getFirebaseAdminAuth();
+    if (!adminAuth) {
+      res.json({ users: [], iamRequired: true });
+      return;
+    }
+
+    try {
+      const listResult = await adminAuth.listUsers(1000);
+      const users = listResult.users.map((u) => ({
+        uid: u.uid,
+        email: u.email || '',
+        displayName: u.displayName || (u.email ? u.email.split('@')[0] : 'Workspace Member'),
+        emailVerified: Boolean(u.emailVerified),
+        disabled: Boolean(u.disabled),
+        provider: u.providerData?.[0]?.providerId || 'password',
+        createdAt: u.metadata.creationTime || '',
+        lastSignInAt: u.metadata.lastSignInTime || '',
+      }));
+      res.json({ users, iamRequired: false });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isIamError =
+        msg.includes('PERMISSION_DENIED') ||
+        msg.includes('insufficient-permission') ||
+        msg.includes('Could not load the default credentials') ||
+        msg.includes('credential');
+      if (isIamError) {
+        res.json({ users: [], iamRequired: true });
+        return;
+      }
+      res.status(502).json({ error: 'Unable to fetch Firebase Authentication users.' });
+    }
+  });
+
+  app.delete('/api/admin/users/:uid', async (req: Request, res: Response) => {
+    const authResult = await verifyAdminCaller(req);
+    if ('error' in authResult) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
+
+    const rawUid = req.params.uid;
+    const targetUid = typeof rawUid === 'string' ? rawUid.trim() : '';
+    if (!targetUid || !/^[a-zA-Z0-9_-]{1,128}$/.test(targetUid)) {
+      res.status(400).json({ error: 'Invalid target user ID.' });
+      return;
+    }
+
+    if (targetUid === authResult.decoded.uid) {
+      res.status(400).json({
+        error: 'Use Account Settings to remove your own account.',
+      });
+      return;
+    }
+
+    const adminAuth = getFirebaseAdminAuth();
+    if (!adminAuth) {
+      res.json({ deletedAuth: false, iamRequired: true });
+      return;
+    }
+
+    try {
+      try {
+        const targetUser = await adminAuth.getUser(targetUid);
+        if (targetUser.email?.trim().toLowerCase() === ROOT_ADMIN_EMAIL) {
+          res.status(403).json({ error: 'The protected Root Admin account cannot be removed.' });
+          return;
+        }
+      } catch (lookupErr) {
+        const lookupMsg = lookupErr instanceof Error ? lookupErr.message : String(lookupErr);
+        if (lookupMsg.includes('auth/user-not-found')) {
+          res.json({ deletedAuth: true, alreadyAbsent: true });
+          return;
+        }
+        throw lookupErr;
+      }
+
+      await adminAuth.deleteUser(targetUid);
+      res.json({ deletedAuth: true });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('auth/user-not-found')) {
+        res.json({ deletedAuth: true, alreadyAbsent: true });
+        return;
+      }
+      const isIamError =
+        msg.includes('PERMISSION_DENIED') ||
+        msg.includes('insufficient-permission') ||
+        msg.includes('Could not load the default credentials') ||
+        msg.includes('credential');
+      if (isIamError) {
+        res.json({ deletedAuth: false, iamRequired: true });
+        return;
+      }
+      res.status(502).json({ error: 'Unable to delete Firebase Auth user account.' });
     }
   });
 

@@ -1,9 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Building2,
   Check,
+  Clock,
   Copy,
   Plus,
+  RefreshCw,
   Search,
   Shield,
   ShieldCheck,
@@ -16,12 +18,15 @@ import {
 import { ROOT_ADMIN_EMAIL } from '../../contexts/AuthContextInstance';
 import type { DataResidencyRegion } from '../../contexts/ResearchContext';
 import {
+  approvePendingUserAccount,
   createUserAccountByAdmin,
   createWorkgroup,
-  deleteUserAccount,
+  deleteUserCompletelyByAdmin,
   deleteWorkgroup,
+  fetchAdminAuthUsers,
   updateUserAccount,
   updateWorkgroup,
+  type AuthDirectoryUser,
   type UserAccountRecord,
   type UserAccountStatus,
   type UserPlanTier,
@@ -94,6 +99,9 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [copiedUid, setCopiedUid] = useState(false);
   const [quotaInputVersion, setQuotaInputVersion] = useState(0);
+  const [authUsers, setAuthUsers] = useState<AuthDirectoryUser[]>([]);
+  const [loadingAuthUsers, setLoadingAuthUsers] = useState(false);
+  const [authIamRequired, setAuthIamRequired] = useState(false);
 
   // Add / provision user form (unrestricted for Root Admin / Admins)
   const [showAddUser, setShowAddUser] = useState(false);
@@ -136,9 +144,102 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
     return map;
   }, [workgroups]);
 
+  const loadAuthUsers = useCallback(async (manual = false) => {
+    if (!isCloudSynced) return;
+    setLoadingAuthUsers(true);
+    try {
+      const res = await fetchAdminAuthUsers();
+      setAuthUsers(res.users);
+      setAuthIamRequired(res.iamRequired);
+      if (manual) {
+        onNotice(
+          res.iamRequired
+            ? 'Synced Firestore directory. Grant Firebase Authentication Admin role to view unlinked Auth accounts.'
+            : `Synced ${res.users.length} Firebase Authentication account(s).`
+        );
+      }
+    } catch (err) {
+      if (manual) {
+        onError(err instanceof Error ? err.message : 'Unable to sync Auth users.');
+      }
+    } finally {
+      setLoadingAuthUsers(false);
+    }
+  }, [isCloudSynced, onError, onNotice]);
+
+  useEffect(() => {
+    if (!isCloudSynced) return;
+    let active = true;
+    fetchAdminAuthUsers()
+      .then((res) => {
+        if (!active) return;
+        setAuthUsers(res.users);
+        setAuthIamRequired(res.iamRequired);
+      })
+      .catch(() => {
+        // Silently defer to manual Sync Auth button if unavailable
+      });
+    return () => {
+      active = false;
+    };
+  }, [isCloudSynced]);
+
+  const combinedUsers = useMemo(() => {
+    type DirectoryRow = UserAccountRecord & { hasFirestoreDoc: boolean };
+    const byUid = new Map<string, DirectoryRow>();
+    const authByUid = new Map<string, AuthDirectoryUser>();
+
+    for (const au of authUsers) {
+      authByUid.set(au.uid, au);
+    }
+
+    for (const u of userAccounts) {
+      const linkedAuth = authByUid.get(u.uid);
+      byUid.set(u.uid, {
+        ...u,
+        emailVerified: linkedAuth ? linkedAuth.emailVerified : u.emailVerified,
+        hasFirestoreDoc: true,
+      });
+    }
+
+    for (const au of authUsers) {
+      if (!byUid.has(au.uid)) {
+        byUid.set(au.uid, {
+          uid: au.uid,
+          email: au.email || '(no email)',
+          displayName: au.displayName || au.email || 'Pending User',
+          role: 'Editor',
+          status: au.disabled ? 'Suspended' : 'Pending',
+          plan: 'Free',
+          workgroupId: '',
+          provider: au.provider || 'password',
+          emailVerified: au.emailVerified,
+          hoursQuota: 0,
+          createdAt: au.createdAt,
+          updatedAt: au.lastSignInAt || au.createdAt,
+          hasFirestoreDoc: false,
+        });
+      }
+    }
+
+    const list = Array.from(byUid.values());
+    list.sort((a, b) => {
+      const aPending = a.status === 'Pending' ? 0 : 1;
+      const bPending = b.status === 'Pending' ? 0 : 1;
+      if (aPending !== bPending) return aPending - bPending;
+      return a.email.localeCompare(b.email);
+    });
+    return list;
+  }, [userAccounts, authUsers]);
+
+  const pendingUsersCount = useMemo(
+    () => combinedUsers.filter((u) => u.status === 'Pending').length,
+    [combinedUsers]
+  );
+
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
-    return userAccounts.filter((u) => {
+    return combinedUsers.filter((u) => {
       if (roleFilter !== 'All' && u.role !== roleFilter) return false;
       if (statusFilter !== 'All' && u.status !== statusFilter) return false;
       if (!q) return true;
@@ -148,17 +249,17 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
         u.uid.toLowerCase().includes(q)
       );
     });
-  }, [userAccounts, userSearch, roleFilter, statusFilter]);
+  }, [combinedUsers, userSearch, roleFilter, statusFilter]);
 
   const memberCountByWorkgroup = useMemo(() => {
     const map = new Map<string, number>();
-    for (const u of userAccounts) {
+    for (const u of combinedUsers) {
       if (u.workgroupId) {
         map.set(u.workgroupId, (map.get(u.workgroupId) || 0) + 1);
       }
     }
     return map;
-  }, [userAccounts]);
+  }, [combinedUsers]);
 
   const executeUpdateUser = async (
     user: UserAccountRecord,
@@ -428,15 +529,23 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
           <div className="space-y-1">
             <h2 className="text-base font-bold text-[var(--sys-on-surface)] flex items-center gap-2">
               <Users className="w-4 h-4 text-[var(--sys-primary)]" />
-              User Accounts Directory ({userAccounts.length})
+              User Accounts Directory ({combinedUsers.length})
             </h2>
             <p className="text-xs text-[var(--sys-on-surface-secondary)]">
-              Add users directly without seat or payment restrictions, or manage verified accounts,
-              roles, plans, workgroups, and hours quotas. All account modifications prompt a warning
-              before applying.
+              Inspect active, suspended, and pending signups, approve pending users, or permanently
+              deny and remove any account from Authentication and Firestore.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={loadingAuthUsers || !isCloudSynced}
+              onClick={() => void loadAuthUsers(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sys-btn-secondary cursor-pointer whitespace-nowrap disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingAuthUsers ? 'animate-spin' : ''}`} />
+              <span>Sync Auth Users</span>
+            </button>
             <button
               type="button"
               onClick={() => setShowAddUser((prev) => !prev)}
@@ -473,12 +582,44 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
               className="px-2.5 py-1.5 text-xs sys-input"
             >
               <option value="All">All Statuses</option>
+              <option value="Pending">Pending ({pendingUsersCount})</option>
               <option value="Active">Active</option>
               <option value="Suspended">Suspended</option>
-              <option value="Pending">Pending</option>
             </select>
           </div>
         </div>
+
+        {(pendingUsersCount > 0 || authIamRequired) && (
+          <div
+            className="px-6 py-3 border-b border-[var(--sys-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+            style={{
+              backgroundColor: 'var(--sys-warning-bg)',
+              color: 'var(--sys-warning-fg)',
+            }}
+          >
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 shrink-0" />
+              <span>
+                {pendingUsersCount > 0
+                  ? `${pendingUsersCount} pending account${pendingUsersCount === 1 ? '' : 's'} awaiting verification or administrator action.`
+                  : 'Syncing Firebase Auth accounts requires Firebase Authentication Admin IAM permission.'}
+              </span>
+            </div>
+            {pendingUsersCount > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setStatusFilter((prev) => (prev === 'Pending' ? 'All' : 'Pending'))
+                }
+                className="px-3 py-1 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-lowest)] text-[var(--sys-on-surface)] border border-[var(--sys-outline)] font-semibold text-[11px] cursor-pointer self-start sm:self-auto"
+              >
+                {statusFilter === 'Pending'
+                  ? 'Show All Users'
+                  : `View Pending (${pendingUsersCount})`}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Unrestricted Admin User Provisioning Form */}
         {showAddUser && (
@@ -700,18 +841,32 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
               ) : (
                 filteredUsers.map((user) => {
                   const isRoot = user.email.toLowerCase() === ROOT_ADMIN_EMAIL.toLowerCase();
+                  const isSelf = currentUserUid === user.uid;
                   const isBusy = busyUid === user.uid;
+                  const isPending = user.status === 'Pending';
+                  const controlsDisabled = isRoot || isBusy || !user.hasFirestoreDoc;
                   return (
                     <tr
                       key={user.uid}
                       className="hover:bg-[var(--sys-surface-low)]/60 transition-colors"
                     >
                       <td className="py-3 px-4">
-                        <div className="font-semibold text-[var(--sys-on-surface)] flex items-center gap-1.5">
+                        <div className="font-semibold text-[var(--sys-on-surface)] flex items-center gap-1.5 flex-wrap">
                           <span>{user.displayName}</span>
                           {isRoot && (
                             <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--sys-primary)]">
                               · Root
+                            </span>
+                          )}
+                          {isPending && (
+                            <span
+                              className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-[var(--sys-radius-xs)]"
+                              style={{
+                                backgroundColor: 'var(--sys-warning-bg)',
+                                color: 'var(--sys-warning-fg)',
+                              }}
+                            >
+                              Pending
                             </span>
                           )}
                         </div>
@@ -726,7 +881,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                       <td className="py-3 px-4">
                         <select
                           aria-label={`Role for ${user.email}`}
-                          disabled={isRoot || isBusy}
+                          disabled={controlsDisabled}
                           value={isRoot ? 'Admin' : user.role}
                           onChange={(e) =>
                             requestUpdateUser(user, { role: e.target.value as UserRole })
@@ -741,7 +896,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                       <td className="py-3 px-4">
                         <select
                           aria-label={`Plan for ${user.email}`}
-                          disabled={isBusy}
+                          disabled={isBusy || !user.hasFirestoreDoc}
                           value={user.plan}
                           onChange={(e) =>
                             requestUpdateUser(user, { plan: e.target.value as UserPlanTier })
@@ -757,7 +912,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                       <td className="py-3 px-4">
                         <select
                           aria-label={`Workgroup for ${user.email}`}
-                          disabled={isBusy}
+                          disabled={isBusy || !user.hasFirestoreDoc}
                           value={user.workgroupId}
                           onChange={(e) =>
                             requestUpdateUser(user, { workgroupId: e.target.value })
@@ -781,7 +936,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                             max={1000000}
                             step={5}
                             aria-label={`Hours quota for ${user.email}`}
-                            disabled={isBusy}
+                            disabled={isBusy || !user.hasFirestoreDoc}
                             defaultValue={user.hoursQuota}
                             onBlur={(e) => {
                               const next = Number(e.target.value);
@@ -796,7 +951,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                                 setQuotaInputVersion((v) => v + 1);
                               }
                             }}
-                            className="w-24 px-2 py-1 text-xs font-mono sys-input"
+                            className="w-24 px-2 py-1 text-xs font-mono sys-input disabled:opacity-60"
                           />
                           <span className="text-[11px] text-[var(--sys-on-surface-tertiary)]">h</span>
                         </div>
@@ -804,7 +959,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                       <td className="py-3 px-4">
                         <select
                           aria-label={`Status for ${user.email}`}
-                          disabled={isRoot || isBusy}
+                          disabled={controlsDisabled}
                           value={user.status}
                           onChange={(e) =>
                             requestUpdateUser(user, {
@@ -814,7 +969,9 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                           className={`px-2 py-1 text-xs sys-input disabled:opacity-60 ${
                             user.status === 'Suspended'
                               ? 'text-[var(--sys-danger-fg)] border-[var(--sys-danger-fg)]/40'
-                              : ''
+                              : user.status === 'Pending'
+                                ? 'text-[var(--sys-warning-fg)] border-[var(--sys-warning-fg)]/40'
+                                : ''
                           }`}
                         >
                           <option value="Active">Active</option>
@@ -823,36 +980,91 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                         </select>
                       </td>
                       <td className="py-3 px-4 text-right">
-                        {isRoot ? (
+                        {isRoot || isSelf ? (
                           <span className="text-[11px] font-medium text-[var(--sys-on-surface-tertiary)]">
                             Protected
                           </span>
                         ) : (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() =>
-                              onRequestDelete({
-                                label: `Remove user account ${user.email}`,
-                                description:
-                                  'Permanently deletes this user directory record from Firestore. If they also hold delegated admin privileges, revoke their admin entry too.',
-                                severity: 'danger',
-                                confirmLabel: 'Remove User Account',
-                                impactDetails: [
-                                  `User: ${user.displayName} (${user.email})`,
-                                  `Current Role: ${user.role} · Plan: ${user.plan} · Quota: ${user.hoursQuota}h`,
-                                ],
-                                onConfirm: async () => {
-                                  await deleteUserAccount(user.uid);
-                                  onNotice(`Removed ${user.email} from directory.`);
-                                },
-                              })
-                            }
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-bg)] rounded-[var(--sys-radius-sm)] cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>Remove</span>
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {isPending && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={async () => {
+                                  if (!isCloudSynced) {
+                                    onError('Sign in with a verified cloud admin account first.');
+                                    return;
+                                  }
+                                  setBusyUid(user.uid);
+                                  try {
+                                    await approvePendingUserAccount({
+                                      uid: user.uid,
+                                      email: user.email,
+                                      displayName: user.displayName,
+                                      provider: user.provider,
+                                      emailVerified: user.emailVerified,
+                                    });
+                                    onNotice(`Approved ${user.email} and activated account.`);
+                                  } catch (err) {
+                                    onError(
+                                      err instanceof Error ? err.message : 'Unable to approve user.'
+                                    );
+                                  } finally {
+                                    setBusyUid(null);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-[var(--sys-radius-sm)] cursor-pointer disabled:opacity-50"
+                                style={{
+                                  backgroundColor: 'var(--sys-success-bg)',
+                                  color: 'var(--sys-success-fg)',
+                                }}
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Approve</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                onRequestDelete({
+                                  label: isPending
+                                    ? `Deny & delete pending user ${user.email}`
+                                    : `Delete user account ${user.email}`,
+                                  description:
+                                    'Permanently deletes this user from Firebase Authentication and purges their workspace profile and owned research data from Firestore.',
+                                  severity: 'danger',
+                                  confirmLabel: isPending ? 'Deny & Delete User' : 'Delete User Account',
+                                  impactDetails: [
+                                    `User: ${user.displayName} (${user.email})`,
+                                    `Status: ${user.status} · Verified: ${
+                                      user.emailVerified ? 'Yes' : 'No'
+                                    }`,
+                                    `Role: ${user.role} · Plan: ${user.plan} · Quota: ${user.hoursQuota}h`,
+                                  ],
+                                  onConfirm: async () => {
+                                    const result = await deleteUserCompletelyByAdmin(user.uid);
+                                    setAuthUsers((prev) =>
+                                      prev.filter((au) => au.uid !== user.uid)
+                                    );
+                                    if (result.iamRequired) {
+                                      onNotice(
+                                        `Removed ${user.email} from Firestore (${result.deletedDocsCount} records). Grant Firebase Authentication Admin IAM role to also delete their Auth login.`
+                                      );
+                                    } else {
+                                      onNotice(
+                                        `Permanently deleted ${user.email} (${result.deletedDocsCount} Firestore record${result.deletedDocsCount === 1 ? '' : 's'} & Auth login removed).`
+                                      );
+                                    }
+                                  },
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-bg)] rounded-[var(--sys-radius-sm)] cursor-pointer disabled:opacity-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>{isPending ? 'Deny & Delete' : 'Delete'}</span>
+                            </button>
+                          </div>
                         )}
                       </td>
                     </tr>

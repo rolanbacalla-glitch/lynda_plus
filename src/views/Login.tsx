@@ -13,11 +13,13 @@ import {
   RefreshCw,
   ShieldCheck,
   Sun,
+  Trash2,
   UserCheck,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../contexts/ThemeContext';
 import GoogleSignInButton from '../components/GoogleSignInButton';
+import RemoveAccountModal from '../components/RemoveAccountModal';
 
 type AuthMode = 'signin' | 'signup';
 
@@ -36,6 +38,7 @@ const Login: React.FC = () => {
   const [checkingVerification, setCheckingVerification] = useState(false);
   const [resendingEmail, setResendingEmail] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [isRemoveAccountOpen, setIsRemoveAccountOpen] = useState(false);
 
   const auth = useAuth();
   const { theme, toggleTheme } = useTheme();
@@ -114,6 +117,24 @@ const Login: React.FC = () => {
       cancelled = true;
     };
   }, [searchParams, auth, navigate, setSearchParams]);
+
+  // Handle redirect after complete account removal (?accountDeleted=1)
+  useEffect(() => {
+    if (searchParams.get('accountDeleted') !== '1') return;
+    let cancelled = false;
+    const notifyDeleted = async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      setNotice('Your account and all associated workspace data have been permanently removed.');
+      setError('');
+      setMode('signin');
+      setSearchParams({}, { replace: true });
+    };
+    void notifyDeleted();
+    return () => {
+      cancelled = true;
+    };
+  }, [searchParams, setSearchParams]);
 
   const getFriendlyErrorMessage = (message: string) => {
     if (message.includes('auth/popup-closed-by-user')) {
@@ -418,8 +439,15 @@ const Login: React.FC = () => {
                 </button>
               </div>
 
-              <div className="pt-4 border-t border-[var(--sys-outline-variant)] flex items-center justify-between gap-2 text-xs">
-                <span className="text-[var(--sys-on-surface-tertiary)]">Wrong email address?</span>
+              <div className="pt-4 border-t border-[var(--sys-outline-variant)] flex flex-wrap items-center justify-between gap-3 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setIsRemoveAccountOpen(true)}
+                  className="inline-flex items-center gap-1.5 font-semibold text-[var(--sys-danger-fg)] hover:underline cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete Unverified Account</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => void handleSignOutPending()}
@@ -679,6 +707,20 @@ const Login: React.FC = () => {
           </div>
         )}
       </main>
+
+      <RemoveAccountModal
+        open={isRemoveAccountOpen}
+        onClose={() => setIsRemoveAccountOpen(false)}
+        onDeleted={() => {
+          setIsRemoveAccountOpen(false);
+          setPassword('');
+          setConfirmPassword('');
+          setError('');
+          setNotice('Your account and all associated workspace data have been permanently removed.');
+          setMode('signin');
+          setSearchParams({}, { replace: true });
+        }}
+      />
     </div>
   );
 };
