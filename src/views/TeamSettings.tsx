@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowUpRight,
+  CheckCircle2,
+  Loader2,
   Lock,
   Moon,
   ShieldCheck,
@@ -17,6 +19,8 @@ import type { TeamMember } from '../data/mockData';
 import {
   getIntegrationConfig,
   saveIntegrationConfig,
+  testJiraConnection,
+  testLinearConnection,
   type IntegrationConfig,
 } from '../services/integrationService';
 
@@ -54,6 +58,14 @@ const TeamSettings: React.FC = () => {
   );
   const [integrationsSaved, setIntegrationsSaved] = useState(false);
   const [savingPolicy, setSavingPolicy] = useState(false);
+  const [testingLinear, setTestingLinear] = useState(false);
+  const [linearStatus, setLinearStatus] = useState<{
+    ok: boolean;
+    message: string;
+    teams?: Array<{ id: string; name: string; key: string }>;
+  } | null>(null);
+  const [testingJira, setTestingJira] = useState(false);
+  const [jiraStatus, setJiraStatus] = useState<{ ok: boolean; message: string } | null>(null);
 
   const handleInvite = (e: React.FormEvent) => {
     e.preventDefault();
@@ -462,9 +474,37 @@ const TeamSettings: React.FC = () => {
 
         <div className={`grid grid-cols-1 md:grid-cols-2 gap-6 ${isDemoMode ? 'opacity-60' : ''}`}>
           <div className="space-y-3 p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)]">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--sys-on-surface-secondary)]">
-              Linear
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--sys-on-surface-secondary)]">
+                Linear
+              </h3>
+              <button
+                type="button"
+                disabled={isDemoMode || testingLinear || !integrationConfig.linearApiKey.trim()}
+                onClick={async () => {
+                  setTestingLinear(true);
+                  setLinearStatus(null);
+                  try {
+                    const res = await testLinearConnection(integrationConfig, isDemoMode);
+                    setLinearStatus(res);
+                    if (res.ok && res.teams?.[0] && !integrationConfig.linearTeamId.trim()) {
+                      setIntegrationConfig((c) => ({ ...c, linearTeamId: res.teams![0].id }));
+                    }
+                  } catch (err) {
+                    setLinearStatus({
+                      ok: false,
+                      message: err instanceof Error ? err.message : 'Unable to test Linear connection.',
+                    });
+                  } finally {
+                    setTestingLinear(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold sys-btn-secondary cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {testingLinear && <Loader2 className="w-3 h-3 animate-spin" />}
+                <span>{testingLinear ? 'Testing...' : 'Test Linear'}</span>
+              </button>
+            </div>
             <div>
               <label className="block text-xs font-medium text-[var(--sys-on-surface-secondary)] mb-1">
                 Personal API Key
@@ -495,12 +535,74 @@ const TeamSettings: React.FC = () => {
                 className="w-full h-9 px-3 text-xs sys-input disabled:cursor-not-allowed"
               />
             </div>
+            {linearStatus && (
+              <div
+                role="status"
+                className="p-2.5 rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)] text-xs space-y-2"
+                style={{
+                  backgroundColor: linearStatus.ok ? 'var(--sys-success-bg)' : 'var(--sys-danger-bg)',
+                  color: linearStatus.ok ? 'var(--sys-success-fg)' : 'var(--sys-danger-fg)',
+                }}
+              >
+                <p className="inline-flex items-center gap-1.5 font-medium">
+                  {linearStatus.ok && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                  <span>{linearStatus.message}</span>
+                </p>
+                {linearStatus.teams && linearStatus.teams.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {linearStatus.teams.slice(0, 6).map((team) => (
+                      <button
+                        key={team.id}
+                        type="button"
+                        onClick={() =>
+                          setIntegrationConfig((c) => ({ ...c, linearTeamId: team.id }))
+                        }
+                        className="px-2 py-0.5 text-[11px] font-mono rounded-[var(--sys-radius-xs)] bg-[var(--sys-surface-lowest)] text-[var(--sys-on-surface)] border border-[var(--sys-outline-variant)] cursor-pointer hover:border-[var(--sys-primary)]"
+                      >
+                        {team.key} · {team.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="space-y-3 p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)]">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--sys-on-surface-secondary)]">
-              Jira Cloud
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--sys-on-surface-secondary)]">
+                Jira Cloud
+              </h3>
+              <button
+                type="button"
+                disabled={
+                  isDemoMode ||
+                  testingJira ||
+                  !integrationConfig.jiraBaseUrl.trim() ||
+                  !integrationConfig.jiraEmail.trim() ||
+                  !integrationConfig.jiraApiToken.trim()
+                }
+                onClick={async () => {
+                  setTestingJira(true);
+                  setJiraStatus(null);
+                  try {
+                    const res = await testJiraConnection(integrationConfig, isDemoMode);
+                    setJiraStatus(res);
+                  } catch (err) {
+                    setJiraStatus({
+                      ok: false,
+                      message: err instanceof Error ? err.message : 'Unable to test Jira connection.',
+                    });
+                  } finally {
+                    setTestingJira(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold sys-btn-secondary cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {testingJira && <Loader2 className="w-3 h-3 animate-spin" />}
+                <span>{testingJira ? 'Testing...' : 'Test Jira'}</span>
+              </button>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-[var(--sys-on-surface-secondary)] mb-1">
@@ -565,6 +667,21 @@ const TeamSettings: React.FC = () => {
                 />
               </div>
             </div>
+            {jiraStatus && (
+              <div
+                role="status"
+                className="p-2.5 rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)] text-xs"
+                style={{
+                  backgroundColor: jiraStatus.ok ? 'var(--sys-success-bg)' : 'var(--sys-danger-bg)',
+                  color: jiraStatus.ok ? 'var(--sys-success-fg)' : 'var(--sys-danger-fg)',
+                }}
+              >
+                <p className="inline-flex items-center gap-1.5 font-medium">
+                  {jiraStatus.ok && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                  <span>{jiraStatus.message}</span>
+                </p>
+              </div>
+            )}
           </div>
         </div>
       </section>

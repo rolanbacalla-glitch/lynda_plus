@@ -6,6 +6,7 @@ import {
   CheckSquare,
   Copy,
   Crosshair,
+  Download,
   ExternalLink,
   FileAudio,
   FileText,
@@ -40,6 +41,13 @@ import {
 import { ASSETS, mockThemes, type InsightItem } from '../data/mockData';
 
 const HIGHLIGHT_REEL_VIDEO_URL = `${import.meta.env.BASE_URL}samples/ux-highlight-reel.mp4`;
+
+function escapeCsvCell(value: unknown): string {
+  const raw = String(value ?? '');
+  const trimmedLeading = raw.replace(/^[\s]+/, '');
+  const neutralized = /^[=+\-@\t\r]/.test(trimmedLeading) ? `'${raw}` : raw;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}
 
 const VIDEO_CHAPTERS = [
   {
@@ -177,7 +185,9 @@ const ProjectInsights: React.FC = () => {
   const [videoProgress, setVideoProgress] = useState(0);
   const [copiedClipLink, setCopiedClipLink] = useState(false);
   const [copiedTranscript, setCopiedTranscript] = useState(false);
-  const [exportStatusByInsight, setExportStatusByInsight] = useState<Record<string, string>>({});
+  const [exportStatusByInsight, setExportStatusByInsight] = useState<
+    Record<string, { text: string; url?: string; isError?: boolean }>
+  >({});
   const [figmaDraft, setFigmaDraft] = useState<string | null>(null);
   const [figmaTokenInput, setFigmaTokenInput] = useState('');
   const [importedFrames, setImportedFrames] = useState<FigmaImportedFrame[]>([]);
@@ -304,6 +314,54 @@ const ProjectInsights: React.FC = () => {
     setShowNewForm(false);
   };
 
+  const handleExportCsv = () => {
+    if (!project) return;
+    const headers = [
+      'Record Type',
+      'Severity / Confidence',
+      'Title / Source',
+      'Content',
+      'Timestamp / Clip',
+      'Mentions / Click Coords',
+    ];
+
+    const insightRows = allProjectInsights.map((ins) => [
+      'Insight',
+      ins.severity,
+      ins.title,
+      ins.description,
+      `${ins.clipTime} (${ins.timestamp})`,
+      `${ins.mentions} mentions`,
+    ]);
+
+    const responseRows = projectResponses.map((resp) => [
+      'Participant Response',
+      `Confidence ${resp.confidence}/5`,
+      resp.source,
+      resp.responseText,
+      resp.createdAtLabel,
+      resp.clickX >= 0 && resp.clickY >= 0 ? `${resp.clickX}%, ${resp.clickY}%` : 'No click pin',
+    ]);
+
+    const csvLines = [headers, ...insightRows, ...responseRows]
+      .map((row) => row.map(escapeCsvCell).join(','))
+      .join('\r\n');
+
+    const blob = new Blob([`\uFEFF${csvLines}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const slug = project.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '') || 'study';
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${slug}-research-export.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   if (!project) {
     return (
       <div className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-10 text-center space-y-4">
@@ -359,6 +417,14 @@ const ProjectInsights: React.FC = () => {
           >
             <HardDrive className="w-3.5 h-3.5" />
             <span>{exportingDrive ? 'Exporting...' : 'Export to Drive'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 text-xs sys-btn-secondary whitespace-nowrap cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export CSV</span>
           </button>
           <Link
             to={`/dashboard/projects/${project.id}/session`}
@@ -574,14 +640,23 @@ const ProjectInsights: React.FC = () => {
                               undefined,
                               isDemoMode
                             );
+                            const safeUrl =
+                              res.issueUrl && isSafeHttpsUrl(res.issueUrl) ? res.issueUrl : undefined;
                             setExportStatusByInsight((prev) => ({
                               ...prev,
-                              [insight.id]: res.issueKey ? `Linear: ${res.issueKey}` : res.message,
+                              [insight.id]: {
+                                text: res.issueKey ? `Linear: ${res.issueKey}` : res.message,
+                                url: safeUrl,
+                                isError: !res.ok,
+                              },
                             }));
                           } catch (err) {
                             setExportStatusByInsight((prev) => ({
                               ...prev,
-                              [insight.id]: err instanceof Error ? err.message : 'Linear export failed',
+                              [insight.id]: {
+                                text: err instanceof Error ? err.message : 'Linear export failed',
+                                isError: true,
+                              },
                             }));
                           }
                         }}
@@ -601,14 +676,23 @@ const ProjectInsights: React.FC = () => {
                               undefined,
                               isDemoMode
                             );
+                            const safeUrl =
+                              res.issueUrl && isSafeHttpsUrl(res.issueUrl) ? res.issueUrl : undefined;
                             setExportStatusByInsight((prev) => ({
                               ...prev,
-                              [insight.id]: res.issueKey ? `Jira: ${res.issueKey}` : res.message,
+                              [insight.id]: {
+                                text: res.issueKey ? `Jira: ${res.issueKey}` : res.message,
+                                url: safeUrl,
+                                isError: !res.ok,
+                              },
                             }));
                           } catch (err) {
                             setExportStatusByInsight((prev) => ({
                               ...prev,
-                              [insight.id]: err instanceof Error ? err.message : 'Jira export failed',
+                              [insight.id]: {
+                                text: err instanceof Error ? err.message : 'Jira export failed',
+                                isError: true,
+                              },
                             }));
                           }
                         }}
@@ -617,9 +701,28 @@ const ProjectInsights: React.FC = () => {
                         Jira
                       </button>
                       {exportStatusByInsight[insight.id] && (
-                        <span className="text-[11px] font-mono text-[var(--sys-primary)]">
-                          {exportStatusByInsight[insight.id]}
-                        </span>
+                        exportStatusByInsight[insight.id].url ? (
+                          <a
+                            href={exportStatusByInsight[insight.id].url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-[var(--sys-primary)] underline"
+                          >
+                            <span>{exportStatusByInsight[insight.id].text}</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        ) : (
+                          <span
+                            className="text-[11px] font-mono"
+                            style={{
+                              color: exportStatusByInsight[insight.id].isError
+                                ? 'var(--sys-danger-fg)'
+                                : 'var(--sys-primary)',
+                            }}
+                          >
+                            {exportStatusByInsight[insight.id].text}
+                          </span>
+                        )
                       )}
                       <button
                         type="button"

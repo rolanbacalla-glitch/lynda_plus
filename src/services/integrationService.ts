@@ -51,10 +51,107 @@ export function clearIntegrationConfig(): void {
 
 export interface ExportResult {
   ok: boolean;
-  simulated?: boolean;
   issueKey?: string;
   issueUrl?: string;
   message: string;
+}
+
+export interface ConnectionTestResult {
+  ok: boolean;
+  message: string;
+  teams?: Array<{ id: string; name: string; key: string }>;
+}
+
+export async function testLinearConnection(
+  config = getIntegrationConfig(),
+  isDemoMode = false
+): Promise<ConnectionTestResult> {
+  if (isDemoMode) {
+    return {
+      ok: false,
+      message: 'Demo Preview: Sign in with Google to verify live Linear credentials.',
+    };
+  }
+  if (!config.linearApiKey.trim()) {
+    return {
+      ok: false,
+      message: 'Enter a Linear Personal API Key first.',
+    };
+  }
+
+  const res = await fetch('/api/integrations/linear', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'test',
+      apiKey: config.linearApiKey.trim(),
+    }),
+  });
+  const payload = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    message?: string;
+    error?: string;
+    teams?: Array<{ id: string; name: string; key: string }>;
+  };
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      message: payload.error || `Linear test failed (${res.status}).`,
+    };
+  }
+
+  return {
+    ok: Boolean(payload.ok),
+    teams: payload.teams,
+    message: payload.message || 'Linear connection verified.',
+  };
+}
+
+export async function testJiraConnection(
+  config = getIntegrationConfig(),
+  isDemoMode = false
+): Promise<ConnectionTestResult> {
+  if (isDemoMode) {
+    return {
+      ok: false,
+      message: 'Demo Preview: Sign in with Google to verify live Jira Cloud credentials.',
+    };
+  }
+  if (!config.jiraBaseUrl.trim() || !config.jiraEmail.trim() || !config.jiraApiToken.trim()) {
+    return {
+      ok: false,
+      message: 'Enter your Jira Site URL, Account Email, and API Token first.',
+    };
+  }
+
+  const res = await fetch('/api/integrations/jira', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'test',
+      jiraBaseUrl: config.jiraBaseUrl.trim(),
+      jiraEmail: config.jiraEmail.trim(),
+      jiraApiToken: config.jiraApiToken.trim(),
+    }),
+  });
+  const payload = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    message?: string;
+    error?: string;
+  };
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      message: payload.error || `Jira connection failed (${res.status}).`,
+    };
+  }
+
+  return {
+    ok: Boolean(payload.ok),
+    message: payload.message || 'Jira Cloud connection verified.',
+  };
 }
 
 export async function exportInsightToLinear(
@@ -66,69 +163,46 @@ export async function exportInsightToLinear(
   if (isDemoMode) {
     return {
       ok: false,
-      simulated: true,
       message: 'Demo Preview: Sign in with Google and connect Linear in Team Settings to create issues.',
     };
   }
 
-  if (!config.linearApiKey || !config.linearTeamId) {
+  if (!config.linearApiKey.trim() || !config.linearTeamId.trim()) {
     return {
-      ok: true,
-      simulated: true,
-      issueKey: `LIN-${Math.floor(100 + Math.random() * 900)}`,
-      message: 'Simulated Linear issue created (configure Linear API key & Team ID in Team Settings for live sync).',
+      ok: false,
+      message: 'Configure your Linear API key and Team ID in Team Settings to create live issues.',
     };
   }
 
-  const mutation = `
-    mutation IssueCreate($input: IssueCreateInput!) {
-      issueCreate(input: $input) {
-        success
-        issue {
-          identifier
-          url
-        }
-      }
-    }
-  `;
-
-  const res = await fetch('https://api.linear.app/graphql', {
+  const res = await fetch('/api/integrations/linear', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: config.linearApiKey,
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      query: mutation,
-      variables: {
-        input: {
-          teamId: config.linearTeamId,
-          title: `[UX ${insight.severity}] ${insight.title}`,
-          description: `${insight.description}\n\n**Evidence Clip:** ${clipUrl}`,
-        },
-      },
+      action: 'create',
+      apiKey: config.linearApiKey.trim(),
+      teamId: config.linearTeamId.trim(),
+      title: `[UX ${insight.severity}] ${insight.title}`,
+      description: `${insight.description}\n\n**Evidence Clip:** ${clipUrl}`,
     }),
   });
 
-  if (!res.ok) {
-    throw new Error(`Linear API error (${res.status})`);
-  }
-
-  const json = (await res.json()) as {
-    data?: { issueCreate?: { success: boolean; issue?: { identifier: string; url: string } } };
-    errors?: Array<{ message: string }>;
+  const payload = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    issueKey?: string;
+    issueUrl?: string;
+    message?: string;
+    error?: string;
   };
 
-  if (json.errors?.length) {
-    throw new Error(json.errors[0].message);
+  if (!res.ok) {
+    throw new Error(payload.error || `Linear API error (${res.status})`);
   }
 
-  const issue = json.data?.issueCreate?.issue;
   return {
-    ok: Boolean(json.data?.issueCreate?.success),
-    issueKey: issue?.identifier,
-    issueUrl: issue?.url,
-    message: issue?.identifier ? `Created Linear issue ${issue.identifier}` : 'Created Linear issue',
+    ok: Boolean(payload.ok),
+    issueKey: payload.issueKey,
+    issueUrl: payload.issueUrl,
+    message: payload.message || 'Created Linear issue',
   };
 }
 
@@ -141,61 +215,52 @@ export async function exportInsightToJira(
   if (isDemoMode) {
     return {
       ok: false,
-      simulated: true,
       message: 'Demo Preview: Sign in with Google and connect Jira in Team Settings to create issues.',
     };
   }
 
-  if (!config.jiraBaseUrl || !config.jiraEmail || !config.jiraApiToken || !config.jiraProjectKey) {
+  if (
+    !config.jiraBaseUrl.trim() ||
+    !config.jiraEmail.trim() ||
+    !config.jiraApiToken.trim() ||
+    !config.jiraProjectKey.trim()
+  ) {
     return {
-      ok: true,
-      simulated: true,
-      issueKey: `UX-${Math.floor(100 + Math.random() * 900)}`,
-      message: 'Simulated Jira issue created (configure Jira credentials in Team Settings for live sync).',
+      ok: false,
+      message: 'Configure Jira Site URL, email, token, and project key in Team Settings to create live issues.',
     };
   }
 
-  const baseUrl = config.jiraBaseUrl.replace(/\/+$/, '');
-  const auth = btoa(`${config.jiraEmail}:${config.jiraApiToken}`);
-
-  const res = await fetch(`${baseUrl}/rest/api/3/issue`, {
+  const res = await fetch('/api/integrations/jira', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Basic ${auth}`,
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      fields: {
-        project: { key: config.jiraProjectKey },
-        summary: `[UX ${insight.severity}] ${insight.title}`,
-        issuetype: { name: 'Task' },
-        description: {
-          type: 'doc',
-          version: 1,
-          content: [
-            {
-              type: 'paragraph',
-              content: [{ type: 'text', text: insight.description }],
-            },
-            {
-              type: 'paragraph',
-              content: [{ type: 'text', text: `Evidence Clip: ${clipUrl}` }],
-            },
-          ],
-        },
-      },
+      action: 'create',
+      jiraBaseUrl: config.jiraBaseUrl.trim(),
+      jiraEmail: config.jiraEmail.trim(),
+      jiraApiToken: config.jiraApiToken.trim(),
+      jiraProjectKey: config.jiraProjectKey.trim(),
+      summary: `[UX ${insight.severity}] ${insight.title}`,
+      description: `${insight.description}\n\nEvidence Clip: ${clipUrl}`,
     }),
   });
 
+  const payload = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    issueKey?: string;
+    issueUrl?: string;
+    message?: string;
+    error?: string;
+  };
+
   if (!res.ok) {
-    throw new Error(`Jira API error (${res.status})`);
+    throw new Error(payload.error || `Jira API error (${res.status})`);
   }
 
-  const json = (await res.json()) as { key?: string };
   return {
-    ok: true,
-    issueKey: json.key,
-    issueUrl: json.key ? `${baseUrl}/browse/${json.key}` : undefined,
-    message: json.key ? `Created Jira issue ${json.key}` : 'Created Jira issue',
+    ok: Boolean(payload.ok),
+    issueKey: payload.issueKey,
+    issueUrl: payload.issueUrl,
+    message: payload.message || 'Created Jira issue',
   };
 }

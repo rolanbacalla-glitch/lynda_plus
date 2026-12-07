@@ -1,45 +1,67 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { CheckCircle2, ShieldAlert, Wand2 } from 'lucide-react';
+import { auditResearchQuestion } from '../data/biasAnalyzer';
 
-interface BiasMetric {
+export interface BiasPanelPrompt {
   id: string;
-  original: string;
-  refined: string;
-  status: 'Neutral' | 'Leading' | 'Biased';
+  text: string;
 }
 
-const INITIAL_METRICS: BiasMetric[] = [
+interface BiasPanelProps {
+  prompts?: BiasPanelPrompt[];
+  onApplyNeutralPrompt?: (neutralText: string) => void;
+}
+
+const FALLBACK_PROMPTS: BiasPanelPrompt[] = [
   {
-    id: '1',
-    original: 'How much do you love this new billing summary?',
-    refined: 'What stood out to you when reviewing the billing summary?',
-    status: 'Leading',
+    id: 'starter-1',
+    text: 'How much do you love this new billing summary?',
   },
   {
-    id: '2',
-    original: 'Describe your frustration with the checkout steps.',
-    refined: 'Walk me through each step you took during checkout.',
-    status: 'Biased',
+    id: 'starter-2',
+    text: 'Describe your frustration with the checkout steps.',
   },
   {
-    id: '3',
-    original: 'Walk me through your thought process when inviting a teammate.',
-    refined: 'Walk me through your thought process when inviting a teammate.',
-    status: 'Neutral',
+    id: 'starter-3',
+    text: 'Walk me through your thought process when inviting a teammate.',
   },
 ];
 
-const BiasPanel: React.FC = () => {
-  const [appliedIds, setAppliedIds] = useState<string[]>([]);
+const BiasPanel: React.FC<BiasPanelProps> = ({ prompts, onApplyNeutralPrompt }) => {
+  const [appliedRewrites, setAppliedRewrites] = useState<Record<string, string>>({});
 
-  const handleApply = (id: string) => {
-    setAppliedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  const effectivePrompts = prompts && prompts.length > 0 ? prompts : FALLBACK_PROMPTS;
+
+  const evaluatedMetrics = useMemo(() => {
+    return effectivePrompts.map((item) => {
+      const result = auditResearchQuestion(item.text);
+      const statusLabel: 'Neutral' | 'Leading' | 'Biased' =
+        result.status === 'neutral'
+          ? 'Neutral'
+          : result.status === 'biased'
+          ? 'Biased'
+          : 'Leading';
+      return {
+        id: item.id,
+        original: item.text,
+        refined: appliedRewrites[item.id] || result.suggestion || item.text,
+        status: statusLabel,
+        score: result.score,
+      };
+    });
+  }, [effectivePrompts, appliedRewrites]);
+
+  const handleApply = (id: string, refinedText: string) => {
+    setAppliedRewrites((prev) => ({ ...prev, [id]: refinedText }));
+    onApplyNeutralPrompt?.(refinedText);
   };
 
-  const neutralCount = INITIAL_METRICS.filter(
-    (m) => m.status === 'Neutral' || appliedIds.includes(m.id)
+  const neutralCount = evaluatedMetrics.filter(
+    (m) => m.status === 'Neutral' || Boolean(appliedRewrites[m.id])
   ).length;
-  const neutralityPct = Math.round((neutralCount / INITIAL_METRICS.length) * 100);
+  const neutralityPct = Math.round(
+    (neutralCount / Math.max(evaluatedMetrics.length, 1)) * 100
+  );
 
   return (
     <section className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-5 space-y-5">
@@ -67,8 +89,8 @@ const BiasPanel: React.FC = () => {
       </div>
 
       <div className="space-y-3">
-        {INITIAL_METRICS.map((metric) => {
-          const isNeutral = metric.status === 'Neutral' || appliedIds.includes(metric.id);
+        {evaluatedMetrics.map((metric) => {
+          const isNeutral = metric.status === 'Neutral' || Boolean(appliedRewrites[metric.id]);
           return (
             <div
               key={metric.id}
@@ -92,7 +114,7 @@ const BiasPanel: React.FC = () => {
                 {!isNeutral && (
                   <button
                     type="button"
-                    onClick={() => handleApply(metric.id)}
+                    onClick={() => handleApply(metric.id, metric.refined)}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
                   >
                     <Wand2 className="w-3 h-3" />

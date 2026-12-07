@@ -11,9 +11,14 @@ import {
   Layers,
   Loader2,
   ShieldCheck,
+  Sparkles,
   Wand2,
 } from 'lucide-react';
 import { auditResearchQuestion } from '../data/biasAnalyzer';
+import {
+  auditQuestionsWithGemini,
+  type GeminiBiasFinding,
+} from '../services/biasAuditService';
 import { useResearch } from '../contexts/ResearchContext';
 import { useAuth } from '../hooks/useAuth';
 import { ASSETS, type StudyMethod } from '../data/mockData';
@@ -59,6 +64,10 @@ const ProjectCreationWizard: React.FC = () => {
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [selectedStimulusUrl, setSelectedStimulusUrl] = useState<string>('');
   const localFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [geminiFinding, setGeminiFinding] = useState<GeminiBiasFinding | null>(null);
+  const [auditingGemini, setAuditingGemini] = useState(false);
+  const [geminiAuditError, setGeminiAuditError] = useState<string | null>(null);
 
   const { addProject } = useResearch();
   const { isDemoMode } = useAuth();
@@ -131,7 +140,10 @@ const ProjectCreationWizard: React.FC = () => {
       participants: 0,
       targetParticipants,
       timeToInsight: 'Pending',
-      neutralityScore: audit.score,
+      neutralityScore:
+        geminiFinding && geminiFinding.question === question.trim()
+          ? Math.max(0, Math.min(100, Math.round(geminiFinding.score)))
+          : audit.score,
       completionRate: 0,
       objective: objective.trim(),
       primaryQuestion: question.trim(),
@@ -240,33 +252,74 @@ const ProjectCreationWizard: React.FC = () => {
           </div>
 
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label
                 htmlFor="primary-question"
                 className="text-xs font-semibold text-[var(--sys-on-surface-secondary)]"
               >
                 Primary Research Question
               </label>
-              <span
-                className="text-xs font-mono font-semibold tabular-nums"
-                style={{
-                  color:
-                    audit.status === 'biased'
-                      ? 'var(--sys-danger-fg)'
-                      : audit.status === 'warning'
-                      ? 'var(--sys-warning-fg)'
-                      : 'var(--sys-success-fg)',
-                }}
-              >
-                Neutrality {audit.score}/100
-              </span>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled={auditingGemini || question.trim().length < 8}
+                  onClick={async () => {
+                    if (isDemoMode) {
+                      setGeminiAuditError(
+                        'Demo Preview uses instant local bias rules. Sign in with Google to run server-side Gemini deep audits.'
+                      );
+                      return;
+                    }
+                    setAuditingGemini(true);
+                    setGeminiAuditError(null);
+                    try {
+                      const findings = await auditQuestionsWithGemini([question]);
+                      if (findings[0]) {
+                        setGeminiFinding({ ...findings[0], question: question.trim() });
+                      } else {
+                        setGeminiAuditError('Gemini returned no audit findings for this prompt.');
+                      }
+                    } catch (err) {
+                      setGeminiAuditError(
+                        err instanceof Error ? err.message : 'Unable to run Gemini bias audit.'
+                      );
+                    } finally {
+                      setAuditingGemini(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold sys-btn-secondary cursor-pointer disabled:opacity-50"
+                >
+                  {auditingGemini ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3 h-3 text-[var(--sys-primary)]" />
+                  )}
+                  <span>{auditingGemini ? 'Auditing...' : 'Deep Audit with Gemini'}</span>
+                </button>
+                <span
+                  className="text-xs font-mono font-semibold tabular-nums"
+                  style={{
+                    color:
+                      audit.status === 'biased'
+                        ? 'var(--sys-danger-fg)'
+                        : audit.status === 'warning'
+                        ? 'var(--sys-warning-fg)'
+                        : 'var(--sys-success-fg)',
+                  }}
+                >
+                  Neutrality {audit.score}/100
+                </span>
+              </div>
             </div>
             <SpellCheckField
               id="primary-question"
               multiline
               rows={3}
               value={question}
-              onChange={setQuestion}
+              onChange={(next) => {
+                setQuestion(next);
+                setGeminiAuditError(null);
+              }}
               autoCorrectEnabled={autoCorrect}
               placeholder="Write your main participant prompt..."
             />
@@ -335,6 +388,48 @@ const ProjectCreationWizard: React.FC = () => {
                 </div>
               </div>
             </div>
+
+            {geminiAuditError && (
+              <p
+                role="alert"
+                className="p-3 rounded-[var(--sys-radius-md)] border border-[var(--sys-outline-variant)] text-xs"
+                style={{ backgroundColor: 'var(--sys-warning-bg)', color: 'var(--sys-warning-fg)' }}
+              >
+                {geminiAuditError}
+              </p>
+            )}
+
+            {geminiFinding && (
+              <div className="p-4 rounded-[var(--sys-radius-md)] border border-[var(--sys-primary)] bg-[var(--sys-surface-low)] space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--sys-primary)]">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Gemini Methodology Audit · {geminiFinding.category}</span>
+                  </span>
+                  <span className="font-mono font-bold text-[var(--sys-on-surface)] tabular-nums">
+                    Score {geminiFinding.score}/100
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--sys-on-surface-secondary)] leading-relaxed">
+                  {geminiFinding.explanation}
+                </p>
+                {geminiFinding.rewrite && (
+                  <div className="pt-1 flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs font-semibold text-[var(--sys-on-surface)]">
+                      Gemini Rewrite: “{geminiFinding.rewrite}”
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setQuestion(geminiFinding.rewrite)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sys-btn-primary whitespace-nowrap cursor-pointer"
+                    >
+                      <Wand2 className="w-3.5 h-3.5" />
+                      Apply Gemini Rewrite
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="pt-4 border-t border-[var(--sys-outline-variant)] flex items-center justify-between">

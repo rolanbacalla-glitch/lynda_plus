@@ -869,6 +869,397 @@ async function startServer() {
     }
   });
 
+  app.post('/api/sessions/suggest-followup', aiRateLimiter, async (req, res) => {
+    const body = (req.body || {}) as {
+      studyName?: unknown;
+      studyObjective?: unknown;
+      transcript?: unknown;
+    };
+
+    const rawTranscript =
+      typeof body.transcript === 'string' ? body.transcript.trim().slice(0, 6000) : '';
+    const studyObjective =
+      typeof body.studyObjective === 'string' ? body.studyObjective.trim().slice(0, 600) : '';
+    const studyName =
+      typeof body.studyName === 'string' && body.studyName.trim()
+        ? body.studyName.trim().slice(0, 160)
+        : 'UX Research Interview';
+
+    if (!rawTranscript && !studyObjective) {
+      res.status(400).json({ error: 'Provide either "transcript" or "studyObjective".' });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY is not configured. Check your API key in Settings > Secrets.',
+      });
+      return;
+    }
+
+    try {
+      const { scrubbed: cleanTranscript } = scrubPiiText(rawTranscript);
+      const { scrubbed: cleanObjective } = scrubPiiText(studyObjective);
+
+      const prompt = [
+        'You are an expert UX research moderator writing in British English.',
+        'Given the study context and recent interview transcript, suggest ONE non-leading, open-ended follow-up question.',
+        'Avoid confirmation bias, positive/negative priming adjectives, and hypothetical future guesses.',
+        '',
+        `Study: ${studyName}`,
+        cleanObjective ? `Objective: ${cleanObjective}` : '',
+        cleanTranscript ? `Recent transcript:\n${cleanTranscript}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              suggestion: { type: Type.STRING },
+              rationale: { type: Type.STRING },
+              score: { type: Type.INTEGER },
+            },
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+        suggestion?: string;
+        rationale?: string;
+        score?: number;
+      };
+
+      const suggestion =
+        typeof parsed.suggestion === 'string' && parsed.suggestion.trim()
+          ? parsed.suggestion.trim().slice(0, 400)
+          : 'Walk me through what you expected to happen at that step.';
+      const rationale =
+        typeof parsed.rationale === 'string' && parsed.rationale.trim()
+          ? parsed.rationale.trim().slice(0, 300)
+          : 'Open-ended behavioural prompt anchored in the participant’s immediate actions.';
+      const score = Math.max(0, Math.min(100, Math.round(Number(parsed.score) || 96)));
+
+      res.json({
+        provider: 'gemini-4-hydrogen',
+        suggestion,
+        rationale,
+        score,
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Failed to generate neutral follow-up.';
+      res.status(502).json({ error: message });
+    }
+  });
+
+  app.post('/api/integrations/linear', aiRateLimiter, async (req, res) => {
+    const body = (req.body || {}) as {
+      action?: unknown;
+      apiKey?: unknown;
+      teamId?: unknown;
+      title?: unknown;
+      description?: unknown;
+    };
+
+    const action = body.action === 'create' ? 'create' : body.action === 'test' ? 'test' : null;
+    const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+
+    if (!action) {
+      res.status(400).json({ error: 'Field "action" must be either "test" or "create".' });
+      return;
+    }
+
+    if (!apiKey || apiKey.length > 512) {
+      res.status(400).json({ error: 'A valid Linear API key is required.' });
+      return;
+    }
+
+    try {
+      if (action === 'test') {
+        const query = `
+          query ViewerTest {
+            viewer {
+              name
+              email
+            }
+            teams {
+              nodes {
+                id
+                name
+                key
+              }
+            }
+          }
+        `;
+
+        const linearRes = await fetch('https://api.linear.app/graphql', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: apiKey,
+          },
+          body: JSON.stringify({ query }),
+        });
+
+        if (!linearRes.ok) {
+          res.status(linearRes.status === 401 ? 401 : 502).json({
+            error: `Linear rejected the API key (${linearRes.status}).`,
+          });
+          return;
+        }
+
+        const json = (await linearRes.json()) as {
+          data?: {
+            viewer?: { name?: string; email?: string };
+            teams?: { nodes?: Array<{ id: string; name: string; key: string }> };
+          };
+          errors?: Array<{ message: string }>;
+        };
+
+        if (json.errors?.length) {
+          res.status(400).json({ error: json.errors[0].message || 'Linear connection test failed.' });
+          return;
+        }
+
+        const teams = (json.data?.teams?.nodes || []).slice(0, 12);
+        const viewerName = json.data?.viewer?.name || 'Linear user';
+        res.json({
+          ok: true,
+          viewerName,
+          teams,
+          message: `Connected to Linear as ${viewerName} (${teams.length} team${teams.length === 1 ? '' : 's'} accessible).`,
+        });
+        return;
+      }
+
+      const teamId = typeof body.teamId === 'string' ? body.teamId.trim() : '';
+      const title = typeof body.title === 'string' ? body.title.trim().slice(0, 240) : '';
+      const description =
+        typeof body.description === 'string' ? body.description.trim().slice(0, 4000) : '';
+
+      if (!teamId || !title) {
+        res.status(400).json({ error: 'Fields "teamId" and "title" are required to create a Linear issue.' });
+        return;
+      }
+
+      const mutation = `
+        mutation IssueCreate($input: IssueCreateInput!) {
+          issueCreate(input: $input) {
+            success
+            issue {
+              identifier
+              url
+            }
+          }
+        }
+      `;
+
+      const linearRes = await fetch('https://api.linear.app/graphql', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: apiKey,
+        },
+        body: JSON.stringify({
+          query: mutation,
+          variables: {
+            input: {
+              teamId,
+              title,
+              description,
+            },
+          },
+        }),
+      });
+
+      if (!linearRes.ok) {
+        res.status(linearRes.status === 401 ? 401 : 502).json({
+          error: `Linear API error (${linearRes.status}).`,
+        });
+        return;
+      }
+
+      const json = (await linearRes.json()) as {
+        data?: { issueCreate?: { success?: boolean; issue?: { identifier?: string; url?: string } } };
+        errors?: Array<{ message: string }>;
+      };
+
+      if (json.errors?.length) {
+        res.status(400).json({ error: json.errors[0].message || 'Failed to create Linear issue.' });
+        return;
+      }
+
+      const issue = json.data?.issueCreate?.issue;
+      res.json({
+        ok: Boolean(json.data?.issueCreate?.success),
+        issueKey: issue?.identifier,
+        issueUrl:
+          typeof issue?.url === 'string' && issue.url.startsWith('https://linear.app/')
+            ? issue.url
+            : undefined,
+        message: issue?.identifier
+          ? `Created Linear issue ${issue.identifier}`
+          : 'Created Linear issue',
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to reach Linear API at this time.';
+      res.status(502).json({ error: message });
+    }
+  });
+
+  app.post('/api/integrations/jira', aiRateLimiter, async (req, res) => {
+    const body = (req.body || {}) as {
+      action?: unknown;
+      jiraBaseUrl?: unknown;
+      jiraEmail?: unknown;
+      jiraApiToken?: unknown;
+      jiraProjectKey?: unknown;
+      summary?: unknown;
+      description?: unknown;
+    };
+
+    const action = body.action === 'create' ? 'create' : body.action === 'test' ? 'test' : null;
+    if (!action) {
+      res.status(400).json({ error: 'Field "action" must be either "test" or "create".' });
+      return;
+    }
+
+    const rawBaseUrl = typeof body.jiraBaseUrl === 'string' ? body.jiraBaseUrl.trim() : '';
+    const jiraEmail = typeof body.jiraEmail === 'string' ? body.jiraEmail.trim() : '';
+    const jiraApiToken = typeof body.jiraApiToken === 'string' ? body.jiraApiToken.trim() : '';
+
+    if (!rawBaseUrl || !jiraEmail || !jiraApiToken) {
+      res.status(400).json({
+        error: 'Jira Site URL, Account Email, and API Token are required.',
+      });
+      return;
+    }
+
+    let siteOrigin: string;
+    try {
+      const parsed = new URL(rawBaseUrl);
+      const host = parsed.hostname.toLowerCase();
+      const allowedHost =
+        (host.endsWith('.atlassian.net') && host.length > '.atlassian.net'.length) ||
+        (host.endsWith('.jira.com') && host.length > '.jira.com'.length);
+      if (
+        parsed.protocol !== 'https:' ||
+        !allowedHost ||
+        parsed.username ||
+        parsed.password ||
+        parsed.port ||
+        parsed.search ||
+        parsed.hash
+      ) {
+        res.status(400).json({
+          error: 'Jira Site URL must be an HTTPS Atlassian Cloud URL (e.g. https://your-org.atlassian.net).',
+        });
+        return;
+      }
+      siteOrigin = `${parsed.protocol}//${parsed.hostname}`;
+    } catch {
+      res.status(400).json({ error: 'Invalid Jira Site URL.' });
+      return;
+    }
+
+    const basicAuth = Buffer.from(`${jiraEmail}:${jiraApiToken}`).toString('base64');
+
+    try {
+      if (action === 'test') {
+        const myselfRes = await fetch(`${siteOrigin}/rest/api/3/myself`, {
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Basic ${basicAuth}`,
+          },
+        });
+
+        if (!myselfRes.ok) {
+          res.status(myselfRes.status === 401 ? 401 : 502).json({
+            error: `Jira authentication failed (${myselfRes.status}). Check your Site URL, email, and API token.`,
+          });
+          return;
+        }
+
+        const profile = (await myselfRes.json()) as { displayName?: string; emailAddress?: string };
+        const name = profile.displayName || profile.emailAddress || jiraEmail;
+        res.json({
+          ok: true,
+          displayName: name,
+          message: `Connected to Jira Cloud as ${name}.`,
+        });
+        return;
+      }
+
+      const jiraProjectKey =
+        typeof body.jiraProjectKey === 'string' ? body.jiraProjectKey.trim().slice(0, 32) : '';
+      const summary = typeof body.summary === 'string' ? body.summary.trim().slice(0, 240) : '';
+      const description =
+        typeof body.description === 'string' ? body.description.trim().slice(0, 4000) : '';
+
+      if (!jiraProjectKey || !summary) {
+        res.status(400).json({
+          error: 'Fields "jiraProjectKey" and "summary" are required to create a Jira issue.',
+        });
+        return;
+      }
+
+      const jiraRes = await fetch(`${siteOrigin}/rest/api/3/issue`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Basic ${basicAuth}`,
+        },
+        body: JSON.stringify({
+          fields: {
+            project: { key: jiraProjectKey },
+            summary,
+            issuetype: { name: 'Task' },
+            description: {
+              type: 'doc',
+              version: 1,
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: description || summary }],
+                },
+              ],
+            },
+          },
+        }),
+      });
+
+      if (!jiraRes.ok) {
+        const errPayload = (await jiraRes.json().catch(() => ({}))) as {
+          errorMessages?: string[];
+        };
+        const detail = errPayload.errorMessages?.[0] || `Jira API error (${jiraRes.status}).`;
+        res.status(jiraRes.status === 401 ? 401 : 502).json({ error: detail });
+        return;
+      }
+
+      const json = (await jiraRes.json()) as { key?: string };
+      res.json({
+        ok: true,
+        issueKey: json.key,
+        issueUrl: json.key ? `${siteOrigin}/browse/${encodeURIComponent(json.key)}` : undefined,
+        message: json.key ? `Created Jira issue ${json.key}` : 'Created Jira issue',
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to reach Jira Cloud at this time.';
+      res.status(502).json({ error: message });
+    }
+  });
+
   // Error handler for unexpected Express errors on /api/*
   app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     void _next;
@@ -884,9 +1275,80 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
+    const FIREBASE_AUTH_ORIGIN = 'https://gen-lang-client-0445571999.firebaseapp.com';
+    const proxyFirebaseAuth = async (req: Request, res: Response) => {
+      try {
+        const targetUrl = new URL(req.originalUrl, FIREBASE_AUTH_ORIGIN);
+        const forwardHeaders: Record<string, string> = {};
+        const passHeaders = ['accept', 'accept-language', 'content-type', 'cookie', 'user-agent'];
+        for (const name of passHeaders) {
+          const val = req.headers[name];
+          if (typeof val === 'string') {
+            forwardHeaders[name] = val;
+          }
+        }
+        if (req.ip) {
+          forwardHeaders['x-forwarded-for'] = req.ip;
+        }
+        forwardHeaders['x-forwarded-proto'] = req.protocol || 'https';
+
+        let body: string | undefined;
+        if (req.method !== 'GET' && req.method !== 'HEAD' && req.body !== undefined) {
+          body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
+        }
+
+        const upstream = await fetch(targetUrl.toString(), {
+          method: req.method,
+          headers: forwardHeaders,
+          body,
+          redirect: 'manual',
+        });
+
+        res.status(upstream.status);
+        upstream.headers.forEach((value, key) => {
+          const lower = key.toLowerCase();
+          if (
+            lower !== 'transfer-encoding' &&
+            lower !== 'content-encoding' &&
+            lower !== 'content-length'
+          ) {
+            res.setHeader(key, value);
+          }
+        });
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        res.send(buf);
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : 'Unable to reach Firebase Auth handler.';
+        res.status(502).json({ error: message });
+      }
+    };
+
+    app.use('/__/auth', (req, res) => {
+      void proxyFirebaseAuth(req, res);
+    });
+    app.use('/__/firebase', (req, res) => {
+      void proxyFirebaseAuth(req, res);
+    });
+
     const distDir = path.join(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      '/assets',
+      express.static(path.join(distDir, 'assets'), {
+        maxAge: '365d',
+        immutable: true,
+        fallthrough: false,
+      })
+    );
+    app.use(
+      express.static(distDir, {
+        index: false,
+      })
+    );
     app.get('/{*splat}', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

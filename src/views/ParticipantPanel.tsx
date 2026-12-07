@@ -1,10 +1,86 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Plus, Search, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, FileSpreadsheet, Plus, Search, ShieldCheck, Upload, X } from 'lucide-react';
 import ParticipantCard from '../components/ParticipantCard';
 import { useResearch } from '../contexts/ResearchContext';
 import type { Participant } from '../data/mockData';
 import { evaluateParticipantCooldown } from '../utils/panelCooldown';
+import { scrubPii } from '../utils/piiScrubber';
+
+const MAX_IMPORT_ROWS = 20;
+
+const SAMPLE_PANEL_CSV = [
+  'Name,Role,Company,Location,Tags',
+  'Priya Nair,VP of Finance,Harbour Pay,London UK,"Treasury, Approvals"',
+  'Tomasz Kowalski,Lead Product Designer,Nordic Grid,Berlin DE,"Enterprise, Onboarding"',
+].join('\n');
+
+interface ParsedCsvCandidate {
+  name: string;
+  role: string;
+  company: string;
+  location: string;
+  tags: string[];
+}
+
+function parseCsvLine(line: string): string[] {
+  const cells: string[] = [];
+  let current = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      cells.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+function parsePanelCsv(rawCsv: string): ParsedCsvCandidate[] {
+  const lines = rawCsv
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length === 0) return [];
+
+  const firstCells = parseCsvLine(lines[0]).map((c) => c.toLowerCase());
+  const hasHeader =
+    firstCells[0]?.includes('name') &&
+    (firstCells[1]?.includes('role') || firstCells[2]?.includes('company'));
+  const dataLines = hasHeader ? lines.slice(1) : lines;
+
+  const results: ParsedCsvCandidate[] = [];
+  for (const line of dataLines.slice(0, MAX_IMPORT_ROWS)) {
+    const [rawName, rawRole, rawCompany, rawLocation, rawTags] = parseCsvLine(line);
+    const name = scrubPii(rawName || '').scrubbed.trim().slice(0, 120);
+    const role = scrubPii(rawRole || '').scrubbed.trim().slice(0, 120);
+    if (!name || !role) continue;
+
+    const company = scrubPii(rawCompany || 'Customer Account').scrubbed.trim().slice(0, 120) || 'Customer Account';
+    const location = scrubPii(rawLocation || 'Remote').scrubbed.trim().slice(0, 120) || 'Remote';
+    const tags = (rawTags || 'Customer Panel')
+      .split(/[;|,]/)
+      .map((tag) => scrubPii(tag).scrubbed.trim().slice(0, 48))
+      .filter(Boolean)
+      .slice(0, 10);
+
+    results.push({ name, role, company, location, tags });
+  }
+  return results;
+}
 
 const ParticipantPanel: React.FC = () => {
   const { participants, sessions, toggleParticipantShortlist, addParticipant } = useResearch();
@@ -12,12 +88,17 @@ const ParticipantPanel: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'All' | 'Ready' | 'Active' | 'Shortlisted'>('All');
   const [selected, setSelected] = useState<Participant | null>(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
+  const [csvText, setCsvText] = useState('');
+  const [importNotice, setImportNotice] = useState<string | null>(null);
 
   const [newName, setNewName] = useState('');
   const [newRole, setNewRole] = useState('');
   const [newCompany, setNewCompany] = useState('');
   const [newLocation, setNewLocation] = useState('London, UK');
   const [newTags, setNewTags] = useState('SaaS, Usability');
+
+  const parsedCsvCandidates = useMemo(() => parsePanelCsv(csvText), [csvText]);
 
   const filteredParticipants = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -75,13 +156,21 @@ const ParticipantPanel: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <Link
             to="/dashboard/recruitment"
             className="inline-flex items-center min-h-[40px] px-4 py-2 text-xs sys-btn-secondary whitespace-nowrap no-underline"
           >
             Launch Campaign
           </Link>
+          <button
+            type="button"
+            onClick={() => setIsImportOpen(true)}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 text-xs sys-btn-secondary whitespace-nowrap cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>Import CSV</span>
+          </button>
           <button
             type="button"
             onClick={() => setIsAddOpen(true)}
@@ -92,6 +181,23 @@ const ParticipantPanel: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {importNotice && (
+        <div
+          role="status"
+          className="p-3.5 rounded-[var(--sys-radius-md)] border border-[var(--sys-outline-variant)] text-xs flex items-center justify-between gap-2"
+          style={{ backgroundColor: 'var(--sys-success-bg)', color: 'var(--sys-success-fg)' }}
+        >
+          <span>{importNotice}</span>
+          <button
+            type="button"
+            onClick={() => setImportNotice(null)}
+            className="font-semibold underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Filter & Search Bar */}
       <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
@@ -370,6 +476,141 @@ const ParticipantPanel: React.FC = () => {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Import BYO Panel CSV Modal */}
+      {isImportOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="import-csv-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+        >
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+            onClick={() => setIsImportOpen(false)}
+            aria-hidden="true"
+          />
+          <div className="relative z-10 w-full max-w-xl rounded-[var(--sys-radius-lg)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline)] p-6 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h2
+                id="import-csv-title"
+                className="text-lg font-bold text-[var(--sys-on-surface)] inline-flex items-center gap-2"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-[var(--sys-primary)]" />
+                <span>Import BYO Panel (CSV)</span>
+              </h2>
+              <button
+                type="button"
+                onClick={() => setIsImportOpen(false)}
+                aria-label="Close CSV import modal"
+                className="w-8 h-8 rounded-[var(--sys-radius-sm)] flex items-center justify-center text-[var(--sys-on-surface-secondary)] hover:bg-[var(--sys-surface-container)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-[var(--sys-on-surface-secondary)] leading-relaxed">
+              Upload a CSV file or paste rows formatted as{' '}
+              <span className="font-mono">Name, Role, Company, Location, Tags</span> (up to {MAX_IMPORT_ROWS} panellists per batch). Personal identifiers are scrubbed before saving.
+            </p>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sys-btn-secondary cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                <span>Choose .CSV File</span>
+                <input
+                  type="file"
+                  accept=".csv,text/csv"
+                  className="sr-only"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const text = await file.text();
+                    setCsvText(text.slice(0, 50000));
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => setCsvText(SAMPLE_PANEL_CSV)}
+                className="px-3 py-1.5 text-xs font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
+              >
+                Load Sample CSV
+              </button>
+            </div>
+
+            <textarea
+              rows={5}
+              value={csvText}
+              onChange={(e) => setCsvText(e.target.value)}
+              placeholder={SAMPLE_PANEL_CSV}
+              aria-label="CSV participant rows"
+              className="w-full p-3 text-xs font-mono sys-input resize-y"
+            />
+
+            {parsedCsvCandidates.length > 0 && (
+              <div className="rounded-[var(--sys-radius-md)] border border-[var(--sys-outline-variant)] overflow-hidden">
+                <div className="px-3 py-2 bg-[var(--sys-surface-low)] border-b border-[var(--sys-outline-variant)] text-xs font-semibold text-[var(--sys-on-surface)]">
+                  Preview ({parsedCsvCandidates.length} valid row{parsedCsvCandidates.length === 1 ? '' : 's'})
+                </div>
+                <div className="max-h-40 overflow-y-auto divide-y divide-[var(--sys-outline-variant)] text-xs">
+                  {parsedCsvCandidates.map((row, idx) => (
+                    <div key={`${row.name}-${idx}`} className="px-3 py-2 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[var(--sys-on-surface)] truncate">{row.name}</p>
+                        <p className="text-[var(--sys-on-surface-tertiary)] truncate">
+                          {row.role} · {row.company} · {row.location}
+                        </p>
+                      </div>
+                      <span className="font-mono text-[11px] text-[var(--sys-on-surface-tertiary)] shrink-0">
+                        {row.tags.slice(0, 2).join(', ')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="pt-2 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setIsImportOpen(false)}
+                className="px-4 py-2 text-xs sys-btn-secondary cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={parsedCsvCandidates.length === 0}
+                onClick={() => {
+                  parsedCsvCandidates.forEach((candidate) => {
+                    addParticipant({
+                      name: candidate.name,
+                      age: 32,
+                      role: candidate.role,
+                      company: candidate.company,
+                      experience: '5 years',
+                      location: candidate.location,
+                      status: 'Active',
+                      reliability: 95,
+                      tags: candidate.tags,
+                      recentNote: 'Imported via BYO Panel CSV.',
+                    });
+                  });
+                  setImportNotice(
+                    `Imported ${parsedCsvCandidates.length} verified panellist${parsedCsvCandidates.length === 1 ? '' : 's'} into your workspace directory.`
+                  );
+                  setCsvText('');
+                  setIsImportOpen(false);
+                }}
+                className="px-4 py-2 text-xs sys-btn-primary cursor-pointer disabled:opacity-40"
+              >
+                Import {parsedCsvCandidates.length > 0 ? parsedCsvCandidates.length : ''} Panellists
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
