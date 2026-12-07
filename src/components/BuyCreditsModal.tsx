@@ -1,10 +1,12 @@
-import React, { useEffect } from 'react';
-import { X, Check, CreditCard } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { X, Check, CreditCard, ExternalLink, Loader2 } from 'lucide-react';
+import { createCheckoutSession, openBillingPortal } from '../services/billingService';
 
 interface BuyCreditsModalProps {
   isOpen: boolean;
   onClose: () => void;
   onPurchase: (amount: number) => void;
+  userEmail?: string;
 }
 
 const CREDIT_PACKS = [
@@ -37,9 +39,25 @@ const CREDIT_PACKS = [
   },
 ];
 
-const BuyCreditsModal: React.FC<BuyCreditsModalProps> = ({ isOpen, onClose, onPurchase }) => {
+const BuyCreditsModal: React.FC<BuyCreditsModalProps> = ({
+  isOpen,
+  onClose,
+  onPurchase,
+  userEmail,
+}) => {
+  const [busyPackId, setBusyPackId] = useState<string | null>(null);
+  const [isPortalLoading, setIsPortalLoading] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setBusyPackId(null);
+      setIsPortalLoading(false);
+      setStatusMessage(null);
+      setErrorMessage(null);
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -48,6 +66,63 @@ const BuyCreditsModal: React.FC<BuyCreditsModalProps> = ({ isOpen, onClose, onPu
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
+
+  const isBusy = busyPackId !== null || isPortalLoading;
+
+  const handleSelectPack = async (packId: string, amount: number) => {
+    setBusyPackId(packId);
+    setErrorMessage(null);
+    setStatusMessage('Preparing your checkout session…');
+
+    try {
+      const result = await createCheckoutSession(packId, userEmail);
+      if (result.mode === 'live' && result.url) {
+        setStatusMessage(result.message);
+        window.location.assign(result.url);
+        return;
+      }
+
+      onPurchase(amount);
+      setStatusMessage(
+        `${result.message} (+${amount} synthesis hours added to your workspace.)`
+      );
+    } catch (err) {
+      setStatusMessage(null);
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Unable to start checkout. Please try again shortly.'
+      );
+    } finally {
+      setBusyPackId(null);
+    }
+  };
+
+  const handleOpenPortal = async () => {
+    setIsPortalLoading(true);
+    setErrorMessage(null);
+    setStatusMessage('Connecting to the billing portal…');
+
+    try {
+      const result = await openBillingPortal(userEmail);
+      if (result.mode === 'live' && result.url) {
+        setStatusMessage(result.message);
+        window.location.assign(result.url);
+        return;
+      }
+
+      setStatusMessage(result.message);
+    } catch (err) {
+      setStatusMessage(null);
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Unable to open the billing portal. Please try again shortly.'
+      );
+    } finally {
+      setIsPortalLoading(false);
+    }
+  };
 
   return (
     <div
@@ -87,38 +162,73 @@ const BuyCreditsModal: React.FC<BuyCreditsModalProps> = ({ isOpen, onClose, onPu
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 tabular-nums">
-            {CREDIT_PACKS.map((pack) => (
-              <button
-                key={pack.id}
-                type="button"
-                onClick={() => onPurchase(pack.amount)}
-                className={`text-left p-5 rounded-[var(--sys-radius-md)] border transition-colors flex flex-col justify-between gap-4 cursor-pointer ${
-                  pack.featured
-                    ? 'bg-[var(--sys-primary-container)] border-[var(--sys-primary)] text-[var(--sys-on-primary-container)]'
-                    : 'bg-[var(--sys-surface-low)] border-[var(--sys-outline-variant)] text-[var(--sys-on-surface)] hover:border-[var(--sys-outline)]'
-                }`}
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold">{pack.label}</span>
-                    {pack.featured && <Check className="w-4 h-4 shrink-0" />}
+            {CREDIT_PACKS.map((pack) => {
+              const isPackBusy = busyPackId === pack.id;
+              return (
+                <button
+                  key={pack.id}
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => handleSelectPack(pack.id, pack.amount)}
+                  className={`text-left p-5 rounded-[var(--sys-radius-md)] border transition-colors flex flex-col justify-between gap-4 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                    pack.featured
+                      ? 'bg-[var(--sys-primary-container)] border-[var(--sys-primary)] text-[var(--sys-on-primary-container)]'
+                      : 'bg-[var(--sys-surface-low)] border-[var(--sys-outline-variant)] text-[var(--sys-on-surface)] hover:border-[var(--sys-outline)]'
+                  }`}
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold">{pack.label}</span>
+                      {isPackBusy ? (
+                        <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+                      ) : (
+                        pack.featured && <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      )}
+                    </div>
+                    <p className="text-2xl font-bold font-mono">+{pack.amount} hrs</p>
+                    <p className="text-xs opacity-80">
+                      {pack.price} · {pack.rate}
+                    </p>
                   </div>
-                  <p className="text-2xl font-bold font-mono">+{pack.amount} hrs</p>
-                  <p className="text-xs opacity-80">
-                    {pack.price} · {pack.rate}
-                  </p>
-                </div>
-                <p className="text-xs leading-relaxed opacity-85">{pack.desc}</p>
-              </button>
-            ))}
+                  <p className="text-xs leading-relaxed opacity-85">{pack.desc}</p>
+                </button>
+              );
+            })}
           </div>
 
-          <div className="pt-4 border-t border-[var(--sys-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[var(--sys-on-surface-tertiary)]">
+          {statusMessage && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-container)] border border-[var(--sys-outline-variant)] px-4 py-3 text-xs text-[var(--sys-on-surface)]"
+            >
+              {statusMessage}
+            </div>
+          )}
+
+          {errorMessage && (
+            <div
+              role="alert"
+              className="rounded-[var(--sys-radius-md)] bg-[var(--sys-danger-container,rgba(220,38,38,0.1))] border border-[var(--sys-danger-fg,#dc2626)] px-4 py-3 text-xs text-[var(--sys-danger-fg,#dc2626)]"
+            >
+              {errorMessage}
+            </div>
+          )}
+
+          <div className="pt-4 border-t border-[var(--sys-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[var(--sys-on-surface-tertiary)]">
             <span className="inline-flex items-center gap-2 text-[var(--sys-on-surface-secondary)] font-medium">
-              <CreditCard className="w-4 h-4" />
+              <CreditCard className="w-4 h-4" aria-hidden="true" />
               Unused hours roll over across billing cycles
             </span>
-            <span>Instant workspace provisioning</span>
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={handleOpenPortal}
+              className="inline-flex items-center gap-1.5 text-[var(--sys-primary)] font-semibold hover:underline cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed self-start sm:self-auto"
+            >
+              <span>Manage Billing</span>
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
           </div>
         </div>
       </div>

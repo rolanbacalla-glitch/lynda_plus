@@ -61,8 +61,18 @@ const DashboardLayout: React.FC = () => {
 
   useEffect(() => {
     document.body.style.overflow = isSidebarOpen ? 'hidden' : '';
+    if (!isSidebarOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsSidebarOpen(false);
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.body.style.overflow = '';
+      document.removeEventListener('keydown', handleKeyDown);
     };
   }, [isSidebarOpen]);
 
@@ -327,7 +337,12 @@ const DashboardLayout: React.FC = () => {
       {/* Mobile Sidebar Drawer */}
       {isSidebarOpen &&
         createPortal(
-          <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Workspace navigation"
+            className="fixed inset-0 z-50 lg:hidden flex"
+          >
             <div
               className="fixed inset-0 bg-black/50 backdrop-blur-xs"
               onClick={() => setIsSidebarOpen(false)}
@@ -375,14 +390,25 @@ const DashboardLayout: React.FC = () => {
 
           {/* Right: Live Search + Theme Toggle + Primary Action */}
           <div className="flex items-center gap-2.5 shrink-0">
-            <div className="relative hidden md:block w-64 lg:w-72">
+            <div
+              className="relative hidden md:block w-64 lg:w-72"
+              onFocus={() => setSearchFocused(true)}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setSearchFocused(false);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setSearchFocused(false);
+                }
+              }}
+            >
               <Search className="w-4 h-4 text-[var(--sys-on-surface-tertiary)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                onFocus={() => setSearchFocused(true)}
-                onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
                 placeholder="Search studies, panellists..."
                 aria-label="Search workspace"
                 className="w-full h-10 pl-9 pr-3 text-xs sys-input"
@@ -396,11 +422,12 @@ const DashboardLayout: React.FC = () => {
                         <li key={hit.id}>
                           <button
                             type="button"
-                            onMouseDown={() => {
+                            onClick={() => {
                               setSearchQuery('');
+                              setSearchFocused(false);
                               navigate(hit.to);
                             }}
-                            className="w-full text-left px-4 py-2.5 hover:bg-[var(--sys-surface-low)] transition-colors cursor-pointer"
+                            className="w-full text-left px-4 py-2.5 hover:bg-[var(--sys-surface-low)] focus:bg-[var(--sys-surface-low)] focus:outline-none transition-colors cursor-pointer"
                           >
                             <p className="text-xs font-semibold text-[var(--sys-on-surface)] truncate">
                               {hit.label}

@@ -4,6 +4,27 @@ import { ArrowUpRight, Plus, ShieldCheck, Video, X } from 'lucide-react';
 import { useResearch } from '../contexts/ResearchContext';
 import type { ResearchSession } from '../data/mockData';
 
+const getDefaultDateTimeLocal = (): string => {
+  const date = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  date.setHours(11, 30, 0, 0);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
+
+const formatScheduledAt = (value: string): string => {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return value.trim() || 'Upcoming';
+  }
+  return new Intl.DateTimeFormat('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(parsed);
+};
+
 const Sessions: React.FC = () => {
   const { sessions, projects, participants, addSession } = useResearch();
   const [filter, setFilter] = useState<'All' | ResearchSession['status']>('All');
@@ -11,7 +32,7 @@ const Sessions: React.FC = () => {
 
   const [projectId, setProjectId] = useState(projects[0]?.id || '1');
   const [participantName, setParticipantName] = useState(participants[0]?.name || 'Sarah Chen');
-  const [scheduledAt, setScheduledAt] = useState('Thu, 11:30 AM GMT');
+  const [scheduledAt, setScheduledAt] = useState(getDefaultDateTimeLocal);
   const [duration, setDuration] = useState('45 min');
   const [privacyShield, setPrivacyShield] = useState(true);
 
@@ -29,7 +50,7 @@ const Sessions: React.FC = () => {
       studyName: project.name,
       participantName,
       participantRole: participant?.role || 'Verified Panellist',
-      scheduledAt: scheduledAt.trim() || 'Upcoming',
+      scheduledAt: formatScheduledAt(scheduledAt),
       duration,
       status: 'Scheduled',
       privacyShield,
@@ -197,10 +218,14 @@ const Sessions: React.FC = () => {
 
             <div className="space-y-3">
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-[var(--sys-on-surface-secondary)]">
+                <label
+                  htmlFor="session-study"
+                  className="block text-xs font-semibold text-[var(--sys-on-surface-secondary)]"
+                >
                   Study
                 </label>
                 <select
+                  id="session-study"
                   value={projectId}
                   onChange={(e) => setProjectId(e.target.value)}
                   className="w-full h-10 px-3 text-sm sys-input"
@@ -214,10 +239,14 @@ const Sessions: React.FC = () => {
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-[var(--sys-on-surface-secondary)]">
+                <label
+                  htmlFor="session-participant"
+                  className="block text-xs font-semibold text-[var(--sys-on-surface-secondary)]"
+                >
                   Participant
                 </label>
                 <select
+                  id="session-participant"
                   value={participantName}
                   onChange={(e) => setParticipantName(e.target.value)}
                   className="w-full h-10 px-3 text-sm sys-input"
@@ -230,13 +259,17 @@ const Sessions: React.FC = () => {
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--sys-on-surface-secondary)]">
-                    Date & Time
+                  <label
+                    htmlFor="session-datetime"
+                    className="block text-xs font-semibold text-[var(--sys-on-surface-secondary)]"
+                  >
+                    Date &amp; Time
                   </label>
                   <input
-                    type="text"
+                    id="session-datetime"
+                    type="datetime-local"
                     required
                     value={scheduledAt}
                     onChange={(e) => setScheduledAt(e.target.value)}
@@ -245,10 +278,14 @@ const Sessions: React.FC = () => {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--sys-on-surface-secondary)]">
+                  <label
+                    htmlFor="session-duration"
+                    className="block text-xs font-semibold text-[var(--sys-on-surface-secondary)]"
+                  >
                     Duration
                   </label>
                   <select
+                    id="session-duration"
                     value={duration}
                     onChange={(e) => setDuration(e.target.value)}
                     className="w-full h-10 px-3 text-sm sys-input"
@@ -260,9 +297,13 @@ const Sessions: React.FC = () => {
                 </div>
               </div>
 
-              <label className="flex items-center justify-between pt-2 text-xs font-medium text-[var(--sys-on-surface)] cursor-pointer">
+              <label
+                htmlFor="session-privacy-shield"
+                className="flex items-center justify-between pt-2 text-xs font-medium text-[var(--sys-on-surface)] cursor-pointer"
+              >
                 <span>Enable Privacy Shield redaction</span>
                 <input
+                  id="session-privacy-shield"
                   type="checkbox"
                   checked={privacyShield}
                   onChange={(e) => setPrivacyShield(e.target.checked)}
