@@ -130,6 +130,7 @@ export interface SystemIntegrationStatus {
   stripeConfigured: boolean;
   stripeWebhookConfigured: boolean;
   figmaConfigured: boolean;
+  emailDeliveryConfigured?: boolean;
   environment: string;
   firestoreRegion: string;
   serverTimeIso: string;

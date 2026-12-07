@@ -1,10 +1,18 @@
 import crypto from 'node:crypto';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
+import nodemailer from 'nodemailer';
+import {
+  getApp as getAdminApp,
+  getApps as getAdminApps,
+  initializeApp as initializeAdminApp,
+} from 'firebase-admin/app';
+import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { GoogleGenAI, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -14,6 +22,198 @@ const PORT = Number(process.env.PORT ?? 3000);
 const NODE_ENV = process.env.NODE_ENV ?? 'development';
 const STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY ?? '';
 const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET ?? '';
+
+let FIREBASE_PROJECT_ID = '';
+try {
+  const rawFirebaseCfg = fsSync.readFileSync(
+    path.join(__dirname, 'firebase-applet-config.json'),
+    'utf8'
+  );
+  const parsedFirebaseCfg = JSON.parse(rawFirebaseCfg) as { projectId?: unknown };
+  if (typeof parsedFirebaseCfg.projectId === 'string') {
+    FIREBASE_PROJECT_ID = parsedFirebaseCfg.projectId.trim();
+  }
+} catch {
+  FIREBASE_PROJECT_ID = '';
+}
+
+function getFirebaseAdminAuth() {
+  if (!FIREBASE_PROJECT_ID || FIREBASE_PROJECT_ID === 'remixed-project-id') {
+    return null;
+  }
+  const adminApp = getAdminApps().length
+    ? getAdminApp()
+    : initializeAdminApp({ projectId: FIREBASE_PROJECT_ID });
+  return getAdminAuth(adminApp);
+}
+
+type EmailProviderConfig =
+  | { kind: 'resend'; apiKey: string; from: string }
+  | {
+      kind: 'smtp';
+      host: string;
+      port: number;
+      secure: boolean;
+      user: string;
+      pass: string;
+      from: string;
+    };
+
+function getEmailProviderConfig(): EmailProviderConfig | null {
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  const configuredFrom = process.env.EMAIL_FROM?.trim();
+  if (resendKey) {
+    return {
+      kind: 'resend',
+      apiKey: resendKey,
+      from: configuredFrom || 'LyndaPlus <onboarding@resend.dev>',
+    };
+  }
+
+  const smtpUser = process.env.SMTP_USER?.trim() || '';
+  const smtpPass = process.env.SMTP_PASS?.trim() || '';
+  if (!smtpUser || !smtpPass) {
+    return null;
+  }
+
+  const isGmailUser = /@(gmail|googlemail)\.com$/i.test(smtpUser);
+  const smtpHost = process.env.SMTP_HOST?.trim() || (isGmailUser ? 'smtp.gmail.com' : '');
+  if (!smtpHost) {
+    return null;
+  }
+
+  const rawPort = Number(
+    process.env.SMTP_PORT?.trim() || (smtpHost === 'smtp.gmail.com' ? '465' : '587')
+  );
+  const port =
+    Number.isFinite(rawPort) && rawPort > 0 && rawPort <= 65535 ? Math.round(rawPort) : 587;
+  const secureEnv = process.env.SMTP_SECURE?.trim().toLowerCase();
+  const secure = secureEnv ? secureEnv === 'true' : port === 465;
+
+  return {
+    kind: 'smtp',
+    host: smtpHost,
+    port,
+    secure,
+    user: smtpUser,
+    pass: smtpPass,
+    from: configuredFrom || `LyndaPlus <${smtpUser}>`,
+  };
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function resolveSafeAppOrigin(req: Request): string {
+  const configured = process.env.ALLOWED_ORIGIN?.trim();
+  if (configured) {
+    try {
+      const parsed = new URL(configured);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.origin;
+      }
+    } catch {
+      // Fall through to request host
+    }
+  }
+  const rawHost = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+  if (rawHost && /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost)) {
+    const protoHeader = (req.get('x-forwarded-proto') || req.protocol || 'https')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    const isLocalHost = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(rawHost);
+    const proto = protoHeader === 'http' && isLocalHost ? 'http' : 'https';
+    return `${proto}://${rawHost}`;
+  }
+  return `http://localhost:${PORT}`;
+}
+
+function buildVerificationEmailContent(params: {
+  displayName: string;
+  email: string;
+  actionUrl: string;
+}): { subject: string; html: string; text: string } {
+  const cleanName = (params.displayName || '').trim().slice(0, 80) || 'there';
+  const safeName = escapeHtml(cleanName);
+  const safeEmail = escapeHtml(params.email);
+  const safeUrl = escapeHtml(params.actionUrl);
+
+  const subject = 'Verify your email address — LyndaPlus';
+  const text = [
+    `Hi ${cleanName},`,
+    '',
+    `Confirm your email address (${params.email}) to activate your LyndaPlus research workspace.`,
+    '',
+    `Verify Email Address: ${params.actionUrl}`,
+    '',
+    'If you did not create a LyndaPlus account, you can safely ignore this email.',
+  ].join('\n');
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Verify Email Address</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f4f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111827;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f4f5f7;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background-color:#ffffff;border-radius:12px;border:1px solid #e5e7eb;overflow:hidden;">
+          <tr>
+            <td style="padding:24px 32px 18px;border-bottom:1px solid #f3f4f6;">
+              <div style="font-size:18px;font-weight:700;letter-spacing:-0.01em;color:#111827;">LyndaPlus</div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px 32px;">
+              <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;font-weight:700;color:#111827;">
+                Verify your email address
+              </h1>
+              <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#374151;">
+                Hi ${safeName},
+              </p>
+              <p style="margin:0 0 24px;font-size:15px;line-height:1.6;color:#374151;">
+                Please confirm <strong>${safeEmail}</strong> to approve your account and access your LyndaPlus research workspace.
+              </p>
+              <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 24px;">
+                <tr>
+                  <td align="center" style="border-radius:8px;background-color:#2563eb;">
+                    <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:13px 24px;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px;">
+                      Verify Email Address
+                    </a>
+                  </td>
+                </tr>
+              </table>
+              <p style="margin:0 0 8px;font-size:13px;line-height:1.5;color:#6b7280;">
+                Trouble with the button? Select
+                <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;font-weight:600;text-decoration:underline;">
+                  Verify Email Address
+                </a>
+                to finish confirming your email.
+              </p>
+              <p style="margin:16px 0 0;font-size:12px;line-height:1.5;color:#9ca3af;">
+                If you did not create a LyndaPlus account, you can safely ignore this message.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  return { subject, html, text };
+}
 
 const ALLOWED_MEDIA_MIME_TYPES = new Set([
   'video/mp4',
@@ -370,6 +570,8 @@ async function startServer() {
   app.use(express.json({ limit: '2mb' }));
 
   const aiRateLimiter = createAiRateLimiter(15, 15 * 60 * 1000);
+  const verificationEmailRateLimiter = createAiRateLimiter(12, 15 * 60 * 1000);
+  const verificationUidCooldown = new Map<string, number>();
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -379,8 +581,176 @@ async function startServer() {
       env: {
         geminiConfigured: Boolean(getGeminiApiKey()),
         stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY?.trim()),
+        emailDeliveryConfigured: Boolean(getEmailProviderConfig()),
       },
     });
+  });
+
+  app.post('/api/auth/send-verification-email', verificationEmailRateLimiter, async (req, res) => {
+    const authHeader = req.get('authorization') || '';
+    const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!idToken) {
+      res.status(401).json({ error: 'Authentication required to send a verification email.' });
+      return;
+    }
+
+    const adminAuth = getFirebaseAdminAuth();
+    if (!adminAuth) {
+      res.json({
+        sent: false,
+        fallbackRequired: true,
+        reason: 'firebase_not_configured',
+      });
+      return;
+    }
+
+    let decodedToken: Awaited<ReturnType<typeof adminAuth.verifyIdToken>>;
+    try {
+      decodedToken = await adminAuth.verifyIdToken(idToken);
+    } catch {
+      res.status(401).json({ error: 'Invalid or expired authentication session.' });
+      return;
+    }
+
+    const userEmail = typeof decodedToken.email === 'string' ? decodedToken.email.trim() : '';
+    if (!userEmail) {
+      res.status(400).json({ error: 'Authenticated account has no email address.' });
+      return;
+    }
+
+    if (decodedToken.email_verified === true) {
+      res.json({ sent: false, alreadyVerified: true });
+      return;
+    }
+
+    const now = Date.now();
+    const lastSentAt = verificationUidCooldown.get(decodedToken.uid) || 0;
+    const cooldownMs = 45_000;
+    if (now - lastSentAt < cooldownMs) {
+      const retryAfterSec = Math.max(1, Math.ceil((cooldownMs - (now - lastSentAt)) / 1000));
+      res.status(429).json({
+        error: `Please wait ${retryAfterSec}s before requesting another verification email.`,
+      });
+      return;
+    }
+
+    const emailConfig = getEmailProviderConfig();
+    if (!emailConfig) {
+      res.json({
+        sent: false,
+        fallbackRequired: true,
+        reason: 'email_provider_not_configured',
+      });
+      return;
+    }
+
+    const appOrigin = resolveSafeAppOrigin(req);
+    let generatedLink: string;
+    try {
+      generatedLink = await adminAuth.generateEmailVerificationLink(userEmail, {
+        url: `${appOrigin}/login?verified=1`,
+        handleCodeInApp: false,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isIamError =
+        msg.includes('PERMISSION_DENIED') ||
+        msg.includes('insufficient-permission') ||
+        msg.includes('Could not load the default credentials') ||
+        msg.includes('credential');
+      if (isIamError) {
+        res.json({
+          sent: false,
+          fallbackRequired: true,
+          reason: 'iam_permission_required',
+        });
+        return;
+      }
+      res.status(502).json({
+        error: 'Failed to generate verification link. Falling back to standard email.',
+        fallbackRequired: true,
+      });
+      return;
+    }
+
+    let cleanActionUrl = generatedLink;
+    try {
+      const parsedLink = new URL(generatedLink);
+      const oobCode = parsedLink.searchParams.get('oobCode');
+      if (oobCode) {
+        cleanActionUrl = `${appOrigin}/auth/action?mode=verifyEmail&oobCode=${encodeURIComponent(oobCode)}`;
+      }
+    } catch {
+      // Keep generatedLink if URL parsing fails
+    }
+
+    const displayName =
+      typeof decodedToken.name === 'string' && decodedToken.name.trim()
+        ? decodedToken.name.trim()
+        : userEmail.split('@')[0] || 'there';
+
+    const emailContent = buildVerificationEmailContent({
+      displayName,
+      email: userEmail,
+      actionUrl: cleanActionUrl,
+    });
+
+    try {
+      if (emailConfig.kind === 'resend') {
+        const resendRes = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${emailConfig.apiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: emailConfig.from,
+            to: [userEmail],
+            subject: emailContent.subject,
+            html: emailContent.html,
+            text: emailContent.text,
+          }),
+        });
+        if (!resendRes.ok) {
+          throw new Error(`Resend API error (${resendRes.status})`);
+        }
+      } else {
+        const transporter = nodemailer.createTransport({
+          host: emailConfig.host,
+          port: emailConfig.port,
+          secure: emailConfig.secure,
+          auth: {
+            user: emailConfig.user,
+            pass: emailConfig.pass,
+          },
+        });
+        await transporter.sendMail({
+          from: emailConfig.from,
+          to: userEmail,
+          subject: emailContent.subject,
+          html: emailContent.html,
+          text: emailContent.text,
+        });
+      }
+
+      verificationUidCooldown.set(decodedToken.uid, now);
+      if (verificationUidCooldown.size > 2000) {
+        for (const [uid, ts] of verificationUidCooldown.entries()) {
+          if (now - ts > cooldownMs * 4) {
+            verificationUidCooldown.delete(uid);
+          }
+        }
+      }
+
+      res.json({ sent: true, provider: emailConfig.kind });
+    } catch (err) {
+      const safeErr = err instanceof Error ? err.message : 'Mail transport failed';
+      console.error('[lynda-plus] Verification email send error:', safeErr);
+      res.status(502).json({
+        error:
+          'Unable to send the custom verification email right now. Check your SMTP/Resend settings in Settings > Secrets.',
+      });
+    }
   });
 
   app.post('/api/bias-audit', aiRateLimiter, async (req, res) => {
@@ -2028,6 +2398,7 @@ async function startServer() {
       stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY?.trim()),
       stripeWebhookConfigured: Boolean(process.env.STRIPE_WEBHOOK_SECRET?.trim()),
       figmaConfigured: Boolean(process.env.FIGMA_ACCESS_TOKEN?.trim()),
+      emailDeliveryConfigured: Boolean(getEmailProviderConfig()),
       environment: NODE_ENV,
       firestoreRegion: 'europe-west2',
       serverTimeIso: new Date().toISOString(),

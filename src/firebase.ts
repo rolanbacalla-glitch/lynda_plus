@@ -139,6 +139,41 @@ function getEmailVerificationSettings() {
 }
 
 async function sendVerificationEmailSafely(user: User): Promise<void> {
+  try {
+    const idToken = await user.getIdToken(true);
+    const res = await fetch('/api/auth/send-verification-email', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({}),
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      sent?: boolean;
+      alreadyVerified?: boolean;
+      fallbackRequired?: boolean;
+      error?: string;
+    };
+
+    if (res.ok && (data.sent || data.alreadyVerified)) {
+      return;
+    }
+
+    if (!res.ok && !data.fallbackRequired) {
+      throw new Error(data.error || 'Unable to send verification email.');
+    }
+  } catch (err) {
+    // Only surface explicit rate-limit or mail-config errors; otherwise fall back safely
+    if (
+      err instanceof Error &&
+      (err.message.includes('Please wait') || err.message.includes('SMTP/Resend'))
+    ) {
+      throw err;
+    }
+  }
+
   const actionSettings = getEmailVerificationSettings();
   try {
     await sendEmailVerification(user, actionSettings);

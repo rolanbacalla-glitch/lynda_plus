@@ -245,7 +245,7 @@ const AdminPlatformIntegrationsTab: React.FC<AdminPlatformIntegrationsTabProps> 
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
           {[
             {
               label: 'Gemini AI Engine',
@@ -266,6 +266,11 @@ const AdminPlatformIntegrationsTab: React.FC<AdminPlatformIntegrationsTabProps> 
               label: 'Figma Prototype API',
               ready: systemStatus?.figmaConfigured ?? false,
               detail: 'Server token for private prototype frames',
+            },
+            {
+              label: 'Verification Mailer',
+              ready: systemStatus?.emailDeliveryConfigured ?? false,
+              detail: 'HTML Verify Email Address link delivery',
             },
           ].map((item) => (
             <div
