@@ -62,7 +62,7 @@ const Hero: React.FC = () => {
 
               <h1 className="text-[clamp(2.25rem,4.1vw,3.65rem)] font-bold text-[var(--sys-on-surface)] leading-[1.06] tracking-tight mb-6">
                 Usability research built for{' '}
-                <span className="font-serif italic font-normal text-[var(--sys-primary)]">
+                <span className="text-[var(--sys-primary)]">
                   regulated
                 </span>{' '}
                 product teams.
