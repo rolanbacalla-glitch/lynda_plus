@@ -16,6 +16,7 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import { useAuth } from '../hooks/useAuth';
 import { clearIntegrationConfig } from '../services/integrationService';
 import { isSafeFigmaUrl, isSafeHttpsUrl } from '../services/figmaService';
+import { syncCurrentUserAccount } from '../services/adminService';
 import {
   mockProjects,
   mockInsights,
@@ -115,7 +116,7 @@ interface ResearchContextValue {
   cloudError: string | null;
   addCredits: (hours: number) => void;
   setSynthesisHoursPool: (hours: number) => Promise<void>;
-  addProject: (project: Omit<Project, 'id' | 'lastUpdated'>) => Project;
+  addProject: (project: Omit<Project, 'id' | 'lastUpdated'>) => Promise<Project>;
   updateProjectStatus: (projectId: string, status: Project['status']) => void;
   updateProjectStimulus: (
     projectId: string,
@@ -300,11 +301,12 @@ function loadLocalState(): StoredState {
 }
 
 export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { currentUser, isDemoMode, isAdmin, isRootAdmin } = useAuth();
+  const { currentUser, isDemoMode, isAdmin } = useAuth();
   const [state, setState] = useState<StoredState>(loadLocalState);
   const [mediaObjectUrls, setMediaObjectUrls] = useState<Record<string, string>>({});
   const [cloudError, setCloudError] = useState<string | null>(null);
   const seededUidRef = useRef<string | null>(null);
+  const syncedUserDirRef = useRef<string | null>(null);
   const wasDemoModeRef = useRef<boolean>(isDemoMode);
   const mediaObjectUrlsRef = useRef<Record<string, string>>(mediaObjectUrls);
 
@@ -313,7 +315,11 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [mediaObjectUrls]);
 
   const isRealFirebaseUser = Boolean(
-    currentUser && !isDemoMode && currentUser.uid && currentUser.uid !== 'demo-user-123'
+    currentUser &&
+      !isDemoMode &&
+      currentUser.emailVerified &&
+      currentUser.uid &&
+      currentUser.uid !== 'demo-user-123'
   );
   const activeUid = isRealFirebaseUser && currentUser ? currentUser.uid : null;
 
@@ -481,31 +487,37 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     // Do not auto-seed mock data into real Google-authenticated Firestore workspaces.
     void seedIfEmpty;
 
+    // Register or refresh the verified user's directory profile once per session
+    if (currentUser && syncedUserDirRef.current !== activeUid) {
+      syncedUserDirRef.current = activeUid;
+      void syncCurrentUserAccount(currentUser, isAdmin);
+    }
+
     const unsubs: (() => void)[] = [];
 
-    // Root Admin (rolan.bacalla@gmail.com) sees all workspace records; standard users stay owner-scoped
-    const projectsQuery = isRootAdmin
+    // Verified Administrators (Root Admin & delegated admins) see all workspace records; standard users stay owner-scoped
+    const projectsQuery = isAdmin
       ? query(collection(db, 'projects'))
       : query(collection(db, 'projects'), where('ownerId', '==', activeUid));
-    const insightsQuery = isRootAdmin
+    const insightsQuery = isAdmin
       ? query(collection(db, 'insights'))
       : query(collection(db, 'insights'), where('ownerId', '==', activeUid));
-    const sessionsQuery = isRootAdmin
+    const sessionsQuery = isAdmin
       ? query(collection(db, 'sessions'))
       : query(collection(db, 'sessions'), where('ownerId', '==', activeUid));
-    const participantsQuery = isRootAdmin
+    const participantsQuery = isAdmin
       ? query(collection(db, 'participants'))
       : query(collection(db, 'participants'), where('ownerId', '==', activeUid));
-    const tasksQuery = isRootAdmin
+    const tasksQuery = isAdmin
       ? query(collection(db, 'tasks'))
       : query(collection(db, 'tasks'), where('ownerId', '==', activeUid));
-    const driveExportsQuery = isRootAdmin
+    const driveExportsQuery = isAdmin
       ? query(collection(db, 'driveExports'))
       : query(collection(db, 'driveExports'), where('ownerId', '==', activeUid));
-    const studyResponsesQuery = isRootAdmin
+    const studyResponsesQuery = isAdmin
       ? query(collection(db, 'studyResponses'), limit(100))
       : query(collection(db, 'studyResponses'), where('ownerId', '==', activeUid), limit(100));
-    const sessionAnalysesQuery = isRootAdmin
+    const sessionAnalysesQuery = isAdmin
       ? query(collection(db, 'sessionAnalyses'), limit(50))
       : query(collection(db, 'sessionAnalyses'), where('ownerId', '==', activeUid), limit(50));
 
@@ -835,8 +847,8 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       )
     );
 
-    // Subscribe to delegated admin accounts (Root Admin only — O(1) list rule)
-    if (isRootAdmin) {
+    // Subscribe to delegated admin accounts for all authorised admins
+    if (isAdmin) {
       unsubs.push(
         onSnapshot(
           collection(db, 'admins'),
@@ -865,7 +877,7 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       cancelled = true;
       unsubs.forEach((fn) => fn());
     };
-  }, [activeUid, isRootAdmin]);
+  }, [activeUid, currentUser, isAdmin]);
 
   const updateWorkspaceSettings = async (
     patch: Partial<Omit<WorkspaceSettings, 'updatedBy' | 'updatedAtLabel'>>
@@ -982,20 +994,14 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
-  const addProject = (project: Omit<Project, 'id' | 'lastUpdated'>): Project => {
+  const addProject = async (
+    project: Omit<Project, 'id' | 'lastUpdated'>
+  ): Promise<Project> => {
     const id = sanitizeId('proj');
     const safeExposure = Math.min(
       60,
       Math.max(1, Math.round(Number(project.exposureSeconds || 5)))
     );
-    const created: Project = {
-      ...project,
-      id,
-      ownerId: activeUid ?? undefined,
-      exposureSeconds: safeExposure,
-      lastUpdated: 'Just now',
-    };
-
     const cloudStimulus = isSafeHttpsUrl(project.stimulusImageUrl)
       ? clampStr(project.stimulusImageUrl, 2048)
       : '';
@@ -1003,40 +1009,71 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ? clampStr(project.figmaUrl, 1024)
       : '';
 
+    const created: Project = {
+      ...project,
+      id,
+      ownerId: activeUid ?? undefined,
+      stimulusImageUrl: activeUid
+        ? cloudStimulus || undefined
+        : project.stimulusImageUrl || undefined,
+      figmaUrl: cloudFigma || undefined,
+      exposureSeconds: safeExposure,
+      lastUpdated: 'Just now',
+    };
+
     if (activeUid) {
       const path = `projects/${id}`;
-      void (async () => {
+      try {
+        await setDoc(doc(db, 'projects', id), {
+          ownerId: activeUid,
+          name: clampStr(project.name, 160, 'Untitled Study'),
+          method: project.method,
+          status: project.status,
+          participants: Math.max(0, project.participants),
+          targetParticipants: Math.max(1, project.targetParticipants),
+          timeToInsight: clampStr(project.timeToInsight, 40, '—'),
+          neutralityScore: Math.min(100, Math.max(0, project.neutralityScore)),
+          completionRate: Math.min(100, Math.max(0, project.completionRate)),
+          lastUpdated: 'Just now',
+          objective: clampStr(project.objective, 1000),
+          primaryQuestion: clampStr(project.primaryQuestion, 1000),
+          privacyShieldEnabled: state.workspaceSettings.privacyShieldDefault,
+          stimulusImageUrl: cloudStimulus,
+          figmaUrl: cloudFigma,
+          exposureSeconds: safeExposure,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        setCloudError(null);
+        // Immediately reflect the saved study in local state so navigation to Insights never flashes empty
+        setState((prev) => ({
+          ...prev,
+          projects: [created, ...prev.projects.filter((p) => p.id !== created.id)],
+        }));
+
+        // Sync public study metadata without failing the already-saved study if public sync hits an issue
         try {
-          await setDoc(doc(db, 'projects', id), {
-            ownerId: activeUid,
-            name: clampStr(project.name, 160, 'Untitled Study'),
-            method: project.method,
-            status: project.status,
-            participants: Math.max(0, project.participants),
-            targetParticipants: Math.max(1, project.targetParticipants),
-            timeToInsight: clampStr(project.timeToInsight, 40, '—'),
-            neutralityScore: Math.min(100, Math.max(0, project.neutralityScore)),
-            completionRate: Math.min(100, Math.max(0, project.completionRate)),
-            lastUpdated: 'Just now',
-            objective: clampStr(project.objective, 1000),
-            primaryQuestion: clampStr(project.primaryQuestion, 1000),
-            privacyShieldEnabled: state.workspaceSettings.privacyShieldDefault,
-            stimulusImageUrl: cloudStimulus,
-            figmaUrl: cloudFigma,
-            exposureSeconds: safeExposure,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          // Must follow projects/{id} creation so ownsProject(id) evaluates true
           await syncPublicStudy({
             ...created,
             stimulusImageUrl: cloudStimulus || undefined,
             figmaUrl: cloudFigma || undefined,
           });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, path);
+        } catch (syncErr) {
+          console.warn('Public study runner sync warning:', syncErr);
         }
-      })();
+      } catch (err) {
+        const rawMessage = err instanceof Error ? err.message : String(err);
+        const friendlyMessage =
+          rawMessage.toLowerCase().includes('permission') && !currentUser?.emailVerified
+            ? 'Please verify your email address before creating studies. Check your inbox for the verification link, then click Refresh.'
+            : rawMessage.toLowerCase().includes('permission')
+              ? 'Firestore rejected saving this study (permission denied). Please refresh and try again.'
+              : rawMessage || 'Unable to save study to Firestore.';
+        setCloudError(friendlyMessage);
+        console.error('Failed to create study:', path, err);
+        throw new Error(friendlyMessage);
+      }
     } else {
       setState((prev) => ({
         ...prev,

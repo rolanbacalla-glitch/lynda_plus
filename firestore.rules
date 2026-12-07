@@ -351,6 +351,143 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidUserAccount(data, userUid) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'status', 'plan',
+          'workgroupId', 'provider', 'emailVerified', 'hoursQuota',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'status', 'plan',
+          'workgroupId', 'provider', 'emailVerified', 'hoursQuota',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == userUid &&
+        isValidString(data.email, 3, 160) &&
+        isValidString(data.displayName, 1, 120) &&
+        data.role in ['Admin', 'Editor', 'Viewer'] &&
+        data.status in ['Active', 'Suspended', 'Pending'] &&
+        data.plan in ['Free', 'Starter', 'Growth', 'Enterprise'] &&
+        isValidString(data.workgroupId, 0, 128) &&
+        isValidString(data.provider, 1, 40) &&
+        data.emailVerified is bool &&
+        data.hoursQuota is number && data.hoursQuota >= 0 && data.hoursQuota <= 10000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkgroup(data) {
+      return data.keys().hasAll([
+          'name', 'slug', 'plan', 'seatLimit', 'monthlyHoursQuota',
+          'dataResidency', 'privacyShieldLocked', 'status', 'leadEmail',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'slug', 'plan', 'seatLimit', 'monthlyHoursQuota',
+          'dataResidency', 'privacyShieldLocked', 'status', 'leadEmail',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.name, 1, 120) &&
+        isValidString(data.slug, 1, 80) &&
+        data.plan in ['Starter', 'Growth', 'Enterprise'] &&
+        data.seatLimit is number && data.seatLimit >= 1 && data.seatLimit <= 10000 &&
+        data.monthlyHoursQuota is number && data.monthlyHoursQuota >= 0 && data.monthlyHoursQuota <= 100000 &&
+        data.dataResidency in ['EU-West (London)', 'EU-Central (Frankfurt)', 'UK-South'] &&
+        data.privacyShieldLocked is bool &&
+        data.status in ['Active', 'Archived'] &&
+        isValidString(data.leadEmail, 0, 160) &&
+        isValidString(data.createdBy, 3, 160) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBillingRecord(data) {
+      return data.keys().hasAll([
+          'customerEmail', 'workgroupName', 'packName', 'kind', 'amountGbp',
+          'hoursGranted', 'status', 'reference', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'customerEmail', 'workgroupName', 'packName', 'kind', 'amountGbp',
+          'hoursGranted', 'status', 'reference', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.customerEmail, 3, 160) &&
+        isValidString(data.workgroupName, 0, 120) &&
+        isValidString(data.packName, 1, 120) &&
+        data.kind in ['Subscription', 'Credit Pack', 'Enterprise Invoice', 'Voucher Redemption', 'Admin Adjustment'] &&
+        data.amountGbp is number && data.amountGbp >= 0 && data.amountGbp <= 1000000 &&
+        data.hoursGranted is number && data.hoursGranted >= 0 && data.hoursGranted <= 100000 &&
+        data.status in ['Paid', 'Pending', 'Refunded', 'Comp'] &&
+        isValidString(data.reference, 0, 120) &&
+        isValidString(data.createdBy, 3, 160) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVoucher(data) {
+      return data.keys().hasAll([
+          'code', 'description', 'rewardType', 'rewardValue', 'maxRedemptions',
+          'redemptionsUsed', 'expiresAt', 'active', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'code', 'description', 'rewardType', 'rewardValue', 'maxRedemptions',
+          'redemptionsUsed', 'expiresAt', 'active', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.code is string && data.code.size() >= 3 && data.code.size() <= 40 &&
+        data.code.matches('^[A-Z0-9_\\-]+$') &&
+        isValidString(data.description, 0, 240) &&
+        data.rewardType in ['Hours', 'PercentOff', 'PlanUpgrade'] &&
+        data.rewardValue is number && data.rewardValue >= 1 && data.rewardValue <= 10000 &&
+        data.maxRedemptions is number && data.maxRedemptions >= 1 && data.maxRedemptions <= 100000 &&
+        data.redemptionsUsed is number && data.redemptionsUsed >= 0 && data.redemptionsUsed <= data.maxRedemptions &&
+        isValidString(data.expiresAt, 0, 32) &&
+        data.active is bool &&
+        isValidString(data.createdBy, 3, 160) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidApiKey(data) {
+      return data.keys().hasAll([
+          'label', 'keyPrefix', 'keyHash', 'scopes', 'status', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'label', 'keyPrefix', 'keyHash', 'scopes', 'status', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.label, 1, 120) &&
+        isValidString(data.keyPrefix, 6, 32) &&
+        data.keyHash is string && data.keyHash.size() == 64 &&
+        data.scopes is list && data.scopes.size() >= 1 && data.scopes.size() <= 8 &&
+        data.scopes[0] is string &&
+        data.status in ['Active', 'Revoked'] &&
+        isValidString(data.createdBy, 3, 160) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMcpServer(data) {
+      return data.keys().hasAll([
+          'name', 'endpointUrl', 'transport', 'authMode', 'capabilities',
+          'status', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'endpointUrl', 'transport', 'authMode', 'capabilities',
+          'status', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.name, 1, 120) &&
+        isValidString(data.endpointUrl, 10, 512) &&
+        data.endpointUrl.matches('^https://.*') &&
+        data.transport in ['streamable-http', 'sse'] &&
+        data.authMode in ['Bearer', 'API Key', 'None'] &&
+        data.capabilities is list && data.capabilities.size() >= 1 && data.capabilities.size() <= 6 &&
+        data.capabilities[0] is string &&
+        data.status in ['Active', 'Paused'] &&
+        isValidString(data.notes, 0, 400) &&
+        isValidString(data.createdBy, 3, 160) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Rules
     // -------------------------------------------------------------------------
@@ -561,6 +698,124 @@ service cloud.firestore {
         (ownsProject(incoming().projectId) || isAdmin());
       allow update: if false;
       allow delete: if isVerifiedUser() && isValidId(analysisId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    match /userAccounts/{userUid} {
+      allow get: if isSignedIn() && isValidId(userUid) && (request.auth.uid == userUid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() && isValidId(userUid) &&
+        isValidUserAccount(incoming(), userUid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            request.auth.uid == userUid &&
+            incoming().role == 'Editor' &&
+            incoming().status == 'Active' &&
+            incoming().plan == 'Free' &&
+            incoming().workgroupId == '' &&
+            incoming().hoursQuota <= 15
+          )
+        );
+      allow update: if isVerifiedUser() && isValidId(userUid) &&
+        isValidUserAccount(incoming(), userUid) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            request.auth.uid == userUid &&
+            // Action: Self profile refresh (cannot self-modify role, status, plan, workgroup, or quota)
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'emailVerified', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userUid);
+    }
+
+    match /workgroups/{groupId} {
+      allow get: if isAdmin() && isValidId(groupId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(groupId) &&
+        isValidWorkgroup(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(groupId) &&
+        isValidWorkgroup(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(groupId);
+    }
+
+    match /billingRecords/{recordId} {
+      allow get: if isAdmin() && isValidId(recordId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(recordId) &&
+        isValidBillingRecord(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(recordId) &&
+        isValidBillingRecord(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(recordId);
+    }
+
+    match /vouchers/{voucherId} {
+      allow get: if isVerifiedUser() && isValidId(voucherId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(voucherId) &&
+        isValidVoucher(incoming()) &&
+        incoming().code == voucherId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(voucherId) &&
+        isValidVoucher(incoming()) &&
+        incoming().code == existing().code &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            // Action: Redeem active voucher once
+            existing().active == true &&
+            existing().redemptionsUsed < existing().maxRedemptions &&
+            incoming().redemptionsUsed == existing().redemptionsUsed + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['redemptionsUsed', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(voucherId);
+    }
+
+    match /apiKeys/{keyId} {
+      allow get: if isAdmin() && isValidId(keyId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(keyId) &&
+        isValidApiKey(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(keyId) &&
+        isValidApiKey(incoming()) &&
+        incoming().keyPrefix == existing().keyPrefix &&
+        incoming().keyHash == existing().keyHash &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(keyId);
+    }
+
+    match /mcpServers/{serverId} {
+      allow get: if isAdmin() && isValidId(serverId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(serverId) &&
+        isValidMcpServer(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(serverId) &&
+        isValidMcpServer(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(serverId);
     }
   }
 }

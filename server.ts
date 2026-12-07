@@ -1620,6 +1620,21 @@ async function startServer() {
     }
   });
 
+  // ---------------------------------------------------------------------------
+  // Admin Platform Status (booleans only — zero secrets or key fragments)
+  // ---------------------------------------------------------------------------
+  app.get('/api/admin/system-status', (_req: Request, res: Response) => {
+    res.json({
+      geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      stripeConfigured: Boolean(STRIPE_SECRET_KEY.trim()),
+      stripeWebhookConfigured: Boolean(STRIPE_WEBHOOK_SECRET.trim()),
+      figmaConfigured: Boolean(process.env.FIGMA_ACCESS_TOKEN?.trim()),
+      environment: NODE_ENV,
+      firestoreRegion: 'europe-west2',
+      serverTimeIso: new Date().toISOString(),
+    });
+  });
+
   // Error handler for unexpected Express errors on /api/*
   app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     void _next;

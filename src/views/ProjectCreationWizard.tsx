@@ -68,9 +68,11 @@ const ProjectCreationWizard: React.FC = () => {
   const [geminiFinding, setGeminiFinding] = useState<GeminiBiasFinding | null>(null);
   const [auditingGemini, setAuditingGemini] = useState(false);
   const [geminiAuditError, setGeminiAuditError] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
 
   const { addProject } = useResearch();
-  const { isDemoMode } = useAuth();
+  const { isDemoMode, currentUser } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -127,34 +129,46 @@ const ProjectCreationWizard: React.FC = () => {
     setFigmaError(null);
   };
 
-  const handlePublish = (launchPreview: boolean) => {
+  const handlePublish = async (launchPreview: boolean) => {
+    if (publishing) return;
+    setPublishing(true);
+    setPublishError(null);
+
     const resolvedStimulus =
       selectedStimulusUrl ||
       localPreviewUrl ||
       (isSafeHttpsUrl(stimulusUrlInput) ? stimulusUrlInput.trim() : '');
 
-    const created = addProject({
-      name: name.trim() || 'Untitled Research Study',
-      method,
-      status: 'Live',
-      participants: 0,
-      targetParticipants,
-      timeToInsight: 'Pending',
-      neutralityScore:
-        geminiFinding && geminiFinding.question === question.trim()
-          ? Math.max(0, Math.min(100, Math.round(geminiFinding.score)))
-          : audit.score,
-      completionRate: 0,
-      objective: objective.trim(),
-      primaryQuestion: question.trim(),
-      stimulusImageUrl: resolvedStimulus || undefined,
-      figmaUrl: isSafeFigmaUrl(figmaUrlInput) ? figmaUrlInput.trim() : undefined,
-      exposureSeconds,
-    });
-    if (launchPreview) {
-      navigate(`/dashboard/preview?study=${encodeURIComponent(created.id)}`);
-    } else {
-      navigate(`/dashboard/projects/${created.id}/insights`);
+    try {
+      const created = await addProject({
+        name: name.trim() || 'Untitled Research Study',
+        method,
+        status: 'Live',
+        participants: 0,
+        targetParticipants,
+        timeToInsight: 'Pending',
+        neutralityScore:
+          geminiFinding && geminiFinding.question === question.trim()
+            ? Math.max(0, Math.min(100, Math.round(geminiFinding.score)))
+            : audit.score,
+        completionRate: 0,
+        objective: objective.trim(),
+        primaryQuestion: question.trim(),
+        stimulusImageUrl: resolvedStimulus || undefined,
+        figmaUrl: isSafeFigmaUrl(figmaUrlInput) ? figmaUrlInput.trim() : undefined,
+        exposureSeconds,
+      });
+      if (launchPreview) {
+        navigate(`/dashboard/preview?study=${encodeURIComponent(created.id)}`);
+      } else {
+        navigate(`/dashboard/projects/${created.id}/insights`);
+      }
+    } catch (err) {
+      setPublishError(
+        err instanceof Error ? err.message : 'Unable to publish study right now. Please try again.'
+      );
+    } finally {
+      setPublishing(false);
     }
   };
 
@@ -805,11 +819,36 @@ const ProjectCreationWizard: React.FC = () => {
             </div>
           </div>
 
+          {!isDemoMode && currentUser && !currentUser.emailVerified && (
+            <div
+              role="alert"
+              className="p-4 rounded-[var(--sys-radius-md)] border border-[var(--sys-outline-variant)] flex items-start gap-2.5 text-xs"
+              style={{ backgroundColor: 'var(--sys-warning-bg)', color: 'var(--sys-warning-fg)' }}
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                Your email address is not verified yet. Please click the verification link in your inbox (or use the banner at the top of the workspace) before publishing a study.
+              </span>
+            </div>
+          )}
+
+          {publishError && (
+            <div
+              role="alert"
+              className="p-4 rounded-[var(--sys-radius-md)] border border-[var(--sys-outline-variant)] flex items-start gap-2.5 text-xs"
+              style={{ backgroundColor: 'var(--sys-danger-bg)', color: 'var(--sys-danger-fg)' }}
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{publishError}</span>
+            </div>
+          )}
+
           <div className="pt-4 border-t border-[var(--sys-outline-variant)] flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
+              disabled={publishing}
               onClick={() => setStep(2)}
-              className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2 text-xs sys-btn-secondary cursor-pointer"
+              className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2 text-xs sys-btn-secondary cursor-pointer disabled:opacity-50"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Back</span>
@@ -818,19 +857,30 @@ const ProjectCreationWizard: React.FC = () => {
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                onClick={() => handlePublish(true)}
-                className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2 text-xs sys-btn-secondary cursor-pointer"
+                disabled={publishing}
+                onClick={() => void handlePublish(true)}
+                className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2 text-xs sys-btn-secondary cursor-pointer disabled:opacity-50"
               >
-                <Eye className="w-3.5 h-3.5" />
-                <span>Publish & Preview Runner</span>
+                {publishing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Eye className="w-3.5 h-3.5" />}
+                <span>{publishing ? 'Publishing...' : 'Publish & Preview Runner'}</span>
               </button>
               <button
                 type="button"
-                onClick={() => handlePublish(false)}
-                className="inline-flex items-center gap-2 min-h-[42px] px-5 py-2 text-xs sys-btn-primary cursor-pointer"
+                disabled={publishing}
+                onClick={() => void handlePublish(false)}
+                className="inline-flex items-center gap-2 min-h-[42px] px-5 py-2 text-xs sys-btn-primary cursor-pointer disabled:opacity-50"
               >
-                <span>Publish Study</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                {publishing ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Publishing Study...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Publish Study</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </>
+                )}
               </button>
             </div>
           </div>

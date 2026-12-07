@@ -18,6 +18,8 @@ export interface AuthContextType {
   signInWithEmail: (email: string, password: string) => Promise<User>;
   signUpWithEmail: (email: string, password: string, displayName?: string) => Promise<User>;
   requestPasswordReset: (email: string) => Promise<void>;
+  resendVerificationEmail: () => Promise<void>;
+  refreshAuthUser: () => Promise<boolean>;
   connectGoogleDrive: () => Promise<string | null>;
   clearDriveToken: () => void;
   loginAsDemo: () => Promise<void>;

@@ -771,6 +771,389 @@
         "themes",
         "createdAt"
       ]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Registered workspace user profile with admin-controlled role, account status, plan tier, and workgroup assignment.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["Admin", "Editor", "Viewer"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "Suspended", "Pending"]
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["Free", "Starter", "Growth", "Enterprise"]
+        },
+        "workgroupId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "provider": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "emailVerified": {
+          "type": "boolean"
+        },
+        "hoursQuota": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "role",
+        "status",
+        "plan",
+        "workgroupId",
+        "provider",
+        "emailVerified",
+        "hoursQuota",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Workgroup": {
+      "title": "Workgroup",
+      "description": "Department or client workgroup with seat caps, synthesis hour quotas, and compliance residency controls.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["Starter", "Growth", "Enterprise"]
+        },
+        "seatLimit": {
+          "type": "number"
+        },
+        "monthlyHoursQuota": {
+          "type": "number"
+        },
+        "dataResidency": {
+          "type": "string",
+          "enum": ["EU-West (London)", "EU-Central (Frankfurt)", "UK-South"]
+        },
+        "privacyShieldLocked": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "Archived"]
+        },
+        "leadEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "name",
+        "slug",
+        "plan",
+        "seatLimit",
+        "monthlyHoursQuota",
+        "dataResidency",
+        "privacyShieldLocked",
+        "status",
+        "leadEmail",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BillingRecord": {
+      "title": "BillingRecord",
+      "description": "Commercial revenue, Stripe top-up, enterprise invoice, or credit allocation record managed by administrators.",
+      "type": "object",
+      "properties": {
+        "customerEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "workgroupName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "packName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["Subscription", "Credit Pack", "Enterprise Invoice", "Voucher Redemption", "Admin Adjustment"]
+        },
+        "amountGbp": {
+          "type": "number"
+        },
+        "hoursGranted": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Paid", "Pending", "Refunded", "Comp"]
+        },
+        "reference": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "customerEmail",
+        "workgroupName",
+        "packName",
+        "kind",
+        "amountGbp",
+        "hoursGranted",
+        "status",
+        "reference",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Voucher": {
+      "title": "Voucher",
+      "description": "Promotional voucher or credit grant code managed by administrators.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "rewardType": {
+          "type": "string",
+          "enum": ["Hours", "PercentOff", "PlanUpgrade"]
+        },
+        "rewardValue": {
+          "type": "number"
+        },
+        "maxRedemptions": {
+          "type": "number"
+        },
+        "redemptionsUsed": {
+          "type": "number"
+        },
+        "expiresAt": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "code",
+        "description",
+        "rewardType",
+        "rewardValue",
+        "maxRedemptions",
+        "redemptionsUsed",
+        "expiresAt",
+        "active",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ApiKey": {
+      "title": "ApiKey",
+      "description": "Scoped workspace API key metadata storing only a non-secret prefix and SHA-256 digest.",
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "keyPrefix": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 32
+        },
+        "keyHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "scopes": {
+          "type": "array",
+          "description": "Up to 8 allowed API scopes."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "Revoked"]
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "label",
+        "keyPrefix",
+        "keyHash",
+        "scopes",
+        "status",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "McpServer": {
+      "title": "McpServer",
+      "description": "Registered Model Context Protocol (MCP) server endpoint and capability policy managed by administrators.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "endpointUrl": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 512
+        },
+        "transport": {
+          "type": "string",
+          "enum": ["streamable-http", "sse"]
+        },
+        "authMode": {
+          "type": "string",
+          "enum": ["Bearer", "API Key", "None"]
+        },
+        "capabilities": {
+          "type": "array",
+          "description": "Up to 6 MCP capability tags."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "Paused"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "name",
+        "endpointUrl",
+        "transport",
+        "authMode",
+        "capabilities",
+        "status",
+        "notes",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -817,6 +1200,30 @@
     "/sessionAnalyses/{analysisId}": {
       "schema": { "$ref": "#/entities/SessionAnalysis" },
       "description": "Owner-scoped transcripts, chapters, and themes produced from uploaded session recordings."
+    },
+    "/userAccounts/{userUid}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Registered workspace users readable/updatable minimally by self and governed completely by verified administrators."
+    },
+    "/workgroups/{groupId}": {
+      "schema": { "$ref": "#/entities/Workgroup" },
+      "description": "Workspace departments and client workgroups governed exclusively by verified administrators."
+    },
+    "/billingRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/BillingRecord" },
+      "description": "Sales, invoices, Stripe checkout records, and credit ledger entries governed exclusively by verified administrators."
+    },
+    "/vouchers/{voucherId}": {
+      "schema": { "$ref": "#/entities/Voucher" },
+      "description": "Promotional voucher and credit grant codes managed by administrators with controlled single-code lookup/redemption."
+    },
+    "/apiKeys/{keyId}": {
+      "schema": { "$ref": "#/entities/ApiKey" },
+      "description": "Hashed workspace API key metadata managed exclusively by verified administrators."
+    },
+    "/mcpServers/{serverId}": {
+      "schema": { "$ref": "#/entities/McpServer" },
+      "description": "Model Context Protocol (MCP) server registry managed exclusively by verified administrators."
     }
   }
 }

@@ -7,6 +7,8 @@ import {
   clearCachedDriveAccessToken,
   db,
   getCachedDriveAccessToken,
+  reloadCurrentUser,
+  resendCurrentUserVerification,
   sendPasswordResetForEmail,
   signInWithEmailAccount,
   signInWithGoogleAndDrive,
@@ -50,6 +52,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isDemoMode, setIsDemoMode] = useState<boolean>(() => Boolean(readPersistedDemoUser()));
   const [loading, setLoading] = useState<boolean>(() => !readPersistedDemoUser());
   const [delegatedAdminUid, setDelegatedAdminUid] = useState<string | null>(null);
+  const [, setAuthRefreshTick] = useState(0);
   // Strictly in-memory OAuth access token (never persisted in localStorage/sessionStorage)
   const [driveAccessToken, setDriveAccessToken] = useState<string | null>(() =>
     getCachedDriveAccessToken()
@@ -156,6 +159,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await sendPasswordResetForEmail(email);
   };
 
+  const resendVerificationEmail = async () => {
+    await resendCurrentUserVerification();
+  };
+
+  const refreshAuthUser = async (): Promise<boolean> => {
+    const refreshed = await reloadCurrentUser();
+    if (refreshed) {
+      setCurrentUser(refreshed);
+      setAuthRefreshTick((tick) => tick + 1);
+      return Boolean(refreshed.emailVerified);
+    }
+    return false;
+  };
+
   const connectGoogleDrive = async (): Promise<string | null> => {
     const result = await signInWithGoogle();
     return result.accessToken;
@@ -227,6 +244,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     signInWithEmail,
     signUpWithEmail,
     requestPasswordReset,
+    resendVerificationEmail,
+    refreshAuthUser,
     connectGoogleDrive,
     clearDriveToken,
     loginAsDemo: simulateDemoLogin,

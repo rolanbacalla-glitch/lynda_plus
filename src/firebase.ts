@@ -130,6 +130,14 @@ export async function signInWithGoogleAndDrive(): Promise<{
   }
 }
 
+function getEmailVerificationSettings() {
+  if (typeof window === 'undefined') return undefined;
+  return {
+    url: `${window.location.origin}/login?verified=1`,
+    handleCodeInApp: false,
+  };
+}
+
 export async function signUpWithEmailAccount(
   email: string,
   password: string,
@@ -142,9 +150,8 @@ export async function signUpWithEmailAccount(
     if (trimmedName) {
       await updateProfile(result.user, { displayName: trimmedName });
     }
-    void sendEmailVerification(result.user).catch(() => {
-      // Verification email delivery is best-effort and should not block onboarding.
-    });
+    const actionSettings = getEmailVerificationSettings();
+    await sendEmailVerification(result.user, actionSettings);
     return result.user;
   } finally {
     isSigningIn = false;
@@ -163,6 +170,21 @@ export async function signInWithEmailAccount(email: string, password: string): P
 
 export async function sendPasswordResetForEmail(email: string): Promise<void> {
   await sendPasswordResetEmail(auth, email.trim());
+}
+
+export async function resendCurrentUserVerification(): Promise<void> {
+  if (!auth.currentUser) {
+    throw new Error('No authenticated account found.');
+  }
+  const actionSettings = getEmailVerificationSettings();
+  await sendEmailVerification(auth.currentUser, actionSettings);
+}
+
+export async function reloadCurrentUser(): Promise<User | null> {
+  if (!auth.currentUser) return null;
+  await auth.currentUser.reload();
+  await auth.currentUser.getIdToken(true);
+  return auth.currentUser;
 }
 
 export function getCachedDriveAccessToken(): string | null {

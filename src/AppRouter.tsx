@@ -37,7 +37,7 @@ const RouteFallback: React.FC = () => (
 );
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { currentUser, loading } = useAuth();
+  const { currentUser, isDemoMode, loading } = useAuth();
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--sys-surface-canvas)]">
@@ -46,6 +46,9 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
     );
   }
   if (!currentUser) return <Navigate to="/login" replace />;
+  if (!isDemoMode && !currentUser.emailVerified) {
+    return <Navigate to="/login?verify=pending" replace />;
+  }
   return <>{children}</>;
 };
 
@@ -101,6 +104,7 @@ const AppRouter: React.FC = () => {
                   >
                     <Route index element={<ProjectList />} />
                     <Route path="projects" element={<ProjectList />} />
+                    <Route path="projects/new" element={<Navigate to="/dashboard/create" replace />} />
                     <Route path="projects/:projectId/insights" element={<ProjectInsights />} />
                     <Route path="projects/:projectId/session" element={<AgenticSession />} />
                     <Route path="projects/:projectId/record" element={<ParticipantRecording />} />

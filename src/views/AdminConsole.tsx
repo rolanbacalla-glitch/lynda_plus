@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -7,31 +7,52 @@ import {
   CheckCircle2,
   Circle,
   Copy,
+  Cpu,
   HardDrive,
   Lock,
   Plus,
+  Receipt,
   Shield,
   ShieldCheck,
   Sliders,
   Trash2,
-  UserCheck,
+  Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
-import { ROOT_ADMIN_EMAIL } from '../contexts/AuthContextInstance';
 import {
   useResearch,
   type DataResidencyRegion,
 } from '../contexts/ResearchContext';
 import type { Project, ResearchSession } from '../data/mockData';
+import {
+  subscribeApiKeys,
+  subscribeBillingRecords,
+  subscribeMcpServers,
+  subscribeUserAccounts,
+  subscribeVouchers,
+  subscribeWorkgroups,
+  type ApiKeyRecord,
+  type BillingRecord,
+  type McpServerRecord,
+  type UserAccountRecord,
+  type VoucherRecord,
+  type WorkgroupRecord,
+} from '../services/adminService';
+import AdminUsersWorkgroupsTab, {
+  type PendingAdminDelete,
+} from '../components/admin/AdminUsersWorkgroupsTab';
+import AdminBillingSalesTab from '../components/admin/AdminBillingSalesTab';
+import AdminPlatformIntegrationsTab from '../components/admin/AdminPlatformIntegrationsTab';
 
-type AdminTab = 'governance' | 'studies' | 'sessions' | 'panel' | 'access';
-
-interface PendingDelete {
-  label: string;
-  description: string;
-  onConfirm: () => void | Promise<void>;
-}
+type AdminTab =
+  | 'governance'
+  | 'users'
+  | 'billing'
+  | 'platform'
+  | 'studies'
+  | 'sessions'
+  | 'panel';
 
 const DATA_RESIDENCY_OPTIONS: DataResidencyRegion[] = [
   'EU-West (London)',
@@ -45,7 +66,7 @@ function shortUid(uid?: string): string {
 }
 
 const AdminConsole: React.FC = () => {
-  const { currentUser, isAdmin, isRootAdmin } = useAuth();
+  const { currentUser, isAdmin, isRootAdmin, isDemoMode } = useAuth();
   const {
     projects,
     insights,
@@ -59,6 +80,7 @@ const AdminConsole: React.FC = () => {
     isCloudSynced,
     updateWorkspaceSettings,
     setSynthesisHoursPool,
+    addCredits,
     updateProjectStatus,
     deleteProject,
     deleteInsight,
@@ -79,14 +101,16 @@ const AdminConsole: React.FC = () => {
   const [customHours, setCustomHours] = useState<string>(() => credits.toFixed(1));
   const [copiedUid, setCopiedUid] = useState(false);
 
-  // Grant delegated admin form
-  const [newAdminUid, setNewAdminUid] = useState('');
-  const [newAdminEmail, setNewAdminEmail] = useState('');
-  const [newAdminName, setNewAdminName] = useState('');
-  const [grantingAdmin, setGrantingAdmin] = useState(false);
+  // Live enterprise admin collections
+  const [userAccounts, setUserAccounts] = useState<UserAccountRecord[]>([]);
+  const [workgroups, setWorkgroups] = useState<WorkgroupRecord[]>([]);
+  const [billingRecords, setBillingRecords] = useState<BillingRecord[]>([]);
+  const [vouchers, setVouchers] = useState<VoucherRecord[]>([]);
+  const [apiKeys, setApiKeys] = useState<ApiKeyRecord[]>([]);
+  const [mcpServers, setMcpServers] = useState<McpServerRecord[]>([]);
 
   // Custom destructive confirmation modal
-  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<PendingAdminDelete | null>(null);
 
   const showNotice = (msg: string) => {
     setErrorFeedback(null);
@@ -97,6 +121,22 @@ const AdminConsole: React.FC = () => {
     setStatusFeedback(null);
     setErrorFeedback(msg);
   };
+
+  useEffect(() => {
+    if (!isAdmin || isDemoMode || !isCloudSynced) return;
+    const onSubError = (msg: string) => setErrorFeedback(msg);
+    const unsubs = [
+      subscribeUserAccounts(setUserAccounts, onSubError),
+      subscribeWorkgroups(setWorkgroups, onSubError),
+      subscribeBillingRecords(setBillingRecords, onSubError),
+      subscribeVouchers(setVouchers, onSubError),
+      subscribeApiKeys(setApiKeys, onSubError),
+      subscribeMcpServers(setMcpServers, onSubError),
+    ];
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [isAdmin, isDemoMode, isCloudSynced]);
 
   if (!isAdmin) {
     return (
@@ -177,22 +217,7 @@ const AdminConsole: React.FC = () => {
     }
   };
 
-  const handleGrantAdmin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newAdminUid.trim() || !newAdminEmail.trim() || !newAdminName.trim()) return;
-    setGrantingAdmin(true);
-    try {
-      await grantAdminAccess(newAdminUid.trim(), newAdminEmail.trim(), newAdminName.trim());
-      setNewAdminUid('');
-      setNewAdminEmail('');
-      setNewAdminName('');
-      showNotice('Delegated administrator privileges granted and persisted in Firestore.');
-    } catch (err) {
-      showError(err instanceof Error ? err.message : 'Failed to grant admin privileges.');
-    } finally {
-      setGrantingAdmin(false);
-    }
-  };
+
 
   const handleCopyUid = async () => {
     if (!currentUser?.uid) return;
@@ -231,8 +256,8 @@ const AdminConsole: React.FC = () => {
             Admin Control Centre
           </h1>
           <p className="text-sm text-[var(--sys-on-surface-secondary)] mt-1">
-            Enforce security policies, override study lifecycles, moderate records across all owners,
-            and authorise delegated administrators.
+            Full project governance over users, workgroups, billing, vouchers, integrations, API
+            keys, MCP endpoints, studies, and audit records.
           </p>
         </div>
 
@@ -295,38 +320,39 @@ const AdminConsole: React.FC = () => {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
         <div className="p-5 rounded-[var(--sys-radius-md)] sys-surface-lowest">
           <p className="text-xs font-medium text-[var(--sys-on-surface-tertiary)]">
+            Users &amp; Workgroups
+          </p>
+          <p className="text-2xl font-bold font-mono text-[var(--sys-on-surface)] mt-1.5">
+            {userAccounts.length} / {workgroups.length}
+          </p>
+          <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-1">
+            {adminAccounts.length + 1} authorised admins
+          </p>
+        </div>
+
+        <div className="p-5 rounded-[var(--sys-radius-md)] sys-surface-lowest">
+          <p className="text-xs font-medium text-[var(--sys-on-surface-tertiary)]">
             Workspace Studies
           </p>
           <p className="text-2xl font-bold font-mono text-[var(--sys-on-surface)] mt-1.5">
             {projects.length}
           </p>
           <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-1">
-            {projects.filter((p) => p.status === 'Live').length} live ·{' '}
-            {projects.filter((p) => p.status === 'Completed').length} completed
+            {projects.filter((p) => p.status === 'Live').length} live · {sessions.length} sessions ·{' '}
+            {insights.length} insights
           </p>
         </div>
 
         <div className="p-5 rounded-[var(--sys-radius-md)] sys-surface-lowest">
           <p className="text-xs font-medium text-[var(--sys-on-surface-tertiary)]">
-            Sessions & Insights
+            API Keys &amp; MCP
           </p>
           <p className="text-2xl font-bold font-mono text-[var(--sys-on-surface)] mt-1.5">
-            {sessions.length} / {insights.length}
+            {apiKeys.filter((k) => k.status === 'Active').length} /{' '}
+            {mcpServers.filter((m) => m.status === 'Active').length}
           </p>
           <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-1">
-            Full cross-owner visibility
-          </p>
-        </div>
-
-        <div className="p-5 rounded-[var(--sys-radius-md)] sys-surface-lowest">
-          <p className="text-xs font-medium text-[var(--sys-on-surface-tertiary)]">
-            Panellists & Actions
-          </p>
-          <p className="text-2xl font-bold font-mono text-[var(--sys-on-surface)] mt-1.5">
-            {participants.length} / {openTasksCount}
-          </p>
-          <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-1">
-            {driveExports.length} Drive audit logs
+            {vouchers.filter((v) => v.active).length} active vouchers · {openTasksCount} open tasks
           </p>
         </div>
 
@@ -351,11 +377,13 @@ const AdminConsole: React.FC = () => {
       >
         {(
           [
-            { id: 'governance', label: 'Governance Policies', icon: Sliders },
+            { id: 'governance', label: 'Governance', icon: Sliders },
+            { id: 'users', label: `Users & Workgroups (${userAccounts.length})`, icon: Users },
+            { id: 'billing', label: `Billing, Sales & Vouchers`, icon: Receipt },
+            { id: 'platform', label: `Integrations, API & MCP`, icon: Cpu },
             { id: 'studies', label: `Studies (${projects.length})`, icon: ShieldCheck },
             { id: 'sessions', label: `Sessions & Insights`, icon: Shield },
-            { id: 'panel', label: `Panellists & Tasks`, icon: UserCheck },
-            { id: 'access', label: `Drive Audit & Admins`, icon: HardDrive },
+            { id: 'panel', label: `Panellists & Audit`, icon: HardDrive },
           ] as const
         ).map(({ id, label, icon: Icon }) => {
           const active = activeTab === id;
@@ -378,6 +406,54 @@ const AdminConsole: React.FC = () => {
           );
         })}
       </div>
+
+      {/* TAB: USERS, WORKGROUPS & DELEGATED ADMINS */}
+      {activeTab === 'users' && (
+        <AdminUsersWorkgroupsTab
+          userAccounts={userAccounts}
+          workgroups={workgroups}
+          adminAccounts={adminAccounts}
+          currentAdminEmail={currentUser?.email || 'admin@lyndaplus.app'}
+          currentUserUid={currentUser?.uid || null}
+          isRootAdmin={isRootAdmin}
+          isCloudSynced={isCloudSynced}
+          onGrantAdmin={grantAdminAccess}
+          onRevokeAdmin={revokeAdminAccess}
+          onNotice={showNotice}
+          onError={showError}
+          onRequestDelete={setPendingDelete}
+        />
+      )}
+
+      {/* TAB: BILLING, SALES & VOUCHERS */}
+      {activeTab === 'billing' && (
+        <AdminBillingSalesTab
+          billingRecords={billingRecords}
+          vouchers={vouchers}
+          workgroups={workgroups}
+          credits={credits}
+          currentAdminEmail={currentUser?.email || 'admin@lyndaplus.app'}
+          isCloudSynced={isCloudSynced}
+          onSetSynthesisPool={setSynthesisHoursPool}
+          onAddCredits={addCredits}
+          onNotice={showNotice}
+          onError={showError}
+          onRequestDelete={setPendingDelete}
+        />
+      )}
+
+      {/* TAB: INTEGRATIONS, API KEYS & MCP */}
+      {activeTab === 'platform' && (
+        <AdminPlatformIntegrationsTab
+          apiKeys={apiKeys}
+          mcpServers={mcpServers}
+          currentAdminEmail={currentUser?.email || 'admin@lyndaplus.app'}
+          isCloudSynced={isCloudSynced}
+          onNotice={showNotice}
+          onError={showError}
+          onRequestDelete={setPendingDelete}
+        />
+      )}
 
       {/* TAB 1: GOVERNANCE POLICIES */}
       {activeTab === 'governance' && (
@@ -921,127 +997,8 @@ const AdminConsole: React.FC = () => {
               )}
             </div>
           </section>
-        </div>
-      )}
-
-      {/* TAB 5: DRIVE AUDIT & DELEGATED ADMINS */}
-      {activeTab === 'access' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Admin Access Control */}
-          <section className="lg:col-span-6 rounded-[var(--sys-radius-lg)] sys-surface-lowest overflow-hidden">
-            <div className="p-5 border-b border-[var(--sys-outline-variant)]">
-              <h2 className="text-base font-bold text-[var(--sys-on-surface)]">
-                Authorised Administrators
-              </h2>
-              <p className="text-xs text-[var(--sys-on-surface-tertiary)] mt-0.5">
-                Enforced server-side by Firestore Security Rules.
-              </p>
-            </div>
-
-            <div className="divide-y divide-[var(--sys-outline-variant)]">
-              {/* Root Admin (immutable) */}
-              <div className="p-5 flex items-center justify-between gap-4 bg-[var(--sys-surface-low)]/40">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[var(--sys-on-surface)]">
-                    Rolan Bacalla
-                  </p>
-                  <p className="text-xs font-mono text-[var(--sys-on-surface-secondary)] truncate">
-                    {ROOT_ADMIN_EMAIL}
-                  </p>
-                  <p className="text-[11px] text-[var(--sys-primary)] font-semibold mt-1">
-                    Permanent Root Admin · Verified Email Rule
-                  </p>
-                </div>
-                <span className="text-xs font-mono text-[var(--sys-on-surface-tertiary)] shrink-0">
-                  Locked
-                </span>
-              </div>
-
-              {adminAccounts.map((admin) => (
-                <div
-                  key={admin.uid}
-                  className="p-5 flex items-center justify-between gap-4"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-[var(--sys-on-surface)] truncate">
-                      {admin.displayName}
-                    </p>
-                    <p className="text-xs text-[var(--sys-on-surface-secondary)] truncate">
-                      {admin.email}
-                    </p>
-                    <p className="text-[11px] font-mono text-[var(--sys-on-surface-tertiary)] mt-0.5">
-                      UID: {admin.uid} · Granted by {admin.grantedBy}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPendingDelete({
-                        label: `Revoke admin access for ${admin.displayName}`,
-                        description:
-                          'This deletes their record from the Firestore /admins collection and immediately removes administrator write privileges.',
-                        onConfirm: () => revokeAdminAccess(admin.uid),
-                      })
-                    }
-                    className="px-3 py-1.5 text-xs font-semibold rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)] text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-bg)] cursor-pointer shrink-0"
-                  >
-                    Revoke
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            {/* Grant Delegated Admin Form */}
-            <form
-              onSubmit={(e) => void handleGrantAdmin(e)}
-              className="p-5 border-t border-[var(--sys-outline-variant)] bg-[var(--sys-surface-low)]/40 space-y-3"
-            >
-              <h3 className="text-xs font-bold text-[var(--sys-on-surface)]">
-                Grant Delegated Administrator Rights
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <input
-                  type="text"
-                  required
-                  value={newAdminName}
-                  onChange={(e) => setNewAdminName(e.target.value)}
-                  placeholder="Full name"
-                  aria-label="Admin display name"
-                  className="h-9 px-3 text-xs sys-input"
-                />
-                <input
-                  type="email"
-                  required
-                  value={newAdminEmail}
-                  onChange={(e) => setNewAdminEmail(e.target.value)}
-                  placeholder="Verified Google email"
-                  aria-label="Admin email address"
-                  className="h-9 px-3 text-xs sys-input"
-                />
-              </div>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="text"
-                  required
-                  value={newAdminUid}
-                  onChange={(e) => setNewAdminUid(e.target.value)}
-                  placeholder="Firebase Auth UID (letters, numbers, _ or -)"
-                  aria-label="Firebase Auth UID"
-                  className="flex-1 h-9 px-3 text-xs font-mono sys-input"
-                />
-                <button
-                  type="submit"
-                  disabled={grantingAdmin}
-                  className="h-9 px-4 text-xs sys-btn-primary cursor-pointer whitespace-nowrap"
-                >
-                  {grantingAdmin ? 'Granting…' : 'Authorise Admin'}
-                </button>
-              </div>
-            </form>
-          </section>
-
-          {/* Drive Audit Trail */}
-          <section className="lg:col-span-6 rounded-[var(--sys-radius-lg)] sys-surface-lowest overflow-hidden">
+          {/* Drive Audit Trail (included under Panellists & Audit tab) */}
+          <section className="lg:col-span-12 rounded-[var(--sys-radius-lg)] sys-surface-lowest overflow-hidden">
             <div className="p-5 border-b border-[var(--sys-outline-variant)]">
               <h2 className="text-base font-bold text-[var(--sys-on-surface)]">
                 Google Drive Audit Trail ({driveExports.length})

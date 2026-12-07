@@ -53,8 +53,19 @@ const DashboardLayout: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [demoResetFeedback, setDemoResetFeedback] = useState(false);
+  const [verificationFeedback, setVerificationFeedback] = useState<string | null>(null);
+  const [checkingVerification, setCheckingVerification] = useState(false);
 
-  const { logout, currentUser, isDemoMode, isAdmin, isRootAdmin, signInWithGoogle } = useAuth();
+  const {
+    logout,
+    currentUser,
+    isDemoMode,
+    isAdmin,
+    isRootAdmin,
+    signInWithGoogle,
+    resendVerificationEmail,
+    refreshAuthUser,
+  } = useAuth();
   const { theme, toggleTheme, setTheme } = useTheme();
   const {
     credits,
@@ -63,6 +74,7 @@ const DashboardLayout: React.FC = () => {
     participants,
     tasks,
     isCloudSynced,
+    cloudError,
     resetDemoWorkspace,
   } = useResearch();
   const navigate = useNavigate();
@@ -539,6 +551,74 @@ const DashboardLayout: React.FC = () => {
                   <span>Exit &amp; Reset</span>
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {!isDemoMode && currentUser && !currentUser.emailVerified && (
+          <div
+            role="status"
+            className="px-4 sm:px-6 lg:px-8 py-2.5 border-b border-[var(--sys-outline-variant)]"
+            style={{ backgroundColor: 'var(--sys-warning-bg)', color: 'var(--sys-warning-fg)' }}
+          >
+            <div className="max-w-[1280px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <p>
+                <strong>Verify your email to create studies:</strong> Check{' '}
+                <span className="font-mono">{currentUser.email}</span> for your verification link.
+                {verificationFeedback ? ` ${verificationFeedback}` : ''}
+              </p>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={checkingVerification}
+                  onClick={async () => {
+                    setCheckingVerification(true);
+                    setVerificationFeedback(null);
+                    try {
+                      await resendVerificationEmail();
+                      setVerificationFeedback('Verification email sent.');
+                    } catch {
+                      setVerificationFeedback('Please wait a minute before resending.');
+                    } finally {
+                      setCheckingVerification(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 min-h-[32px] px-3 py-1 text-xs rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-lowest)] text-[var(--sys-on-surface)] border border-[var(--sys-outline)] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  <span>Resend Email</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={checkingVerification}
+                  onClick={async () => {
+                    setCheckingVerification(true);
+                    setVerificationFeedback(null);
+                    try {
+                      const verified = await refreshAuthUser();
+                      if (!verified) {
+                        setVerificationFeedback('Not verified yet — click the link in your inbox first.');
+                      }
+                    } finally {
+                      setCheckingVerification(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 min-h-[32px] px-3 py-1 text-xs sys-btn-primary cursor-pointer disabled:opacity-50"
+                >
+                  <span>I&apos;ve Verified — Refresh</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {!isDemoMode && cloudError && (
+          <div
+            role="alert"
+            className="px-4 sm:px-6 lg:px-8 py-2.5 border-b border-[var(--sys-outline-variant)] text-xs"
+            style={{ backgroundColor: 'var(--sys-danger-bg)', color: 'var(--sys-danger-fg)' }}
+          >
+            <div className="max-w-[1280px] mx-auto">
+              <strong>Firestore Sync Notice:</strong> {cloudError}
             </div>
           </div>
         )}

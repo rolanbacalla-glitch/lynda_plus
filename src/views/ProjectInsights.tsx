@@ -473,7 +473,7 @@ const ProjectInsights: React.FC = () => {
           Create a research study first to inspect synthesised insights, recordings, and live participant submissions.
         </p>
         <Link
-          to="/dashboard/projects/new"
+          to="/dashboard/create"
           className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 text-xs sys-btn-primary no-underline"
         >
           <Plus className="w-3.5 h-3.5" />

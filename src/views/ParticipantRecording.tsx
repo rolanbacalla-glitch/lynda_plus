@@ -518,7 +518,7 @@ const ParticipantRecording: React.FC = () => {
           Create a research study first to launch the Privacy Shield Recording Booth.
         </p>
         <Link
-          to="/dashboard/projects/new"
+          to="/dashboard/create"
           className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 text-xs sys-btn-primary no-underline"
         >
           <span>Create Study</span>

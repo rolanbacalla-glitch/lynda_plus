@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { X, Check, Cloud, CreditCard, ExternalLink, Loader2 } from 'lucide-react';
+import { X, Check, Cloud, CreditCard, ExternalLink, Loader2, Ticket } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { createCheckoutSession, openBillingPortal } from '../services/billingService';
+import { normalizeVoucherCode, redeemVoucherCode } from '../services/adminService';
 
 interface BuyCreditsModalProps {
   isOpen: boolean;
@@ -65,6 +66,8 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
   const { isDemoMode, signInWithGoogle } = useAuth();
   const [busyPackId, setBusyPackId] = useState<string | null>(null);
   const [isPortalLoading, setIsPortalLoading] = useState(false);
+  const [voucherInput, setVoucherInput] = useState('');
+  const [redeemingVoucher, setRedeemingVoucher] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -76,7 +79,44 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const isBusy = busyPackId !== null || isPortalLoading;
+  const isBusy = busyPackId !== null || isPortalLoading || redeemingVoucher;
+
+  const handleRedeemVoucher = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isDemoMode) {
+      setErrorMessage('Sign in with a verified account to redeem voucher codes.');
+      return;
+    }
+    if (!voucherInput.trim()) return;
+    setRedeemingVoucher(true);
+    setErrorMessage(null);
+    setStatusMessage('Validating voucher code…');
+    try {
+      const result = await redeemVoucherCode(voucherInput);
+      setVoucherInput('');
+      if (result.rewardType === 'Hours') {
+        onPurchase(result.rewardValue);
+        setStatusMessage(
+          `Voucher ${result.code} applied! +${result.rewardValue} synthesis hours added to your workspace.`
+        );
+      } else if (result.rewardType === 'PercentOff') {
+        setStatusMessage(
+          `Voucher ${result.code} redeemed (${result.rewardValue}% discount recorded). Contact your workspace admin for invoice application.`
+        );
+      } else {
+        setStatusMessage(
+          `Voucher ${result.code} redeemed (${result.rewardValue}-day plan upgrade unlocked).`
+        );
+      }
+    } catch (err) {
+      setStatusMessage(null);
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to redeem voucher code.'
+      );
+    } finally {
+      setRedeemingVoucher(false);
+    }
+  };
 
   const handleSelectPack = async (packId: string, amount: number) => {
     if (isDemoMode) {
@@ -235,6 +275,32 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
               );
             })}
           </div>
+
+          <form
+            onSubmit={handleRedeemVoucher}
+            className="rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] p-3.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+          >
+            <div className="flex items-center gap-2 text-xs font-medium text-[var(--sys-on-surface-secondary)] shrink-0">
+              <Ticket className="w-4 h-4 text-[var(--sys-primary)]" aria-hidden="true" />
+              <span>Voucher Code</span>
+            </div>
+            <input
+              type="text"
+              value={voucherInput}
+              disabled={isDemoMode || isBusy}
+              onChange={(e) => setVoucherInput(normalizeVoucherCode(e.target.value))}
+              placeholder="Enter promo code (e.g. LAUNCH25)"
+              aria-label="Voucher code"
+              className="flex-1 px-3 py-1.5 text-xs font-mono tracking-wider sys-input disabled:opacity-60"
+            />
+            <button
+              type="submit"
+              disabled={isDemoMode || isBusy || voucherInput.length < 3}
+              className="px-3.5 py-1.5 text-xs sys-btn-secondary cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              {redeemingVoucher ? 'Applying…' : 'Redeem'}
+            </button>
+          </form>
 
           {statusMessage && (
             <div
