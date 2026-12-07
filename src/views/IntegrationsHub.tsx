@@ -23,6 +23,7 @@ const IntegrationsHub: React.FC = () => {
   const [provider, setProvider] = useState<'Prolific' | 'Respondent' | 'User Interviews'>('Prolific');
 
   const activeStudy = projects.find((p) => p.id === selectedStudyId) || projects[0];
+  const effectiveStudyId = activeStudy?.id || '';
   const studyInsights = insights.filter((i) => i.projectId === activeStudy?.id);
   const effectiveInsights = studyInsights.length > 0 ? studyInsights : insights.slice(0, 3);
 
@@ -119,15 +120,19 @@ const IntegrationsHub: React.FC = () => {
           </label>
           <select
             id="handoff-study"
-            value={selectedStudyId}
+            value={effectiveStudyId}
             onChange={(e) => setSelectedStudyId(e.target.value)}
             className="h-10 px-3 text-xs sys-input max-w-[240px]"
           >
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
+            {projects.length === 0 ? (
+              <option value="">No studies yet</option>
+            ) : (
+              projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))
+            )}
           </select>
         </div>
       </div>
@@ -168,8 +173,9 @@ const IntegrationsHub: React.FC = () => {
             ) : c.id === 'linear' ? (
               <button
                 type="button"
+                disabled={!activeStudy}
                 onClick={() => void handleCopy('linear', linearMarkdownPayload)}
-                className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 text-xs sys-btn-secondary whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 text-xs sys-btn-secondary whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {copiedKey === 'linear' ? (
                   <>
@@ -179,15 +185,16 @@ const IntegrationsHub: React.FC = () => {
                 ) : (
                   <>
                     <Copy className="w-3.5 h-3.5" />
-                    <span>{c.actionLabel}</span>
+                    <span>{activeStudy ? c.actionLabel : 'Create a Study First'}</span>
                   </>
                 )}
               </button>
             ) : (
               <button
                 type="button"
+                disabled={!activeStudy}
                 onClick={() => void handleCopy('panel', studyLink)}
-                className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 text-xs sys-btn-secondary whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 text-xs sys-btn-secondary whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {copiedKey === 'panel' ? (
                   <>
@@ -197,7 +204,7 @@ const IntegrationsHub: React.FC = () => {
                 ) : (
                   <>
                     <Link2 className="w-3.5 h-3.5" />
-                    <span>{c.actionLabel}</span>
+                    <span>{activeStudy ? c.actionLabel : 'Create a Study First'}</span>
                   </>
                 )}
               </button>

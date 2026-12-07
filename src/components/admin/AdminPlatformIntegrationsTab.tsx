@@ -396,7 +396,7 @@ const AdminPlatformIntegrationsTab: React.FC<AdminPlatformIntegrationsTabProps> 
           {revealedSecret && (
             <div
               role="status"
-              className="rounded-[var(--sys-radius-md)] bg-[var(--sys-warning-container)] border border-[var(--sys-warning-fg)]/30 p-4 space-y-2.5"
+              className="rounded-[var(--sys-radius-md)] bg-[var(--sys-warning-bg)] border border-[var(--sys-warning-fg)]/30 p-4 space-y-2.5"
             >
               <div className="flex items-start gap-2 text-xs text-[var(--sys-warning-fg)]">
                 <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
@@ -504,7 +504,7 @@ const AdminPlatformIntegrationsTab: React.FC<AdminPlatformIntegrationsTabProps> 
                           },
                         })
                       }
-                      className="p-1.5 text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-container)] rounded-[var(--sys-radius-sm)] cursor-pointer"
+                      className="p-1.5 text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-bg)] rounded-[var(--sys-radius-sm)] cursor-pointer"
                       aria-label={`Delete API key ${k.label}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -688,7 +688,7 @@ const AdminPlatformIntegrationsTab: React.FC<AdminPlatformIntegrationsTabProps> 
                             },
                           })
                         }
-                        className="p-1.5 text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-container)] rounded-[var(--sys-radius-sm)] cursor-pointer"
+                        className="p-1.5 text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-bg)] rounded-[var(--sys-radius-sm)] cursor-pointer"
                         aria-label={`Delete MCP server ${srv.name}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />

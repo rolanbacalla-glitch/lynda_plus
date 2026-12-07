@@ -77,7 +77,8 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   // Direct synthesis hours pool
-  const [customPool, setCustomPool] = useState(() => credits.toFixed(1));
+  const [customPoolDraft, setCustomPoolDraft] = useState<string | null>(null);
+  const displayedCustomPool = customPoolDraft ?? credits.toFixed(1);
   const [savingPool, setSavingPool] = useState(false);
 
   const metrics = useMemo(() => {
@@ -187,7 +188,7 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
     setSavingPool(true);
     try {
       await onSetSynthesisPool(nextHours);
-      setCustomPool(nextHours.toFixed(1));
+      setCustomPoolDraft(null);
       onNotice(`Workspace synthesis pool updated to ${nextHours.toFixed(1)}h.`);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Failed to update synthesis pool.');
@@ -289,8 +290,8 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
               min={0}
               max={10000}
               step={0.5}
-              value={customPool}
-              onChange={(e) => setCustomPool(e.target.value)}
+              value={displayedCustomPool}
+              onChange={(e) => setCustomPoolDraft(e.target.value)}
               aria-label="Custom synthesis pool hours"
               className="w-24 px-2.5 py-1.5 text-xs font-mono sys-input"
             />
@@ -298,7 +299,7 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
               type="button"
               disabled={savingPool}
               onClick={() => {
-                const parsed = Number(customPool);
+                const parsed = Number(displayedCustomPool);
                 if (Number.isFinite(parsed) && parsed >= 0) {
                   void handleSetPool(parsed);
                 }
@@ -551,7 +552,7 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
                               },
                             })
                           }
-                          className="p-1.5 text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-container)] rounded-[var(--sys-radius-sm)] cursor-pointer"
+                          className="p-1.5 text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-bg)] rounded-[var(--sys-radius-sm)] cursor-pointer"
                           aria-label={`Delete billing record ${rec.id}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -762,7 +763,7 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
                             },
                           })
                         }
-                        className="p-1.5 text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-container)] rounded-[var(--sys-radius-sm)] cursor-pointer"
+                        className="p-1.5 text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-bg)] rounded-[var(--sys-radius-sm)] cursor-pointer"
                         aria-label={`Delete voucher ${v.code}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />

@@ -1,18 +1,36 @@
 import React, { useMemo, useState } from 'react';
 import { CheckCircle2, Circle, Plus, X } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth';
 import { useResearch } from '../contexts/ResearchContext';
 import type { ResearchTask } from '../data/mockData';
 
 const Tasks: React.FC = () => {
+  const { currentUser } = useAuth();
   const { tasks, projects, teamMembers, toggleTask, addTask } = useResearch();
   const [filter, setFilter] = useState<'All' | 'Open' | 'Completed'>('All');
   const [isModalOpen, setIsModalOpen] = useState(false);
 
+  const defaultAssignee =
+    teamMembers[0]?.name || currentUser?.displayName || currentUser?.email || 'Workspace Owner';
+
   const [title, setTitle] = useState('');
-  const [studyName, setStudyName] = useState(projects[0]?.name || 'Mobile Onboarding Flow');
-  const [assignee, setAssignee] = useState(teamMembers[0]?.name || 'Elena Rodriguez');
+  const [studyName, setStudyName] = useState(projects[0]?.name || 'General Workspace');
+  const [assignee, setAssignee] = useState(defaultAssignee);
   const [priority, setPriority] = useState<ResearchTask['priority']>('High');
-  const [dueDate, setDueDate] = useState('Apr 02');
+  const [dueDate, setDueDate] = useState('Next Week');
+
+  const effectiveStudyName =
+    projects.length > 0
+      ? projects.some((p) => p.name === studyName)
+        ? studyName
+        : projects[0].name
+      : 'General Workspace';
+  const effectiveAssignee =
+    teamMembers.length > 0
+      ? teamMembers.some((m) => m.name === assignee)
+        ? assignee
+        : teamMembers[0].name
+      : defaultAssignee;
 
   const filtered = useMemo(() => {
     return tasks.filter((t) => {
@@ -27,8 +45,8 @@ const Tasks: React.FC = () => {
     if (!title.trim()) return;
     addTask({
       title: title.trim(),
-      studyName,
-      assignee,
+      studyName: effectiveStudyName,
+      assignee: effectiveAssignee,
       priority,
       dueDate: dueDate.trim() || 'Next Week',
     });
@@ -183,29 +201,37 @@ const Tasks: React.FC = () => {
                 className="w-full h-10 px-3.5 text-sm sys-input"
               />
               <select
-                value={studyName}
+                value={effectiveStudyName}
                 onChange={(e) => setStudyName(e.target.value)}
                 aria-label="Linked study"
                 className="w-full h-10 px-3 text-sm sys-input"
               >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.name}>
-                    {p.name}
-                  </option>
-                ))}
+                {projects.length === 0 ? (
+                  <option value="General Workspace">General Workspace</option>
+                ) : (
+                  projects.map((p) => (
+                    <option key={p.id} value={p.name}>
+                      {p.name}
+                    </option>
+                  ))
+                )}
               </select>
               <div className="grid grid-cols-3 gap-2.5">
                 <select
-                  value={assignee}
+                  value={effectiveAssignee}
                   onChange={(e) => setAssignee(e.target.value)}
                   aria-label="Assignee"
                   className="h-10 px-2.5 text-xs sys-input"
                 >
-                  {teamMembers.map((m) => (
-                    <option key={m.id} value={m.name}>
-                      {m.name}
-                    </option>
-                  ))}
+                  {teamMembers.length === 0 ? (
+                    <option value={defaultAssignee}>{defaultAssignee}</option>
+                  ) : (
+                    teamMembers.map((m) => (
+                      <option key={m.id} value={m.name}>
+                        {m.name}
+                      </option>
+                    ))
+                  )}
                 </select>
                 <select
                   value={priority}

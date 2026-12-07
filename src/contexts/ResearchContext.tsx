@@ -114,6 +114,7 @@ interface ResearchContextValue {
   credits: number;
   isCloudSynced: boolean;
   cloudError: string | null;
+  currentUserStatus: 'Active' | 'Suspended' | 'Pending';
   addCredits: (hours: number) => void;
   setSynthesisHoursPool: (hours: number) => Promise<void>;
   addProject: (project: Omit<Project, 'id' | 'lastUpdated'>) => Promise<Project>;
@@ -305,6 +306,7 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [state, setState] = useState<StoredState>(loadLocalState);
   const [mediaObjectUrls, setMediaObjectUrls] = useState<Record<string, string>>({});
   const [cloudError, setCloudError] = useState<string | null>(null);
+  const [currentUserStatus, setCurrentUserStatus] = useState<'Active' | 'Suspended' | 'Pending'>('Active');
   const seededUidRef = useRef<string | null>(null);
   const syncedUserDirRef = useRef<string | null>(null);
   const wasDemoModeRef = useRef<boolean>(isDemoMode);
@@ -843,6 +845,26 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         },
         (error) => {
           handleFirestoreError(error, OperationType.GET, 'workspaceSettings/global');
+        }
+      )
+    );
+
+    // Subscribe to the signed-in user's own account status so admin suspension takes effect live
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'userAccounts', activeUid),
+        (snap) => {
+          if (!snap.exists()) {
+            setCurrentUserStatus('Active');
+            return;
+          }
+          const rawStatus = snap.data().status;
+          setCurrentUserStatus(
+            rawStatus === 'Suspended' || rawStatus === 'Pending' ? rawStatus : 'Active'
+          );
+        },
+        () => {
+          // Non-blocking fallback
         }
       )
     );
@@ -1893,6 +1915,7 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         mediaObjectUrls,
         isCloudSynced: isRealFirebaseUser,
         cloudError,
+        currentUserStatus: isRealFirebaseUser ? currentUserStatus : 'Active',
         addCredits,
         setSynthesisHoursPool,
         addProject,

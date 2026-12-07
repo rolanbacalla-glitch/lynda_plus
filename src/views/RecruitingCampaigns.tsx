@@ -172,7 +172,11 @@ const RecruitingCampaigns: React.FC = () => {
             className="w-full min-h-[40px] px-4 py-2 text-xs sys-btn-secondary inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            <span>{recalibrated ? 'Quality Gate Updated (96%)' : 'Tighten Quality Gate'}</span>
+            <span>
+              {recalibrated
+                ? `Quality Gate Updated (${reliabilityThreshold}%)`
+                : 'Tighten Quality Gate'}
+            </span>
           </button>
         </aside>
       </div>

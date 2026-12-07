@@ -363,6 +363,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                       <td className="py-3 px-4 tabular-nums">
                         <div className="inline-flex items-center gap-1">
                           <input
+                            key={`${user.uid}-${user.hoursQuota}`}
                             type="number"
                             min={0}
                             max={10000}
@@ -422,7 +423,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                                 },
                               })
                             }
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-container)] rounded-[var(--sys-radius-sm)] cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-bg)] rounded-[var(--sys-radius-sm)] cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             <span>Remove</span>
@@ -685,7 +686,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                             },
                           })
                         }
-                        className="p-2 text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-container)] rounded-[var(--sys-radius-sm)] cursor-pointer"
+                        className="p-2 text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-bg)] rounded-[var(--sys-radius-sm)] cursor-pointer"
                         aria-label={`Delete ${wg.name}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -760,7 +761,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                         },
                       })
                     }
-                    className="px-3 py-1.5 text-xs font-semibold text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-container)] rounded-[var(--sys-radius-sm)] cursor-pointer shrink-0"
+                    className="px-3 py-1.5 text-xs font-semibold text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-bg)] rounded-[var(--sys-radius-sm)] cursor-pointer shrink-0"
                   >
                     Revoke
                   </button>

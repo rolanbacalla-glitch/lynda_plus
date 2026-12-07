@@ -54,6 +54,9 @@ const DriveVault: React.FC = () => {
   // Export brief controls
   const [selectedStudyId, setSelectedStudyId] = useState<string>(projects[0]?.id || '');
   const [exporting, setExporting] = useState(false);
+  const effectiveSelectedStudyId = projects.some((p) => p.id === selectedStudyId)
+    ? selectedStudyId
+    : projects[0]?.id || '';
 
   // Script import + bias audit drawer state
   const [auditedFileName, setAuditedFileName] = useState<string | null>(null);
@@ -200,7 +203,7 @@ const DriveVault: React.FC = () => {
   };
 
   const handleDownloadLocalBrief = () => {
-    const study = projects.find((p) => p.id === selectedStudyId) || projects[0];
+    const study = projects.find((p) => p.id === effectiveSelectedStudyId) || projects[0];
     if (!study) return;
     const markdown = buildStudyBriefMarkdown(study, insights);
     const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
@@ -218,7 +221,7 @@ const DriveVault: React.FC = () => {
 
   const handleExportBrief = async () => {
     if (!driveAccessToken) return;
-    const study = projects.find((p) => p.id === selectedStudyId) || projects[0];
+    const study = projects.find((p) => p.id === effectiveSelectedStudyId) || projects[0];
     if (!study) return;
     setExporting(true);
     setError(null);
@@ -521,15 +524,20 @@ const DriveVault: React.FC = () => {
                   </label>
                   <select
                     id="local-export-study"
-                    value={selectedStudyId}
+                    value={effectiveSelectedStudyId}
+                    disabled={projects.length === 0}
                     onChange={(e) => setSelectedStudyId(e.target.value)}
-                    className="w-full h-10 px-3 text-sm sys-input"
+                    className="w-full h-10 px-3 text-sm sys-input disabled:opacity-60"
                   >
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
+                    {projects.length === 0 ? (
+                      <option value="">No studies created yet</option>
+                    ) : (
+                      projects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
 
@@ -843,15 +851,20 @@ const DriveVault: React.FC = () => {
                 </label>
                 <select
                   id="drive-export-study"
-                  value={selectedStudyId}
+                  value={effectiveSelectedStudyId}
+                  disabled={projects.length === 0}
                   onChange={(e) => setSelectedStudyId(e.target.value)}
-                  className="w-full h-10 px-3 text-sm sys-input"
+                  className="w-full h-10 px-3 text-sm sys-input disabled:opacity-60"
                 >
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
+                  {projects.length === 0 ? (
+                    <option value="">No studies created yet</option>
+                  ) : (
+                    projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 

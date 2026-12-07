@@ -10,8 +10,15 @@ const Inbox: React.FC = () => {
 
   const [recipient, setRecipient] = useState('');
   const [subject, setSubject] = useState('');
-  const [studyName, setStudyName] = useState(projects[0]?.name || 'Mobile Onboarding Flow');
+  const [studyName, setStudyName] = useState(projects[0]?.name || 'General Workspace');
   const [body, setBody] = useState('');
+
+  const effectiveStudyName =
+    projects.length > 0
+      ? projects.some((p) => p.name === studyName)
+        ? studyName
+        : projects[0].name
+      : 'General Workspace';
 
   const activeThread = inbox.find((t) => t.id === selectedId) || inbox[0];
 
@@ -30,7 +37,7 @@ const Inbox: React.FC = () => {
   const handleCompose = (e: React.FormEvent) => {
     e.preventDefault();
     if (!recipient.trim() || !subject.trim() || !body.trim()) return;
-    addInboxThread(recipient.trim(), subject.trim(), studyName, body.trim());
+    addInboxThread(recipient.trim(), subject.trim(), effectiveStudyName, body.trim());
     setRecipient('');
     setSubject('');
     setBody('');
@@ -61,42 +68,49 @@ const Inbox: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 rounded-[var(--sys-radius-lg)] sys-surface-lowest overflow-hidden min-h-[540px]">
         {/* Thread List */}
         <aside className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-[var(--sys-outline-variant)] divide-y divide-[var(--sys-outline-variant)]">
-          {inbox.map((thread) => {
-            const active = activeThread?.id === thread.id;
-            return (
-              <button
-                key={thread.id}
-                type="button"
-                onClick={() => handleSelectThread(thread.id)}
-                className={`w-full text-left p-4 transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-[var(--sys-primary-container)]/55'
-                    : 'hover:bg-[var(--sys-surface-low)]'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2 mb-1">
-                  <span
-                    className={`text-sm truncate ${
-                      thread.unread
-                        ? 'font-bold text-[var(--sys-on-surface)]'
-                        : 'font-semibold text-[var(--sys-on-surface-secondary)]'
-                    }`}
-                  >
-                    {thread.senderName}
-                  </span>
-                  <span className="text-[11px] font-mono text-[var(--sys-on-surface-tertiary)] shrink-0 tabular-nums">
-                    {thread.timestamp}
-                  </span>
-                </div>
-                <p className="text-xs font-semibold text-[var(--sys-on-surface)] truncate">
-                  {thread.subject}
-                </p>
-                <p className="text-xs text-[var(--sys-on-surface-tertiary)] line-clamp-2 mt-1">
-                  {thread.preview}
-                </p>
-              </button>
-            );
-          })}
+          {inbox.length === 0 ? (
+            <div className="p-8 text-center text-xs text-[var(--sys-on-surface-secondary)]">
+              No messages yet. Click <strong>New Message</strong> to start a participant or
+              stakeholder thread.
+            </div>
+          ) : (
+            inbox.map((thread) => {
+              const active = activeThread?.id === thread.id;
+              return (
+                <button
+                  key={thread.id}
+                  type="button"
+                  onClick={() => handleSelectThread(thread.id)}
+                  className={`w-full text-left p-4 transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[var(--sys-primary-container)]/55'
+                      : 'hover:bg-[var(--sys-surface-low)]'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2 mb-1">
+                    <span
+                      className={`text-sm truncate ${
+                        thread.unread
+                          ? 'font-bold text-[var(--sys-on-surface)]'
+                          : 'font-semibold text-[var(--sys-on-surface-secondary)]'
+                      }`}
+                    >
+                      {thread.senderName}
+                    </span>
+                    <span className="text-[11px] font-mono text-[var(--sys-on-surface-tertiary)] shrink-0 tabular-nums">
+                      {thread.timestamp}
+                    </span>
+                  </div>
+                  <p className="text-xs font-semibold text-[var(--sys-on-surface)] truncate">
+                    {thread.subject}
+                  </p>
+                  <p className="text-xs text-[var(--sys-on-surface-tertiary)] line-clamp-2 mt-1">
+                    {thread.preview}
+                  </p>
+                </button>
+              );
+            })
+          )}
         </aside>
 
         {/* Active Conversation */}
@@ -215,16 +229,20 @@ const Inbox: React.FC = () => {
                 className="w-full h-10 px-3.5 text-sm sys-input"
               />
               <select
-                value={studyName}
+                value={effectiveStudyName}
                 onChange={(e) => setStudyName(e.target.value)}
                 aria-label="Study"
                 className="w-full h-10 px-3 text-sm sys-input"
               >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.name}>
-                    {p.name}
-                  </option>
-                ))}
+                {projects.length === 0 ? (
+                  <option value="General Workspace">General Workspace</option>
+                ) : (
+                  projects.map((p) => (
+                    <option key={p.id} value={p.name}>
+                      {p.name}
+                    </option>
+                  ))
+                )}
               </select>
               <textarea
                 required

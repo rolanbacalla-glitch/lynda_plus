@@ -75,6 +75,7 @@ const DashboardLayout: React.FC = () => {
     tasks,
     isCloudSynced,
     cloudError,
+    currentUserStatus,
     resetDemoWorkspace,
   } = useResearch();
   const navigate = useNavigate();
@@ -388,6 +389,36 @@ const DashboardLayout: React.FC = () => {
       </div>
     </div>
   );
+
+  if (!isDemoMode && !isRootAdmin && currentUserStatus === 'Suspended') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[var(--sys-surface-canvas)] text-[var(--sys-on-surface)] p-6">
+        <div className="max-w-md w-full rounded-[var(--sys-radius-lg)] sys-surface-lowest p-8 text-center space-y-5">
+          <div
+            className="w-12 h-12 rounded-[var(--sys-radius-md)] flex items-center justify-center mx-auto"
+            style={{ backgroundColor: 'var(--sys-danger-bg)', color: 'var(--sys-danger-fg)' }}
+          >
+            <Shield className="w-6 h-6" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="text-xl font-bold text-[var(--sys-on-surface)]">Account Suspended</h1>
+            <p className="text-sm text-[var(--sys-on-surface-secondary)] leading-relaxed">
+              Your access for <span className="font-mono">{currentUser?.email}</span> has been
+              suspended by a workspace administrator. Contact your admin to reactivate your account.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            className="w-full min-h-[42px] px-4 py-2 text-xs sys-btn-primary inline-flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen bg-[var(--sys-surface-canvas)] text-[var(--sys-on-surface)]">

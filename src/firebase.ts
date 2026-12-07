@@ -138,6 +138,25 @@ function getEmailVerificationSettings() {
   };
 }
 
+async function sendVerificationEmailSafely(user: User): Promise<void> {
+  const actionSettings = getEmailVerificationSettings();
+  try {
+    await sendEmailVerification(user, actionSettings);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (
+      msg.includes('auth/unauthorized-continue-uri') ||
+      msg.includes('auth/invalid-continue-uri') ||
+      msg.includes('auth/missing-continue-uri')
+    ) {
+      // Fallback to default Firebase Auth handler so verification email still sends on custom/preview domains
+      await sendEmailVerification(user);
+      return;
+    }
+    throw err;
+  }
+}
+
 export async function signUpWithEmailAccount(
   email: string,
   password: string,
@@ -150,8 +169,7 @@ export async function signUpWithEmailAccount(
     if (trimmedName) {
       await updateProfile(result.user, { displayName: trimmedName });
     }
-    const actionSettings = getEmailVerificationSettings();
-    await sendEmailVerification(result.user, actionSettings);
+    await sendVerificationEmailSafely(result.user);
     return result.user;
   } finally {
     isSigningIn = false;
@@ -176,8 +194,7 @@ export async function resendCurrentUserVerification(): Promise<void> {
   if (!auth.currentUser) {
     throw new Error('No authenticated account found.');
   }
-  const actionSettings = getEmailVerificationSettings();
-  await sendEmailVerification(auth.currentUser, actionSettings);
+  await sendVerificationEmailSafely(auth.currentUser);
 }
 
 export async function reloadCurrentUser(): Promise<User | null> {

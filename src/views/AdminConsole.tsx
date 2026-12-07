@@ -98,7 +98,8 @@ const AdminConsole: React.FC = () => {
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
   const [errorFeedback, setErrorFeedback] = useState<string | null>(null);
   const [savingPolicy, setSavingPolicy] = useState(false);
-  const [customHours, setCustomHours] = useState<string>(() => credits.toFixed(1));
+  const [customHoursDraft, setCustomHoursDraft] = useState<string | null>(null);
+  const displayedCustomHours = customHoursDraft ?? credits.toFixed(1);
   const [copiedUid, setCopiedUid] = useState(false);
 
   // Live enterprise admin collections
@@ -151,8 +152,8 @@ const AdminConsole: React.FC = () => {
             </h1>
             <p className="text-sm text-[var(--sys-on-surface-secondary)] leading-relaxed">
               The Admin Control Centre is restricted to verified workspace administrators. Sign in
-              with an authorised Google account to manage global governance policies, lifecycle
-              overrides, and workspace records.
+              with an authorised administrator account to manage global governance policies,
+              lifecycle overrides, and workspace records.
             </p>
           </div>
           <div className="pt-2">
@@ -208,7 +209,7 @@ const AdminConsole: React.FC = () => {
     setSavingPolicy(true);
     try {
       await setSynthesisHoursPool(targetHours);
-      setCustomHours(targetHours.toFixed(1));
+      setCustomHoursDraft(null);
       showNotice(`Workspace synthesis hours pool set to ${targetHours.toFixed(1)}h.`);
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Unable to update synthesis hours pool.');
@@ -597,7 +598,7 @@ const AdminConsole: React.FC = () => {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void handleApplyHours(Number(customHours));
+                  void handleApplyHours(Number(displayedCustomHours));
                 }}
                 className="flex items-center gap-2"
               >
@@ -606,8 +607,8 @@ const AdminConsole: React.FC = () => {
                   step="0.1"
                   min="0"
                   max="10000"
-                  value={customHours}
-                  onChange={(e) => setCustomHours(e.target.value)}
+                  value={displayedCustomHours}
+                  onChange={(e) => setCustomHoursDraft(e.target.value)}
                   aria-label="Custom synthesis hours quota"
                   className="flex-1 h-9 px-3 text-xs font-mono sys-input"
                 />

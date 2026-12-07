@@ -53,13 +53,23 @@ const Sessions: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
 
-  const [projectId, setProjectId] = useState(projects[0]?.id || '1');
-  const [participantName, setParticipantName] = useState(participants[0]?.name || 'Sarah Chen');
+  const [projectId, setProjectId] = useState(projects[0]?.id || '');
+  const [participantName, setParticipantName] = useState(participants[0]?.name || '');
   const [scheduledAt, setScheduledAt] = useState(getDefaultDateTimeLocal);
   const [duration, setDuration] = useState('45 min');
   const [privacyShield, setPrivacyShield] = useState(true);
   const [activeCertificate, setActiveCertificate] = useState<RedactionCertificate | null>(null);
   const [copiedSessionId, setCopiedSessionId] = useState<string | null>(null);
+
+  const effectiveProjectId = projects.some((p) => p.id === projectId)
+    ? projectId
+    : projects[0]?.id || '';
+  const effectiveParticipantName =
+    participants.length > 0
+      ? participants.some((p) => p.name === participantName)
+        ? participantName
+        : participants[0].name
+      : participantName;
 
   const getBoothUrl = (targetProjectId: string) =>
     `${window.location.origin}/dashboard/projects/${targetProjectId}/record`;
@@ -99,12 +109,14 @@ const Sessions: React.FC = () => {
 
   const handleSchedule = (e: React.FormEvent) => {
     e.preventDefault();
-    const project = projects.find((p) => p.id === projectId) || projects[0];
-    const participant = participants.find((p) => p.name === participantName);
+    const project = projects.find((p) => p.id === effectiveProjectId) || projects[0];
+    if (!project) return;
+    const cleanParticipant = effectiveParticipantName.trim() || 'Guest Participant';
+    const participant = participants.find((p) => p.name === cleanParticipant);
     addSession({
       projectId: project.id,
       studyName: project.name,
-      participantName,
+      participantName: cleanParticipant,
       participantRole: participant?.role || 'Verified Panellist',
       scheduledAt: formatScheduledAt(scheduledAt),
       duration,
@@ -331,18 +343,30 @@ const Sessions: React.FC = () => {
                 >
                   Study
                 </label>
-                <select
-                  id="session-study"
-                  value={projectId}
-                  onChange={(e) => setProjectId(e.target.value)}
-                  className="w-full h-10 px-3 text-sm sys-input"
-                >
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
+                {projects.length === 0 ? (
+                  <div className="p-3 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] text-xs text-[var(--sys-on-surface-secondary)] flex items-center justify-between gap-2">
+                    <span>Create a study before scheduling a session.</span>
+                    <Link
+                      to="/dashboard/create"
+                      className="font-semibold text-[var(--sys-primary)] hover:underline whitespace-nowrap"
+                    >
+                      New Study
+                    </Link>
+                  </div>
+                ) : (
+                  <select
+                    id="session-study"
+                    value={effectiveProjectId}
+                    onChange={(e) => setProjectId(e.target.value)}
+                    className="w-full h-10 px-3 text-sm sys-input"
+                  >
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               <div className="space-y-1">
@@ -352,21 +376,33 @@ const Sessions: React.FC = () => {
                 >
                   Participant
                 </label>
-                <select
-                  id="session-participant"
-                  value={participantName}
-                  onChange={(e) => setParticipantName(e.target.value)}
-                  className="w-full h-10 px-3 text-sm sys-input"
-                >
-                  {participants.map((p) => {
-                    const cooldown = evaluateParticipantCooldown(p, sessions);
-                    return (
-                      <option key={p.id} value={p.name}>
-                        {p.name} ({p.role}) {cooldown.canInviteSafely ? '' : `· ${cooldown.label}`}
-                      </option>
-                    );
-                  })}
-                </select>
+                {participants.length > 0 ? (
+                  <select
+                    id="session-participant"
+                    value={effectiveParticipantName}
+                    onChange={(e) => setParticipantName(e.target.value)}
+                    className="w-full h-10 px-3 text-sm sys-input"
+                  >
+                    {participants.map((p) => {
+                      const cooldown = evaluateParticipantCooldown(p, sessions);
+                      return (
+                        <option key={p.id} value={p.name}>
+                          {p.name} ({p.role}) {cooldown.canInviteSafely ? '' : `· ${cooldown.label}`}
+                        </option>
+                      );
+                    })}
+                  </select>
+                ) : (
+                  <input
+                    id="session-participant"
+                    type="text"
+                    required
+                    value={participantName}
+                    onChange={(e) => setParticipantName(e.target.value)}
+                    placeholder="Enter participant name..."
+                    className="w-full h-10 px-3 text-sm sys-input"
+                  />
+                )}
                 {selectedParticipantCooldown && !selectedParticipantCooldown.canInviteSafely && (
                   <p
                     className="mt-1.5 flex items-start gap-1.5 rounded-[var(--sys-radius-sm)] px-2.5 py-2 text-[11px] font-medium"
@@ -442,7 +478,11 @@ const Sessions: React.FC = () => {
               >
                 Cancel
               </button>
-              <button type="submit" className="px-4 py-2 text-xs sys-btn-primary cursor-pointer">
+              <button
+                type="submit"
+                disabled={projects.length === 0}
+                className="px-4 py-2 text-xs sys-btn-primary cursor-pointer disabled:opacity-50"
+              >
                 Confirm Booking
               </button>
             </div>
