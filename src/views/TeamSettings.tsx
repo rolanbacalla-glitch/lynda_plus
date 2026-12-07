@@ -180,10 +180,12 @@ const TeamSettings: React.FC = () => {
         if (result.verified) {
           markStripeSessionCredited(result.sessionId);
           if (!result.alreadyClaimed) {
-            addCredits(result.hours);
+            if (!result.serverCredited) {
+              addCredits(result.hours);
+            }
             setBillingBanner({
               tone: 'success',
-              message: `Payment verified with Stripe. +${result.hours} synthesis hours (${result.packLabel}) have been added to your workspace pool.`,
+              message: `Payment verified with Stripe. +${result.hours} synthesis hours (${result.packLabel}) have been added to your account.`,
             });
           } else {
             setBillingBanner({

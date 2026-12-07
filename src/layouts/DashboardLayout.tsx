@@ -79,6 +79,7 @@ const DashboardLayout: React.FC = () => {
     isCloudSynced,
     cloudError,
     currentUserStatus,
+    currentUserPlan,
     resetDemoWorkspace,
   } = useResearch();
   const navigate = useNavigate();
@@ -361,7 +362,7 @@ const DashboardLayout: React.FC = () => {
               ? 'Demo sandbox pool →'
               : isRootAdmin
               ? 'Owner pool · Adjust hours →'
-              : 'Add hours →'}
+              : `${currentUserPlan} plan · Add hours →`}
           </p>
         </button>
 

@@ -1,8 +1,24 @@
+import { auth } from '../firebase';
+
 export interface BillingSessionResult {
   mode: 'live' | 'demo';
   url?: string;
   sessionId?: string;
   message: string;
+}
+
+export type StripeStatusReason =
+  | 'ready'
+  | 'missing'
+  | 'key_id_not_secret'
+  | 'publishable_key'
+  | 'invalid_format';
+
+export interface BillingStatusResult {
+  stripeConfigured: boolean;
+  stripeStatusReason: StripeStatusReason;
+  stripeMessage: string;
+  emailDeliveryConfigured: boolean;
 }
 
 const getApiBaseUrl = (): string => {
@@ -11,15 +27,44 @@ const getApiBaseUrl = (): string => {
   return raw.replace(/\/+$/, '');
 };
 
+async function getBearerAuthHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const user = auth.currentUser;
+  if (user) {
+    try {
+      const idToken = await user.getIdToken();
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
+    } catch {
+      // Server will enforce auth check and return a clear 401
+    }
+  }
+  return headers;
+}
+
+export async function fetchBillingStatus(): Promise<BillingStatusResult> {
+  const apiBase = getApiBaseUrl();
+  const response = await fetch(`${apiBase}/api/billing/status`, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) {
+    throw new Error(`Unable to check billing configuration (${response.status}).`);
+  }
+  return (await response.json()) as BillingStatusResult;
+}
+
 export async function createCheckoutSession(
   packId: string,
   userEmail?: string
 ): Promise<BillingSessionResult> {
   const apiBase = getApiBaseUrl();
+  const headers = await getBearerAuthHeaders();
 
   const response = await fetch(`${apiBase}/api/stripe/checkout`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ packId, userEmail }),
   });
 
@@ -49,6 +94,7 @@ export async function createCheckoutSession(
 export interface VerifiedCheckoutResult {
   verified: boolean;
   alreadyClaimed: boolean;
+  serverCredited?: boolean;
   sessionId: string;
   packId: string;
   packLabel: string;
@@ -58,10 +104,11 @@ export interface VerifiedCheckoutResult {
 
 export async function verifyCheckoutSession(sessionId: string): Promise<VerifiedCheckoutResult> {
   const apiBase = getApiBaseUrl();
+  const headers = await getBearerAuthHeaders();
 
   const response = await fetch(`${apiBase}/api/stripe/verify-session`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ sessionId }),
   });
 
@@ -83,10 +130,11 @@ export async function verifyCheckoutSession(sessionId: string): Promise<Verified
 
 export async function openBillingPortal(userEmail?: string): Promise<BillingSessionResult> {
   const apiBase = getApiBaseUrl();
+  const headers = await getBearerAuthHeaders();
 
   const response = await fetch(`${apiBase}/api/stripe/portal`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ userEmail }),
   });
 
@@ -110,4 +158,42 @@ export async function openBillingPortal(userEmail?: string): Promise<BillingSess
     url: data.url,
     message: 'Opening Stripe Billing Portal…',
   };
+}
+
+export interface ServerVoucherRedeemResponse {
+  serverHandled: boolean;
+  fallbackClient?: boolean;
+  serverCredited?: boolean;
+  code?: string;
+  rewardType?: 'Hours' | 'PercentOff' | 'PlanUpgradeDays';
+  rewardValue?: number;
+  description?: string;
+}
+
+export async function redeemVoucherWithServer(
+  code: string
+): Promise<ServerVoucherRedeemResponse> {
+  const apiBase = getApiBaseUrl();
+  const headers = await getBearerAuthHeaders();
+
+  const response = await fetch(`${apiBase}/api/billing/redeem-voucher`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ code }),
+  });
+
+  if (!response.ok) {
+    let errorDetail = `Unable to redeem voucher code (${response.status}).`;
+    try {
+      const payload = (await response.json()) as { error?: string; message?: string };
+      if (payload.error || payload.message) {
+        errorDetail = payload.error || payload.message || errorDetail;
+      }
+    } catch {
+      // Fall back to status-based error message.
+    }
+    throw new Error(errorDetail);
+  }
+
+  return (await response.json()) as ServerVoucherRedeemResponse;
 }

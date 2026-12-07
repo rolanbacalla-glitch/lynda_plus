@@ -13,7 +13,7 @@ import {
   initializeApp as initializeAdminApp,
 } from 'firebase-admin/app';
 import { getAuth as getAdminAuth, type DecodedIdToken } from 'firebase-admin/auth';
-import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
 import { GoogleGenAI, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -21,9 +21,73 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT ?? 3000);
 const NODE_ENV = process.env.NODE_ENV ?? 'development';
-const STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY ?? '';
-const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET ?? '';
 const ROOT_ADMIN_EMAIL = 'rolan.bacalla@gmail.com';
+
+type StripeKeyDiagnosticReason =
+  | 'ready'
+  | 'missing'
+  | 'key_id_not_secret'
+  | 'publishable_key'
+  | 'invalid_format';
+
+function getStripeSecretKey(): string {
+  return process.env.STRIPE_SECRET_KEY?.trim() || '';
+}
+
+function getStripeWebhookSecret(): string {
+  return process.env.STRIPE_WEBHOOK_SECRET?.trim() || '';
+}
+
+function inspectStripeSecretKey(): {
+  configured: boolean;
+  reason: StripeKeyDiagnosticReason;
+  key: string;
+  message: string;
+} {
+  const key = getStripeSecretKey();
+  if (!key) {
+    return {
+      configured: false,
+      reason: 'missing',
+      key: '',
+      message:
+        'Live card checkout is unavailable because STRIPE_SECRET_KEY is not set in Environment Secrets. Add a Stripe secret key (sk_test_... or sk_live_...), or redeem a Voucher Code below.',
+    };
+  }
+  if (key.startsWith('mk_')) {
+    return {
+      configured: false,
+      reason: 'key_id_not_secret',
+      key: '',
+      message:
+        'STRIPE_SECRET_KEY currently holds a Stripe key ID (mk_...) rather than a secret key. Replace it in Environment Secrets with the secret key starting with sk_test_, sk_live_, or rk_..., or use a Voucher Code below.',
+    };
+  }
+  if (key.startsWith('pk_')) {
+    return {
+      configured: false,
+      reason: 'publishable_key',
+      key: '',
+      message:
+        'STRIPE_SECRET_KEY currently holds a publishable key (pk_...). Replace it with your server-side secret key (sk_test_... or sk_live_...) in Environment Secrets.',
+    };
+  }
+  if (!/^(sk|rk)_(test|live)_[A-Za-z0-9]{12,}$/.test(key)) {
+    return {
+      configured: false,
+      reason: 'invalid_format',
+      key: '',
+      message:
+        'STRIPE_SECRET_KEY does not match a valid Stripe secret key format (sk_test_..., sk_live_..., or rk_...). Check Environment Secrets.',
+    };
+  }
+  return {
+    configured: true,
+    reason: 'ready',
+    key,
+    message: '',
+  };
+}
 
 let FIREBASE_PROJECT_ID = '';
 let FIREBASE_DATABASE_ID = '';
@@ -108,6 +172,168 @@ async function verifyAdminCaller(
     // Do not fail open if delegated admin check fails
   }
   return { status: 403, error: 'Administrator privileges required.' };
+}
+
+async function verifySignedInCaller(
+  req: Request
+): Promise<{ decoded: DecodedIdToken } | { status: number; error: string }> {
+  const authHeader = req.get('authorization') || '';
+  const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!idToken) {
+    return { status: 401, error: 'Sign in with a verified account to continue.' };
+  }
+  const adminAuth = getFirebaseAdminAuth();
+  if (!adminAuth) {
+    return { status: 503, error: 'Firebase Authentication is not configured on the server.' };
+  }
+  let decoded: DecodedIdToken;
+  try {
+    decoded = await adminAuth.verifyIdToken(idToken);
+  } catch {
+    return { status: 401, error: 'Invalid or expired authentication session. Please sign in again.' };
+  }
+  if (decoded.email_verified !== true) {
+    return { status: 403, error: 'Verify your email address before purchasing or redeeming synthesis hours.' };
+  }
+  return { decoded };
+}
+
+function isAdminIamError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes('PERMISSION_DENIED') ||
+    msg.includes('insufficient-permission') ||
+    msg.includes('Could not load the default credentials') ||
+    msg.includes('credential')
+  );
+}
+
+async function isCallerAdminServerSide(decoded: DecodedIdToken): Promise<boolean> {
+  const callerEmail = typeof decoded.email === 'string' ? decoded.email.trim().toLowerCase() : '';
+  if (callerEmail === ROOT_ADMIN_EMAIL) return true;
+  const adminDb = getFirebaseAdminDb();
+  if (!adminDb) return false;
+  try {
+    const snap = await adminDb.collection('admins').doc(decoded.uid).get();
+    return snap.exists && snap.data()?.role === 'Admin';
+  } catch {
+    return false;
+  }
+}
+
+async function creditSynthesisHoursServerSide(params: {
+  uid: string;
+  email: string;
+  displayName: string;
+  hours: number;
+  amountGbp: number;
+  packName: string;
+  kind: 'Credit Pack' | 'Voucher Redemption';
+  reference: string;
+  dedupeRecordId?: string;
+}): Promise<{ serverCredited: boolean; alreadyRecorded?: boolean; iamRequired?: boolean }> {
+  const adminDb = getFirebaseAdminDb();
+  if (!adminDb) return { serverCredited: false };
+
+  const safeHours = Math.max(0, Math.min(1000000, Number(params.hours.toFixed(1))));
+  const cleanEmail = (params.email || 'workspace@lyndaplus.app').trim().slice(0, 160);
+  const cleanName = (params.displayName || cleanEmail.split('@')[0] || 'Workspace Member').trim().slice(0, 120);
+
+  try {
+    const recordId = params.dedupeRecordId
+      ? params.dedupeRecordId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120)
+      : `bill_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+
+    const result = await adminDb.runTransaction(async (tx) => {
+      const recordRef = adminDb.collection('billingRecords').doc(recordId);
+      if (params.dedupeRecordId) {
+        const existingRecord = await tx.get(recordRef);
+        if (existingRecord.exists) {
+          return { serverCredited: true, alreadyRecorded: true };
+        }
+      }
+
+      const isRoot = cleanEmail.toLowerCase() === ROOT_ADMIN_EMAIL;
+      const adminSnap = isRoot
+        ? null
+        : await tx.get(adminDb.collection('admins').doc(params.uid));
+      const callerIsAdmin = isRoot || (Boolean(adminSnap?.exists) && adminSnap?.data()?.role === 'Admin');
+
+      if (callerIsAdmin) {
+        const settingsRef = adminDb.collection('workspaceSettings').doc('global');
+        const settingsSnap = await tx.get(settingsRef);
+        const currentPool = Number(settingsSnap.data()?.synthesisHoursPool ?? 12.4);
+        const nextPool = Math.min(1000000, Number((currentPool + safeHours).toFixed(1)));
+        if (settingsSnap.exists) {
+          tx.update(settingsRef, {
+            synthesisHoursPool: nextPool,
+            updatedBy: cleanEmail,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        } else {
+          tx.set(settingsRef, {
+            samlSsoEnforced: true,
+            privacyShieldDefault: true,
+            dataResidency: 'EU-West (London)',
+            britishSpellingDefault: true,
+            autoCorrectEnabledDefault: true,
+            synthesisHoursPool: nextPool,
+            updatedBy: cleanEmail,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+      } else {
+        const userRef = adminDb.collection('userAccounts').doc(params.uid);
+        const userSnap = await tx.get(userRef);
+        if (userSnap.exists) {
+          const currentQuota = Number(userSnap.data()?.hoursQuota ?? 0);
+          const nextQuota = Math.min(1000000, Number((currentQuota + safeHours).toFixed(1)));
+          tx.update(userRef, {
+            hoursQuota: nextQuota,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        } else {
+          tx.set(userRef, {
+            uid: params.uid,
+            email: cleanEmail,
+            displayName: cleanName,
+            role: 'Editor',
+            status: 'Active',
+            plan: 'Free',
+            workgroupId: '',
+            provider: 'firebase',
+            emailVerified: true,
+            hoursQuota: Math.min(1000000, Number((15 + safeHours).toFixed(1))),
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+      }
+
+      tx.set(recordRef, {
+        customerEmail: cleanEmail,
+        workgroupName: '',
+        packName: params.packName.slice(0, 120),
+        kind: params.kind,
+        amountGbp: Math.max(0, Number(params.amountGbp.toFixed(2))),
+        hoursGranted: safeHours,
+        status: params.kind === 'Voucher Redemption' ? 'Comp' : 'Paid',
+        reference: params.reference.slice(0, 120),
+        createdBy: cleanEmail,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      return { serverCredited: true, alreadyRecorded: false };
+    });
+
+    return result;
+  } catch (err) {
+    if (isAdminIamError(err)) {
+      return { serverCredited: false, iamRequired: true };
+    }
+    throw err;
+  }
 }
 
 type EmailProviderConfig =
@@ -602,11 +828,13 @@ async function startServer() {
   app.post('/api/stripe/webhook', express.raw({ type: 'application/json', limit: '1mb' }), (req, res) => {
     const rawBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
     const signature = req.headers['stripe-signature'];
+    const webhookSecret = getStripeWebhookSecret();
+    const stripeDiag = inspectStripeSecretKey();
 
-    if (STRIPE_WEBHOOK_SECRET) {
+    if (webhookSecret) {
       if (
         typeof signature !== 'string' ||
-        !verifyStripeSignature(rawBody, signature, STRIPE_WEBHOOK_SECRET)
+        !verifyStripeSignature(rawBody, signature, webhookSecret)
       ) {
         res.status(400).json({ error: 'Invalid Stripe webhook signature.' });
         return;
@@ -623,7 +851,7 @@ async function startServer() {
         received: true,
         eventId: event.id ?? null,
         eventType: event.type,
-        stripeConfigured: Boolean(STRIPE_SECRET_KEY),
+        stripeConfigured: stripeDiag.configured,
       });
     } catch {
       res.status(400).json({ error: 'Malformed JSON body.' });
@@ -637,15 +865,26 @@ async function startServer() {
   const verificationUidCooldown = new Map<string, number>();
 
   app.get('/api/health', (_req, res) => {
+    const stripeDiag = inspectStripeSecretKey();
     res.json({
       status: 'ok',
       service: 'lynda-plus-api',
       timestamp: new Date().toISOString(),
       env: {
         geminiConfigured: Boolean(getGeminiApiKey()),
-        stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY?.trim()),
+        stripeConfigured: stripeDiag.configured,
         emailDeliveryConfigured: Boolean(getEmailProviderConfig()),
       },
+    });
+  });
+
+  app.get('/api/billing/status', (_req, res) => {
+    const stripeDiag = inspectStripeSecretKey();
+    res.json({
+      stripeConfigured: stripeDiag.configured,
+      stripeStatusReason: stripeDiag.reason,
+      stripeMessage: stripeDiag.configured ? '' : stripeDiag.message,
+      emailDeliveryConfigured: Boolean(getEmailProviderConfig()),
     });
   });
 
@@ -1834,28 +2073,19 @@ async function startServer() {
   };
 
   function resolveSafeBillingOrigin(req: Request): string {
-    const configured = process.env.ALLOWED_ORIGIN?.trim();
-    if (configured) {
-      try {
-        const parsed = new URL(configured);
-        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-          return parsed.origin;
-        }
-      } catch {
-        // Fall through to request host
-      }
-    }
-    const host = req.get('host');
-    if (host) {
-      const proto = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
-      return `${proto}://${host}`;
-    }
-    return `http://localhost:${PORT}`;
+    return resolveSafeAppOrigin(req);
   }
 
   const billingRateLimiter = createAiRateLimiter(30, 15 * 60 * 1000);
 
   app.post('/api/stripe/checkout', billingRateLimiter, async (req, res) => {
+    const authResult = await verifySignedInCaller(req);
+    if ('status' in authResult) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
+    const caller = authResult.decoded;
+
     const body = (req.body || {}) as { packId?: unknown; userEmail?: unknown };
     const packId = typeof body.packId === 'string' ? body.packId.trim() : '';
     const pack = STRIPE_PACK_CATALOG[packId];
@@ -1865,9 +2095,11 @@ async function startServer() {
       return;
     }
 
-    if (!STRIPE_SECRET_KEY) {
+    const stripeDiag = inspectStripeSecretKey();
+    if (!stripeDiag.configured) {
       res.status(503).json({
-        error: 'STRIPE_SECRET_KEY is not configured. Add it in environment secrets to enable live checkout.',
+        error: stripeDiag.message,
+        reason: stripeDiag.reason,
       });
       return;
     }
@@ -1883,17 +2115,23 @@ async function startServer() {
       'line_items[0][quantity]': '1',
       'metadata[packId]': packId,
       'metadata[synthesisHours]': String(pack.hours),
+      'metadata[uid]': caller.uid,
     });
 
-    if (typeof body.userEmail === 'string' && body.userEmail.includes('@')) {
-      params.set('customer_email', body.userEmail.trim().slice(0, 160));
+    const callerEmail = typeof caller.email === 'string' && caller.email.includes('@')
+      ? caller.email.trim().slice(0, 160)
+      : typeof body.userEmail === 'string' && body.userEmail.includes('@')
+        ? body.userEmail.trim().slice(0, 160)
+        : '';
+    if (callerEmail) {
+      params.set('customer_email', callerEmail);
     }
 
     try {
       const stripeRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${STRIPE_SECRET_KEY}`,
+          Authorization: `Bearer ${stripeDiag.key}`,
           'Content-Type': 'application/x-www-form-urlencoded',
         },
         body: params.toString(),
@@ -1928,6 +2166,13 @@ async function startServer() {
   const claimedStripeSessions = new Set<string>();
 
   app.post('/api/stripe/verify-session', billingRateLimiter, async (req, res) => {
+    const authResult = await verifySignedInCaller(req);
+    if ('status' in authResult) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
+    const caller = authResult.decoded;
+
     const body = (req.body || {}) as { sessionId?: unknown };
     const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
 
@@ -1936,9 +2181,11 @@ async function startServer() {
       return;
     }
 
-    if (!STRIPE_SECRET_KEY) {
+    const stripeDiag = inspectStripeSecretKey();
+    if (!stripeDiag.configured) {
       res.status(503).json({
-        error: 'STRIPE_SECRET_KEY is not configured. Payment verification requires a live Stripe secret key.',
+        error: stripeDiag.message,
+        reason: stripeDiag.reason,
       });
       return;
     }
@@ -1949,7 +2196,7 @@ async function startServer() {
         {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${STRIPE_SECRET_KEY}`,
+            Authorization: `Bearer ${stripeDiag.key}`,
           },
         }
       );
@@ -1959,7 +2206,7 @@ async function startServer() {
         status?: string;
         payment_status?: string;
         amount_total?: number;
-        metadata?: { packId?: string; synthesisHours?: string };
+        metadata?: { packId?: string; synthesisHours?: string; uid?: string };
         error?: { message?: string };
       };
 
@@ -1978,6 +2225,18 @@ async function startServer() {
         return;
       }
 
+      const sessionOwnerUid = typeof session.metadata?.uid === 'string' ? session.metadata.uid.trim() : '';
+      if (sessionOwnerUid && sessionOwnerUid !== caller.uid) {
+        const callerIsAdmin = await isCallerAdminServerSide(caller);
+        if (!callerIsAdmin) {
+          res.status(403).json({
+            verified: false,
+            error: 'This checkout session belongs to a different workspace account.',
+          });
+          return;
+        }
+      }
+
       const packId = typeof session.metadata?.packId === 'string' ? session.metadata.packId : '';
       const pack = STRIPE_PACK_CATALOG[packId];
       if (!pack) {
@@ -1988,7 +2247,26 @@ async function startServer() {
         return;
       }
 
-      const alreadyClaimed = claimedStripeSessions.has(session.id);
+      let alreadyClaimed = claimedStripeSessions.has(session.id);
+      const serverCreditResult = await creditSynthesisHoursServerSide({
+        uid: sessionOwnerUid || caller.uid,
+        email: typeof caller.email === 'string' ? caller.email : '',
+        displayName: typeof caller.name === 'string' ? caller.name : '',
+        hours: pack.hours,
+        amountGbp:
+          typeof session.amount_total === 'number'
+            ? session.amount_total / 100
+            : pack.amountPence / 100,
+        packName: pack.label,
+        kind: 'Credit Pack',
+        reference: session.id,
+        dedupeRecordId: session.id,
+      }).catch(() => ({ serverCredited: false, alreadyRecorded: false }));
+
+      if (serverCreditResult.alreadyRecorded) {
+        alreadyClaimed = true;
+      }
+
       if (!alreadyClaimed) {
         if (claimedStripeSessions.size >= 2000) {
           const oldest = claimedStripeSessions.values().next().value;
@@ -2000,6 +2278,7 @@ async function startServer() {
       res.json({
         verified: true,
         alreadyClaimed,
+        serverCredited: serverCreditResult.serverCredited,
         sessionId: session.id,
         packId,
         packLabel: pack.label,
@@ -2014,20 +2293,31 @@ async function startServer() {
   });
 
   app.post('/api/stripe/portal', billingRateLimiter, async (req, res) => {
+    const authResult = await verifySignedInCaller(req);
+    if ('status' in authResult) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
+    const caller = authResult.decoded;
+
     const body = (req.body || {}) as { userEmail?: unknown };
-    const email =
+    const callerEmail = typeof caller.email === 'string' ? caller.email.trim().slice(0, 160) : '';
+    const requestedEmail =
       typeof body.userEmail === 'string' && body.userEmail.includes('@')
         ? body.userEmail.trim().slice(0, 160)
         : '';
+    const email = callerEmail || requestedEmail;
 
     if (!email) {
       res.status(400).json({ error: 'A valid billing email address is required.' });
       return;
     }
 
-    if (!STRIPE_SECRET_KEY) {
+    const stripeDiag = inspectStripeSecretKey();
+    if (!stripeDiag.configured) {
       res.status(503).json({
-        error: 'STRIPE_SECRET_KEY is not configured. Add it in environment secrets to open the billing portal.',
+        error: stripeDiag.message,
+        reason: stripeDiag.reason,
       });
       return;
     }
@@ -2036,7 +2326,7 @@ async function startServer() {
       const searchRes = await fetch(
         `https://api.stripe.com/v1/customers?email=${encodeURIComponent(email)}&limit=1`,
         {
-          headers: { Authorization: `Bearer ${STRIPE_SECRET_KEY}` },
+          headers: { Authorization: `Bearer ${stripeDiag.key}` },
         }
       );
       const searchJson = (await searchRes.json().catch(() => ({}))) as {
@@ -2068,7 +2358,7 @@ async function startServer() {
       const portalRes = await fetch('https://api.stripe.com/v1/billing_portal/sessions', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${STRIPE_SECRET_KEY}`,
+          Authorization: `Bearer ${stripeDiag.key}`,
           'Content-Type': 'application/x-www-form-urlencoded',
         },
         body: portalParams.toString(),
@@ -2091,6 +2381,185 @@ async function startServer() {
       const message =
         error instanceof Error ? error.message : 'Unable to reach Stripe Billing Portal at this time.';
       res.status(502).json({ error: message });
+    }
+  });
+
+  app.post('/api/billing/redeem-voucher', billingRateLimiter, async (req, res) => {
+    const authResult = await verifySignedInCaller(req);
+    if ('status' in authResult) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
+    const caller = authResult.decoded;
+
+    const body = (req.body || {}) as { code?: unknown };
+    const code = typeof body.code === 'string'
+      ? body.code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 40)
+      : '';
+    if (code.length < 3) {
+      res.status(400).json({ error: 'Enter a valid voucher code.' });
+      return;
+    }
+
+    const adminDb = getFirebaseAdminDb();
+    if (!adminDb) {
+      res.json({ serverHandled: false, fallbackClient: true });
+      return;
+    }
+
+    try {
+      const result = await adminDb.runTransaction(async (tx) => {
+        const voucherRef = adminDb.collection('vouchers').doc(code);
+        const voucherSnap = await tx.get(voucherRef);
+        if (!voucherSnap.exists) {
+          throw new Error('VOUCHER_NOT_FOUND');
+        }
+        const data = voucherSnap.data() || {};
+        if (!data.active) {
+          throw new Error('VOUCHER_INACTIVE');
+        }
+        const expiresAt = String(data.expiresAt || '').trim();
+        if (expiresAt) {
+          const expiryDate = new Date(`${expiresAt}T23:59:59Z`);
+          if (!Number.isNaN(expiryDate.getTime()) && expiryDate.getTime() < Date.now()) {
+            throw new Error('VOUCHER_EXPIRED');
+          }
+        }
+        const used = Number(data.redemptionsUsed ?? 0);
+        const max = Number(data.maxRedemptions ?? 0);
+        if (used >= max) {
+          throw new Error('VOUCHER_EXHAUSTED');
+        }
+
+        const rewardType =
+          data.rewardType === 'PercentOff' || data.rewardType === 'PlanUpgradeDays'
+            ? data.rewardType
+            : 'Hours';
+        const rewardValue = Math.max(0, Number(data.rewardValue ?? 0));
+        const cleanEmail =
+          typeof caller.email === 'string' && caller.email.trim()
+            ? caller.email.trim().slice(0, 160)
+            : 'workspace@lyndaplus.app';
+        const cleanName =
+          typeof caller.name === 'string' && caller.name.trim()
+            ? caller.name.trim().slice(0, 120)
+            : cleanEmail.split('@')[0] || 'Workspace Member';
+
+        let serverCredited = false;
+        if (rewardType === 'Hours' && rewardValue > 0) {
+          const isRoot = cleanEmail.toLowerCase() === ROOT_ADMIN_EMAIL;
+          const adminSnap = isRoot ? null : await tx.get(adminDb.collection('admins').doc(caller.uid));
+          const callerIsAdmin = isRoot || (Boolean(adminSnap?.exists) && adminSnap?.data()?.role === 'Admin');
+
+          if (callerIsAdmin) {
+            const settingsRef = adminDb.collection('workspaceSettings').doc('global');
+            const settingsSnap = await tx.get(settingsRef);
+            const currentPool = Number(settingsSnap.data()?.synthesisHoursPool ?? 12.4);
+            const nextPool = Math.min(1000000, Number((currentPool + rewardValue).toFixed(1)));
+            if (settingsSnap.exists) {
+              tx.update(settingsRef, {
+                synthesisHoursPool: nextPool,
+                updatedBy: cleanEmail,
+                updatedAt: FieldValue.serverTimestamp(),
+              });
+            } else {
+              tx.set(settingsRef, {
+                samlSsoEnforced: true,
+                privacyShieldDefault: true,
+                dataResidency: 'EU-West (London)',
+                britishSpellingDefault: true,
+                autoCorrectEnabledDefault: true,
+                synthesisHoursPool: nextPool,
+                updatedBy: cleanEmail,
+                updatedAt: FieldValue.serverTimestamp(),
+              });
+            }
+          } else {
+            const userRef = adminDb.collection('userAccounts').doc(caller.uid);
+            const userSnap = await tx.get(userRef);
+            if (userSnap.exists) {
+              const currentQuota = Number(userSnap.data()?.hoursQuota ?? 0);
+              const nextQuota = Math.min(1000000, Number((currentQuota + rewardValue).toFixed(1)));
+              tx.update(userRef, {
+                hoursQuota: nextQuota,
+                updatedAt: FieldValue.serverTimestamp(),
+              });
+            } else {
+              tx.set(userRef, {
+                uid: caller.uid,
+                email: cleanEmail,
+                displayName: cleanName,
+                role: 'Editor',
+                status: 'Active',
+                plan: 'Free',
+                workgroupId: '',
+                provider: 'firebase',
+                emailVerified: true,
+                hoursQuota: Math.min(1000000, Number((15 + rewardValue).toFixed(1))),
+                createdAt: FieldValue.serverTimestamp(),
+                updatedAt: FieldValue.serverTimestamp(),
+              });
+            }
+          }
+          serverCredited = true;
+
+          const billRef = adminDb
+            .collection('billingRecords')
+            .doc(`vch_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`);
+          tx.set(billRef, {
+            customerEmail: cleanEmail,
+            workgroupName: '',
+            packName: `Voucher ${code} (+${rewardValue}h)`.slice(0, 120),
+            kind: 'Voucher Redemption',
+            amountGbp: 0,
+            hoursGranted: rewardValue,
+            status: 'Comp',
+            reference: code,
+            createdBy: cleanEmail,
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+
+        tx.update(voucherRef, {
+          redemptionsUsed: used + 1,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+
+        return {
+          serverHandled: true,
+          serverCredited,
+          code,
+          rewardType,
+          rewardValue,
+          description: String(data.description || ''),
+        };
+      });
+
+      res.json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg === 'VOUCHER_NOT_FOUND') {
+        res.status(404).json({ error: 'Voucher code not found. Check the spelling and try again.' });
+        return;
+      }
+      if (msg === 'VOUCHER_INACTIVE') {
+        res.status(400).json({ error: 'This voucher code is currently paused or inactive.' });
+        return;
+      }
+      if (msg === 'VOUCHER_EXPIRED') {
+        res.status(400).json({ error: 'This voucher code has expired.' });
+        return;
+      }
+      if (msg === 'VOUCHER_EXHAUSTED') {
+        res.status(400).json({ error: 'This voucher code has reached its redemption limit.' });
+        return;
+      }
+      if (isAdminIamError(err)) {
+        res.json({ serverHandled: false, fallbackClient: true });
+        return;
+      }
+      res.status(502).json({ error: 'Unable to redeem voucher code.' });
     }
   });
 
@@ -2564,10 +3033,12 @@ async function startServer() {
   // Admin Platform Status (booleans only — zero secrets or key fragments)
   // ---------------------------------------------------------------------------
   app.get('/api/admin/system-status', (_req: Request, res: Response) => {
+    const stripeDiag = inspectStripeSecretKey();
     res.json({
       geminiConfigured: Boolean(getGeminiApiKey()),
-      stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY?.trim()),
-      stripeWebhookConfigured: Boolean(process.env.STRIPE_WEBHOOK_SECRET?.trim()),
+      stripeConfigured: stripeDiag.configured,
+      stripeStatusReason: stripeDiag.reason,
+      stripeWebhookConfigured: Boolean(getStripeWebhookSecret()),
       figmaConfigured: Boolean(process.env.FIGMA_ACCESS_TOKEN?.trim()),
       emailDeliveryConfigured: Boolean(getEmailProviderConfig()),
       environment: NODE_ENV,

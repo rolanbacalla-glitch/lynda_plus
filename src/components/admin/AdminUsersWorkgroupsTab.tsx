@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Building2,
   Check,
@@ -6,6 +7,7 @@ import {
   Copy,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Shield,
   ShieldCheck,
@@ -24,6 +26,9 @@ import {
   deleteUserCompletelyByAdmin,
   deleteWorkgroup,
   fetchAdminAuthUsers,
+  getDefaultQuotaForPlan,
+  resetAllActiveUsersQuotasByAdmin,
+  resetUserHoursQuotaByAdmin,
   updateUserAccount,
   updateWorkgroup,
   type AuthDirectoryUser,
@@ -102,6 +107,11 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
   const [authUsers, setAuthUsers] = useState<AuthDirectoryUser[]>([]);
   const [loadingAuthUsers, setLoadingAuthUsers] = useState(false);
   const [authIamRequired, setAuthIamRequired] = useState(false);
+  const [resetTargetUser, setResetTargetUser] = useState<
+    (UserAccountRecord & { hasFirestoreDoc: boolean }) | null
+  >(null);
+  const [resetCustomValue, setResetCustomValue] = useState('0');
+  const [resettingQuota, setResettingQuota] = useState(false);
 
   // Add / provision user form (unrestricted for Root Admin / Admins)
   const [showAddUser, setShowAddUser] = useState(false);
@@ -339,10 +349,16 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
       }
     }
 
+    const effectivePatch = { ...patch };
     if (patch.plan !== undefined && patch.plan !== user.plan) {
       impactDetails.push(`Plan Tier: ${user.plan} → ${patch.plan}`);
       label = `Change plan for ${user.email}`;
       confirmLabel = 'Update Plan';
+      const oldDefault = getDefaultQuotaForPlan(user.plan, user.role, user.status);
+      const newDefault = getDefaultQuotaForPlan(patch.plan, user.role, user.status);
+      if (effectivePatch.hoursQuota === undefined && user.hoursQuota === oldDefault && newDefault !== oldDefault) {
+        effectivePatch.hoursQuota = newDefault;
+      }
     }
 
     if (patch.workgroupId !== undefined && patch.workgroupId !== user.workgroupId) {
@@ -353,16 +369,18 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
       confirmLabel = 'Confirm Reassignment';
     }
 
-    if (patch.hoursQuota !== undefined && patch.hoursQuota !== user.hoursQuota) {
+    if (effectivePatch.hoursQuota !== undefined && effectivePatch.hoursQuota !== user.hoursQuota) {
       impactDetails.push(
-        `Monthly Hours Quota: ${user.hoursQuota.toLocaleString('en-GB')}h → ${patch.hoursQuota.toLocaleString('en-GB')}h`
+        `Monthly Hours Quota: ${user.hoursQuota.toLocaleString('en-GB')}h → ${effectivePatch.hoursQuota.toLocaleString('en-GB')}h`
       );
-      label = `Update hours quota for ${user.email}`;
-      if (patch.hoursQuota < user.hoursQuota) {
+      if (patch.plan === undefined) {
+        label = `Update hours quota for ${user.email}`;
+        confirmLabel = 'Update Quota';
+      }
+      if (effectivePatch.hoursQuota < user.hoursQuota) {
         description =
           'Lowering this user’s hours quota immediately restricts their allocated synthesis allowance.';
       }
-      confirmLabel = 'Update Quota';
     }
 
     onRequestDelete({
@@ -371,11 +389,66 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
       severity,
       confirmLabel,
       impactDetails,
-      onConfirm: () => executeUpdateUser(user, patch),
+      onConfirm: () => executeUpdateUser(user, effectivePatch),
       onCancel: () => {
-        if (patch.hoursQuota !== undefined) {
+        if (effectivePatch.hoursQuota !== undefined) {
           setQuotaInputVersion((v) => v + 1);
         }
+      },
+    });
+  };
+
+  const openResetQuotaModal = (user: UserAccountRecord & { hasFirestoreDoc: boolean }) => {
+    const planDefault = getDefaultQuotaForPlan(user.plan, user.role, user.status);
+    setResetTargetUser(user);
+    setResetCustomValue(String(planDefault));
+  };
+
+  const handleApplyQuotaReset = async (targetHours: number) => {
+    if (!resetTargetUser) return;
+    if (!isCloudSynced) {
+      onError('Sign in with a verified cloud admin account to reset user quotas.');
+      return;
+    }
+    setResettingQuota(true);
+    try {
+      const applied = await resetUserHoursQuotaByAdmin(resetTargetUser, targetHours);
+      setQuotaInputVersion((v) => v + 1);
+      onNotice(
+        `Reset hours quota for ${resetTargetUser.email} to ${applied.toLocaleString('en-GB')}h.`
+      );
+      setResetTargetUser(null);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Unable to reset hours quota.');
+    } finally {
+      setResettingQuota(false);
+    }
+  };
+
+  const handleBulkResetActiveQuotas = () => {
+    if (!isCloudSynced) {
+      onError('Sign in with a verified cloud admin account to reset user quotas.');
+      return;
+    }
+    const activeTargets = combinedUsers.filter((u) => u.status === 'Active');
+    if (activeTargets.length === 0) {
+      onError('No Active users available to reset.');
+      return;
+    }
+    onRequestDelete({
+      label: `Reset hours quota for ${activeTargets.length} Active user${activeTargets.length === 1 ? '' : 's'}`,
+      description:
+        'Resets every Active user’s monthly synthesis hours quota back to their subscription plan default (Free 15h · Starter 40h · Growth 120h · Enterprise 500h · Admin 100h).',
+      severity: 'warning',
+      confirmLabel: 'Reset All Active Quotas',
+      impactDetails: [
+        `Affected Accounts: ${activeTargets.length} Active user${activeTargets.length === 1 ? '' : 's'}`,
+        'Pending and Suspended user quotas remain unchanged.',
+      ],
+      onConfirm: async () => {
+        const count = await resetAllActiveUsersQuotasByAdmin(combinedUsers, 'plan_default');
+        setQuotaInputVersion((v) => v + 1);
+        onNotice(`Reset hours quotas to plan defaults for ${count} active user account${count === 1 ? '' : 's'}.`);
       },
     });
   };
@@ -545,6 +618,15 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingAuthUsers ? 'animate-spin' : ''}`} />
               <span>Sync Auth Users</span>
+            </button>
+            <button
+              type="button"
+              disabled={!isCloudSynced || combinedUsers.length === 0}
+              onClick={handleBulkResetActiveQuotas}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sys-btn-secondary cursor-pointer whitespace-nowrap disabled:opacity-50"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset Quotas</span>
             </button>
             <button
               type="button"
@@ -928,16 +1010,23 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                         </select>
                       </td>
                       <td className="py-3 px-4 tabular-nums">
-                        <div className="inline-flex items-center gap-1">
+                        <div className="inline-flex items-center gap-1.5">
                           <input
                             key={`${user.uid}-${user.hoursQuota}-${quotaInputVersion}`}
                             type="number"
                             min={0}
                             max={1000000}
-                            step={5}
+                            step={1}
                             aria-label={`Hours quota for ${user.email}`}
                             disabled={isBusy || !user.hasFirestoreDoc}
                             defaultValue={user.hoursQuota}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.currentTarget.blur();
+                              } else if (e.key === 'Escape') {
+                                setQuotaInputVersion((v) => v + 1);
+                              }
+                            }}
                             onBlur={(e) => {
                               const next = Number(e.target.value);
                               if (
@@ -951,9 +1040,20 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                                 setQuotaInputVersion((v) => v + 1);
                               }
                             }}
-                            className="w-24 px-2 py-1 text-xs font-mono sys-input disabled:opacity-60"
+                            className="w-20 px-2 py-1 text-xs font-mono sys-input disabled:opacity-60"
                           />
                           <span className="text-[11px] text-[var(--sys-on-surface-tertiary)]">h</span>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => openResetQuotaModal(user)}
+                            title={`Reset hours quota for ${user.email}`}
+                            aria-label={`Reset hours quota for ${user.email}`}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-low)] hover:border-[var(--sys-primary)] text-[11px] font-medium text-[var(--sys-on-surface-secondary)] hover:text-[var(--sys-primary)] cursor-pointer disabled:opacity-50"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Reset</span>
+                          </button>
                         </div>
                       </td>
                       <td className="py-3 px-4">
@@ -1509,6 +1609,134 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
           </form>
         </section>
       </div>
+
+      {resetTargetUser &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reset-quota-title"
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6"
+          >
+            <div
+              className="fixed inset-0 bg-black/55 backdrop-blur-xs"
+              onClick={() => !resettingQuota && setResetTargetUser(null)}
+              aria-hidden="true"
+            />
+            <div className="relative w-full max-w-md rounded-[var(--sys-radius-lg)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline)] shadow-2xl p-6 space-y-5">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h3 id="reset-quota-title" className="text-base font-bold text-[var(--sys-on-surface)]">
+                    Reset User Hours Quota
+                  </h3>
+                  <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-1">
+                    {resetTargetUser.displayName} ({resetTargetUser.email})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={resettingQuota}
+                  onClick={() => setResetTargetUser(null)}
+                  aria-label="Close reset quota dialog"
+                  className="p-1.5 rounded-[var(--sys-radius-sm)] text-[var(--sys-on-surface-secondary)] hover:bg-[var(--sys-surface-low)] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] p-3.5 text-xs flex items-center justify-between gap-2 tabular-nums">
+                <span className="text-[var(--sys-on-surface-secondary)]">
+                  Plan: <strong className="text-[var(--sys-on-surface)]">{resetTargetUser.plan}</strong> · Role:{' '}
+                  <strong className="text-[var(--sys-on-surface)]">{resetTargetUser.role}</strong>
+                </span>
+                <span className="font-mono font-semibold text-[var(--sys-on-surface)]">
+                  Current: {resetTargetUser.hoursQuota.toLocaleString('en-GB')}h
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 tabular-nums">
+                {(() => {
+                  const planDefault = getDefaultQuotaForPlan(
+                    resetTargetUser.plan,
+                    resetTargetUser.role,
+                    resetTargetUser.status
+                  );
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        disabled={resettingQuota}
+                        onClick={() => void handleApplyQuotaReset(planDefault)}
+                        className="p-3 rounded-[var(--sys-radius-md)] border border-[var(--sys-primary)]/40 bg-[var(--sys-primary-container)]/35 hover:border-[var(--sys-primary)] text-left cursor-pointer disabled:opacity-50"
+                      >
+                        <span className="block text-xs font-bold text-[var(--sys-on-surface)]">
+                          Plan Default ({planDefault}h)
+                        </span>
+                        <span className="block text-[11px] text-[var(--sys-on-surface-secondary)] mt-0.5">
+                          Restore {resetTargetUser.plan} allowance
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={resettingQuota}
+                        onClick={() => void handleApplyQuotaReset(0)}
+                        className="p-3 rounded-[var(--sys-radius-md)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-low)] hover:border-[var(--sys-danger-fg)] text-left cursor-pointer disabled:opacity-50"
+                      >
+                        <span className="block text-xs font-bold text-[var(--sys-on-surface)]">
+                          Reset to Zero (0h)
+                        </span>
+                        <span className="block text-[11px] text-[var(--sys-on-surface-secondary)] mt-0.5">
+                          Clear remaining hours
+                        </span>
+                      </button>
+                    </>
+                  );
+                })()}
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const parsed = Number(resetCustomValue);
+                  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1000000) {
+                    onError('Enter a valid hours quota between 0 and 1,000,000.');
+                    return;
+                  }
+                  void handleApplyQuotaReset(parsed);
+                }}
+                className="space-y-2.5"
+              >
+                <label
+                  htmlFor="custom-reset-hours"
+                  className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--sys-on-surface-tertiary)]"
+                >
+                  Or Set Custom Reset Balance (h)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="custom-reset-hours"
+                    type="number"
+                    min={0}
+                    max={1000000}
+                    step="0.5"
+                    disabled={resettingQuota}
+                    value={resetCustomValue}
+                    onChange={(e) => setResetCustomValue(e.target.value)}
+                    className="flex-1 px-3 py-2 text-xs font-mono sys-input"
+                  />
+                  <button
+                    type="submit"
+                    disabled={resettingQuota}
+                    className="px-4 py-2 text-xs sys-btn-primary cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {resettingQuota ? 'Resetting…' : 'Apply Reset'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

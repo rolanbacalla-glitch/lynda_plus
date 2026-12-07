@@ -255,7 +255,19 @@ const AdminPlatformIntegrationsTab: React.FC<AdminPlatformIntegrationsTabProps> 
             {
               label: 'Stripe Checkout & Portal',
               ready: systemStatus?.stripeConfigured ?? false,
-              detail: 'Live credit packs & billing verification',
+              badgeText: systemStatus?.stripeConfigured
+                ? 'Configured'
+                : systemStatus?.stripeStatusReason === 'key_id_not_secret'
+                  ? 'Key ID (need sk_…)'
+                  : systemStatus?.stripeStatusReason === 'publishable_key'
+                    ? 'Public Key (need sk_…)'
+                    : systemStatus?.stripeStatusReason === 'invalid_format'
+                      ? 'Invalid Key'
+                      : 'Not Set',
+              detail:
+                systemStatus?.stripeStatusReason === 'key_id_not_secret'
+                  ? 'Replace mk_… key ID in Secrets with sk_test_… / sk_live_…'
+                  : 'Live credit packs & billing verification',
             },
             {
               label: 'Stripe Webhooks',
@@ -289,7 +301,7 @@ const AdminPlatformIntegrationsTab: React.FC<AdminPlatformIntegrationsTabProps> 
                   }`}
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  {systemStatus ? (item.ready ? 'Configured' : 'Not Set') : 'Checking…'}
+                  {systemStatus ? (item.ready ? 'Configured' : item.badgeText || 'Not Set') : 'Checking…'}
                 </span>
               </div>
               <p className="text-[11px] text-[var(--sys-on-surface-secondary)]">{item.detail}</p>

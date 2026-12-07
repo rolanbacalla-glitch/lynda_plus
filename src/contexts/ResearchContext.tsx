@@ -119,6 +119,7 @@ interface ResearchContextValue {
   isCloudSynced: boolean;
   cloudError: string | null;
   currentUserStatus: 'Active' | 'Suspended' | 'Pending';
+  currentUserPlan: 'Free' | 'Starter' | 'Growth' | 'Enterprise';
   addCredits: (hours: number) => void;
   setSynthesisHoursPool: (hours: number) => Promise<void>;
   addProject: (project: Omit<Project, 'id' | 'lastUpdated'>) => Promise<Project>;
@@ -312,6 +313,8 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [mediaObjectUrls, setMediaObjectUrls] = useState<Record<string, string>>({});
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [currentUserStatus, setCurrentUserStatus] = useState<'Active' | 'Suspended' | 'Pending'>('Active');
+  const [userHoursQuota, setUserHoursQuota] = useState<number | null>(null);
+  const [userPlanTier, setUserPlanTier] = useState<'Free' | 'Starter' | 'Growth' | 'Enterprise'>('Free');
   const seededUidRef = useRef<string | null>(null);
   const syncedUserDirRef = useRef<string | null>(null);
   const wasDemoModeRef = useRef<boolean>(isDemoMode);
@@ -859,18 +862,35 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       )
     );
 
-    // Subscribe to the signed-in user's own account status so admin suspension takes effect live
+    // Subscribe to the signed-in user's own account status & quota so admin resets/plan quotas sync live
     unsubs.push(
       onSnapshot(
         doc(db, 'userAccounts', activeUid),
         (snap) => {
           if (!snap.exists()) {
             setCurrentUserStatus('Active');
+            setUserHoursQuota(isAdmin ? null : 15);
+            setUserPlanTier(isAdmin ? 'Enterprise' : 'Free');
             return;
           }
-          const rawStatus = snap.data().status;
-          setCurrentUserStatus(
-            rawStatus === 'Suspended' || rawStatus === 'Pending' ? rawStatus : 'Active'
+          const data = snap.data();
+          const rawStatus = data.status;
+          const nextStatus =
+            rawStatus === 'Suspended' || rawStatus === 'Pending' ? rawStatus : 'Active';
+          setCurrentUserStatus(nextStatus);
+          const rawQuota = Number(data.hoursQuota);
+          setUserHoursQuota(
+            Number.isFinite(rawQuota)
+              ? Math.max(0, Math.min(1000000, rawQuota))
+              : nextStatus === 'Pending'
+                ? 0
+                : 15
+          );
+          const rawPlan = data.plan;
+          setUserPlanTier(
+            rawPlan === 'Starter' || rawPlan === 'Growth' || rawPlan === 'Enterprise'
+              ? rawPlan
+              : 'Free'
           );
         },
         () => {
@@ -986,11 +1006,14 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       // Billing top-ups are disabled in unauthenticated demo previews to prevent credit inflation
       return;
     }
-    const nextTotal = Math.min(1000000, Math.max(0, Number((state.credits + hours).toFixed(1))));
+    const baseHours = isAdmin ? state.credits : (userHoursQuota ?? 0);
+    const nextTotal = Math.min(1000000, Math.max(0, Number((baseHours + hours).toFixed(1))));
     if (isAdmin) {
       void updateWorkspaceSettings({ synthesisHoursPool: nextTotal }).catch(() => {
         // Error handled inside updateWorkspaceSettings
       });
+    } else {
+      setUserHoursQuota(nextTotal);
     }
   };
 
@@ -1979,14 +2002,23 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
+  const effectiveCredits =
+    isDemoMode || !activeUid
+      ? state.credits
+      : isAdmin
+        ? state.credits
+        : (userHoursQuota ?? 0);
+
   return (
     <ResearchContext.Provider
       value={{
         ...state,
+        credits: effectiveCredits,
         mediaObjectUrls,
         isCloudSynced: isRealFirebaseUser,
         cloudError,
         currentUserStatus: isRealFirebaseUser ? currentUserStatus : 'Active',
+        currentUserPlan: isRealFirebaseUser ? (isAdmin ? 'Enterprise' : userPlanTier) : 'Free',
         addCredits,
         setSynthesisHoursPool,
         addProject,

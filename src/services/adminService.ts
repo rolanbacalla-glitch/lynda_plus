@@ -17,6 +17,7 @@ import {
 import type { User } from 'firebase/auth';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type { DataResidencyRegion } from '../contexts/ResearchContext';
+import { redeemVoucherWithServer, type StripeStatusReason } from './billingService';
 
 export type UserRole = 'Admin' | 'Editor' | 'Viewer';
 export type UserAccountStatus = 'Active' | 'Suspended' | 'Pending';
@@ -131,6 +132,7 @@ export interface McpServerRecord {
 export interface SystemIntegrationStatus {
   geminiConfigured: boolean;
   stripeConfigured: boolean;
+  stripeStatusReason?: StripeStatusReason;
   stripeWebhookConfigured: boolean;
   figmaConfigured: boolean;
   emailDeliveryConfigured?: boolean;
@@ -634,6 +636,111 @@ export async function deleteUserAccount(uid: string): Promise<void> {
   await deleteDoc(doc(db, 'userAccounts', uid));
 }
 
+export function getDefaultQuotaForPlan(
+  plan: UserPlanTier,
+  role: UserRole,
+  status: UserAccountStatus
+): number {
+  if (status === 'Pending') return 0;
+  if (role === 'Admin') return 100;
+  switch (plan) {
+    case 'Enterprise':
+      return 500;
+    case 'Growth':
+      return 120;
+    case 'Starter':
+      return 40;
+    case 'Free':
+    default:
+      return 15;
+  }
+}
+
+export async function resetUserHoursQuotaByAdmin(
+  user: Pick<
+    UserAccountRecord,
+    'uid' | 'email' | 'displayName' | 'role' | 'status' | 'plan' | 'workgroupId' | 'provider' | 'emailVerified'
+  >,
+  targetHours: number
+): Promise<number> {
+  const safeHours = Number(clampNum(targetHours, 0, 1000000).toFixed(1));
+  const ref = doc(db, 'userAccounts', user.uid);
+  const snap = await getDoc(ref);
+  if (snap.exists()) {
+    await updateDoc(ref, {
+      hoursQuota: safeHours,
+      updatedAt: serverTimestamp(),
+    });
+    return safeHours;
+  }
+
+  await setDoc(ref, {
+    uid: user.uid,
+    email: clampStr(user.email, 160) || 'member@lyndaplus.app',
+    displayName: clampStr(user.displayName, 120) || 'Workspace Member',
+    role: user.role,
+    status: user.status,
+    plan: user.plan,
+    workgroupId: clampStr(user.workgroupId || '', 128),
+    provider: clampStr(user.provider || 'password', 40),
+    emailVerified: Boolean(user.emailVerified),
+    hoursQuota: safeHours,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  return safeHours;
+}
+
+export async function resetAllActiveUsersQuotasByAdmin(
+  users: UserAccountRecord[],
+  mode: 'plan_default' | 'zero'
+): Promise<number> {
+  const targets = users.filter((u) => u.status === 'Active');
+  if (targets.length === 0) return 0;
+
+  let updatedCount = 0;
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < targets.length; i += CHUNK_SIZE) {
+    const chunk = targets.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    for (const user of chunk) {
+      const nextQuota =
+        mode === 'zero'
+          ? 0
+          : getDefaultQuotaForPlan(user.plan, user.role, user.status);
+      const ref = doc(db, 'userAccounts', user.uid);
+      if (user.emailVerified || user.provider !== 'firebase-auth') {
+        batch.set(
+          ref,
+          {
+            uid: user.uid,
+            email: clampStr(user.email, 160) || 'member@lyndaplus.app',
+            displayName: clampStr(user.displayName, 120) || 'Workspace Member',
+            role: user.role,
+            status: user.status,
+            plan: user.plan,
+            workgroupId: clampStr(user.workgroupId || '', 128),
+            provider: clampStr(user.provider || 'password', 40),
+            emailVerified: Boolean(user.emailVerified),
+            hoursQuota: nextQuota,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      } else {
+        batch.update(ref, {
+          hoursQuota: nextQuota,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      updatedCount += 1;
+    }
+    await batch.commit();
+  }
+  return updatedCount;
+}
+
 export interface AuthDirectoryUser {
   uid: string;
   email: string;
@@ -1003,11 +1110,31 @@ export async function redeemVoucherCode(rawCode: string): Promise<{
   rewardType: VoucherRewardType;
   rewardValue: number;
   description: string;
+  serverCredited?: boolean;
 }> {
   const code = normalizeVoucherCode(rawCode);
   if (code.length < 3) {
     throw new Error('Enter a valid voucher code.');
   }
+
+  try {
+    const serverRes = await redeemVoucherWithServer(code);
+    if (serverRes.serverHandled && serverRes.code) {
+      return {
+        code: serverRes.code,
+        rewardType: (serverRes.rewardType as VoucherRewardType) || 'Hours',
+        rewardValue: Number(serverRes.rewardValue ?? 0),
+        description: String(serverRes.description || ''),
+        serverCredited: Boolean(serverRes.serverCredited),
+      };
+    }
+  } catch (err) {
+    // Re-throw explicit voucher validation errors (not found, expired, paused, exhausted, unverified)
+    if (err instanceof Error && !err.message.includes('Failed to fetch')) {
+      throw err;
+    }
+  }
+
   const ref = doc(db, 'vouchers', code);
   const snap = await getDoc(ref);
   if (!snap.exists()) {
@@ -1040,6 +1167,7 @@ export async function redeemVoucherCode(rawCode: string): Promise<{
     rewardType: (data.rewardType as VoucherRewardType) || 'Hours',
     rewardValue: Number(data.rewardValue ?? 0),
     description: String(data.description || ''),
+    serverCredited: false,
   };
 }
 

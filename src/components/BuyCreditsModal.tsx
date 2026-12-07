@@ -11,7 +11,12 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
-import { createCheckoutSession, openBillingPortal } from '../services/billingService';
+import {
+  createCheckoutSession,
+  fetchBillingStatus,
+  openBillingPortal,
+  type BillingStatusResult,
+} from '../services/billingService';
 import { normalizeVoucherCode, redeemVoucherCode } from '../services/adminService';
 
 interface BuyCreditsModalProps {
@@ -93,6 +98,7 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
   const [redeemingVoucher, setRedeemingVoucher] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [billingStatus, setBillingStatus] = useState<BillingStatusResult | null>(null);
 
   const displayedOwnerPool = ownerPoolDraft ?? currentHours.toFixed(1);
 
@@ -103,6 +109,21 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
+
+  useEffect(() => {
+    if (isDemoMode || isRootAdmin) return;
+    let cancelled = false;
+    void fetchBillingStatus()
+      .then((res) => {
+        if (!cancelled) setBillingStatus(res);
+      })
+      .catch(() => {
+        // Non-blocking check
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isDemoMode, isRootAdmin]);
 
   const isBusy = busyPackId !== null || isPortalLoading || redeemingVoucher || isOwnerUpdating;
 
@@ -165,9 +186,11 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
       const result = await redeemVoucherCode(voucherInput);
       setVoucherInput('');
       if (result.rewardType === 'Hours') {
-        onPurchase(result.rewardValue);
+        if (!result.serverCredited) {
+          onPurchase(result.rewardValue);
+        }
         setStatusMessage(
-          `Voucher ${result.code} applied! +${result.rewardValue} synthesis hours added to your workspace.`
+          `Voucher ${result.code} applied! +${result.rewardValue} synthesis hours added to your account.`
         );
       } else if (result.rewardType === 'PercentOff') {
         setStatusMessage(
@@ -192,6 +215,13 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
     if (isDemoMode) {
       setErrorMessage(
         'Billing and credit top-ups are disabled in Demo Preview (12.4h sandbox pool resets on exit).'
+      );
+      return;
+    }
+    if (billingStatus && !billingStatus.stripeConfigured) {
+      setErrorMessage(
+        billingStatus.stripeMessage ||
+          'Live card checkout is unavailable until STRIPE_SECRET_KEY (sk_test_... or sk_live_...) is set in Environment Secrets.'
       );
       return;
     }
@@ -443,6 +473,19 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
                     <Cloud className="w-3.5 h-3.5" />
                     <span>Sign in with Google</span>
                   </button>
+                </div>
+              )}
+
+              {!isDemoMode && billingStatus && !billingStatus.stripeConfigured && (
+                <div
+                  role="status"
+                  className="rounded-[var(--sys-radius-md)] bg-[var(--sys-warning-bg)] border border-[var(--sys-warning-fg)]/40 px-4 py-3 text-xs text-[var(--sys-warning-fg)] flex items-start gap-2.5"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="space-y-0.5">
+                    <p className="font-semibold">Card Checkout Not Ready Yet</p>
+                    <p>{billingStatus.stripeMessage}</p>
+                  </div>
                 </div>
               )}
 
