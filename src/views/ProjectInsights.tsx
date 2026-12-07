@@ -51,6 +51,8 @@ import {
   isSafeStimulusImageUrl,
 } from '../services/stimulusImageService';
 import { ASSETS, mockThemes, type InsightItem } from '../data/mockData';
+import { METHOD_PLAYBOOK } from '../data/methodPlaybook';
+import { auditResearchQuestion } from '../data/biasAnalyzer';
 
 const HIGHLIGHT_REEL_VIDEO_URL = `${import.meta.env.BASE_URL}samples/ux-highlight-reel.mp4`;
 
@@ -1517,45 +1519,83 @@ const ProjectInsights: React.FC = () => {
                 }
               };
 
+              const playbook = METHOD_PLAYBOOK[project.method];
+              const exceedsRecommended = currentQuestions.length > playbook.fatigueWarningThreshold;
+
               return (
                 <>
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-base font-bold text-[var(--sys-on-surface)]">
-                      Study Questionnaire
-                    </h2>
+                    <div>
+                      <h2 className="text-base font-bold text-[var(--sys-on-surface)]">
+                        {project.method === 'Moderated Interview'
+                          ? 'Discussion Guide'
+                          : 'Study Questionnaire'}
+                      </h2>
+                      <p className="text-[11px] text-[var(--sys-on-surface-tertiary)]">
+                        {project.method} · Recommended {playbook.recommendedMinQuestions}–
+                        {playbook.recommendedMaxQuestions} prompts
+                      </p>
+                    </div>
                     <span className="text-xs font-mono font-semibold text-[var(--sys-on-surface-tertiary)] tabular-nums">
                       {currentQuestions.length}{' '}
                       {currentQuestions.length === 1 ? 'question' : 'questions'}
                     </span>
                   </div>
 
+                  {exceedsRecommended && (
+                    <p
+                      className="text-[11px] px-2.5 py-2 rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)] leading-relaxed"
+                      style={{ backgroundColor: 'var(--sys-warning-bg)', color: 'var(--sys-warning-fg)' }}
+                    >
+                      {playbook.fatigueWarningText}
+                    </p>
+                  )}
+
                   <ol className="space-y-2 text-xs">
-                    {currentQuestions.map((qText, idx) => (
-                      <li
-                        key={idx}
-                        className="flex items-start justify-between gap-2 p-2.5 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)]"
-                      >
-                        <div className="min-w-0">
-                          <span className="font-mono font-semibold text-[var(--sys-primary)] mr-1.5">
-                            Q{idx + 1}.
-                          </span>
-                          <span className="text-[var(--sys-on-surface)] leading-relaxed">
-                            {qText}
-                          </span>
-                        </div>
-                        {currentQuestions.length > 1 && (
-                          <button
-                            type="button"
-                            disabled={savingQuestions}
-                            onClick={() => void handleRemoveStudyQuestion(idx)}
-                            aria-label={`Remove question ${idx + 1}`}
-                            className="p-1 text-[var(--sys-danger-fg)] hover:opacity-75 cursor-pointer shrink-0 disabled:opacity-40"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </li>
-                    ))}
+                    {currentQuestions.map((qText, idx) => {
+                      const qAudit = auditResearchQuestion(qText, project.method);
+                      return (
+                        <li
+                          key={idx}
+                          className="flex items-start justify-between gap-2 p-2.5 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)]"
+                        >
+                          <div className="min-w-0 space-y-1">
+                            <div>
+                              <span className="font-mono font-semibold text-[var(--sys-primary)] mr-1.5">
+                                Q{idx + 1}.
+                              </span>
+                              <span className="text-[var(--sys-on-surface)] leading-relaxed">
+                                {qText}
+                              </span>
+                            </div>
+                            <p
+                              className="text-[10px] font-mono tabular-nums"
+                              style={{
+                                color:
+                                  qAudit.status === 'biased'
+                                    ? 'var(--sys-danger-fg)'
+                                    : qAudit.status === 'warning'
+                                    ? 'var(--sys-warning-fg)'
+                                    : 'var(--sys-success-fg)',
+                              }}
+                            >
+                              Neutrality {qAudit.score}/100 · {qAudit.category}
+                            </p>
+                          </div>
+                          {currentQuestions.length > 1 && (
+                            <button
+                              type="button"
+                              disabled={savingQuestions}
+                              onClick={() => void handleRemoveStudyQuestion(idx)}
+                              aria-label={`Remove question ${idx + 1}`}
+                              className="p-1 text-[var(--sys-danger-fg)] hover:opacity-75 cursor-pointer shrink-0 disabled:opacity-40"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ol>
 
                   <div className="flex items-center gap-2">
@@ -1708,7 +1748,8 @@ const ProjectInsights: React.FC = () => {
                         #{idx + 1}
                       </div>
                     ))
-                  : CLICK_HOTSPOTS.map((spot) => (
+                  : isDemoMode && project.id === '2'
+                  ? CLICK_HOTSPOTS.map((spot) => (
                       <div
                         key={spot.id}
                         style={{ left: `${spot.x}%`, top: `${spot.y}%` }}
@@ -1717,12 +1758,13 @@ const ProjectInsights: React.FC = () => {
                       >
                         {spot.pct}
                       </div>
-                    )))}
+                    ))
+                  : null)}
             </div>
 
-            <ul className="space-y-2 text-xs tabular-nums">
-              {liveClickPins.length > 0 ? (
-                liveClickPins.slice(0, 6).map((pin, idx) => (
+            {liveClickPins.length > 0 ? (
+              <ul className="space-y-2 text-xs tabular-nums">
+                {liveClickPins.slice(0, 6).map((pin, idx) => (
                   <li
                     key={pin.id}
                     className="flex items-center justify-between py-1.5 border-b border-[var(--sys-outline-variant)] last:border-b-0"
@@ -1734,9 +1776,11 @@ const ProjectInsights: React.FC = () => {
                       {pin.clickX}%, {pin.clickY}%
                     </span>
                   </li>
-                ))
-              ) : (
-                CLICK_HOTSPOTS.map((spot) => (
+                ))}
+              </ul>
+            ) : isDemoMode && project.id === '2' ? (
+              <ul className="space-y-2 text-xs tabular-nums">
+                {CLICK_HOTSPOTS.map((spot) => (
                   <li
                     key={spot.id}
                     className="flex items-center justify-between py-1.5 border-b border-[var(--sys-outline-variant)] last:border-b-0"
@@ -1746,9 +1790,15 @@ const ProjectInsights: React.FC = () => {
                       {spot.pct}
                     </span>
                   </li>
-                ))
-              )}
-            </ul>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-[var(--sys-on-surface-tertiary)] leading-relaxed">
+                {project.method === 'First-Click Test'
+                  ? `No live clicks recorded yet. Share /s/${project.id} to capture real participant click pins and time-to-first-click.`
+                  : `Showing attached visual stimulus for this ${project.method}. Live click pins appear automatically if participants submit First-Click coordinates.`}
+              </p>
+            )}
           </section>
 
           {/* Figma Prototype Link & Frame Importer */}

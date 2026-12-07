@@ -10,6 +10,7 @@ import DashboardLayout from './layouts/DashboardLayout';
 import Login from './views/Login';
 import PublicStudyRunner from './views/PublicStudyRunner';
 
+const AuthAction = lazy(() => import('./views/AuthAction'));
 const ProjectList = lazy(() => import('./views/ProjectList'));
 const ProjectCreationWizard = lazy(() => import('./views/ProjectCreationWizard'));
 const ParticipantPanel = lazy(() => import('./views/ParticipantPanel'));
@@ -94,6 +95,7 @@ const AppRouter: React.FC = () => {
                 <Routes>
                   <Route path="/" element={<App />} />
                   <Route path="/login" element={<Login />} />
+                  <Route path="/auth/action" element={<AuthAction />} />
                   <Route path="/s/:studyId" element={<PublicStudyRunner />} />
                   <Route
                     path="/dashboard"

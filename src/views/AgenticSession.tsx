@@ -4,8 +4,10 @@ import {
   ArrowLeft,
   Camera,
   CameraOff,
+  Check,
   Eye,
   EyeOff,
+  ListChecks,
   Loader2,
   Mic,
   MicOff,
@@ -19,6 +21,7 @@ import BiasPanel from '../components/BiasPanel';
 import { useResearch } from '../contexts/ResearchContext';
 import { useAuth } from '../hooks/useAuth';
 import { ASSETS } from '../data/mockData';
+import { METHOD_PLAYBOOK } from '../data/methodPlaybook';
 import {
   suggestNeutralFollowUp,
   synthesizeTranscript,
@@ -101,6 +104,7 @@ const AgenticSession: React.FC = () => {
   const [showPrivacyShield, setShowPrivacyShield] = useState(true);
   const [elapsedSeconds, setElapsedSeconds] = useState(765); // 12:45
   const [transcript, setTranscript] = useState<TranscriptEntry[]>(INITIAL_TRANSCRIPT);
+  const [askedGuideIndices, setAskedGuideIndices] = useState<Record<number, boolean>>({});
   const [suggestionIdx, setSuggestionIdx] = useState(0);
   const [aiFollowUp, setAiFollowUp] = useState<{
     suggestion: string;
@@ -177,14 +181,30 @@ const AgenticSession: React.FC = () => {
     return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
   }, []);
 
+  const discussionGuide = useMemo(() => {
+    if (!project) return [];
+    const list =
+      project.questions && project.questions.length > 0
+        ? project.questions.map((q) => q.trim()).filter(Boolean)
+        : project.primaryQuestion?.trim()
+        ? [project.primaryQuestion.trim()]
+        : [];
+    return list;
+  }, [project]);
+
+  const methodProbes = useMemo(() => {
+    if (!project) return SUGGESTED_FOLLOWUPS;
+    return METHOD_PLAYBOOK[project.method]?.moderatorProbes || SUGGESTED_FOLLOWUPS;
+  }, [project]);
+
   const currentSuggestion =
-    aiFollowUp?.suggestion || SUGGESTED_FOLLOWUPS[suggestionIdx % SUGGESTED_FOLLOWUPS.length];
+    aiFollowUp?.suggestion || methodProbes[suggestionIdx % methodProbes.length];
 
   const liveBiasPrompts = useMemo(() => {
     const list: Array<{ id: string; text: string }> = [];
-    if (project?.primaryQuestion?.trim()) {
-      list.push({ id: `study-primary-${project.id}`, text: project.primaryQuestion.trim() });
-    }
+    discussionGuide.slice(0, 6).forEach((qText, idx) => {
+      list.push({ id: `study-q-${project?.id || 'p'}-${idx}`, text: qText });
+    });
     const recentModerator = transcript
       .filter((entry) => entry.speaker === 'Moderator')
       .slice(-2);
@@ -192,7 +212,7 @@ const AgenticSession: React.FC = () => {
       list.push({ id: entry.id, text: entry.text });
     }
     return list;
-  }, [project, transcript]);
+  }, [project, discussionGuide, transcript]);
 
   const stimulusSrc = useMemo(() => {
     const raw = project?.stimulusImageUrl;
@@ -288,6 +308,20 @@ const AgenticSession: React.FC = () => {
     setSuggestionIdx((i) => i + 1);
   };
 
+  const handleAskGuideQuestion = (index: number, questionText: string) => {
+    setTranscript((prev) => [
+      ...prev,
+      {
+        id: `tr-guide-${Date.now()}-${index}`,
+        speaker: 'Moderator',
+        time: formatTimer(elapsedSeconds),
+        text: questionText,
+        note: `Discussion Guide Q${index + 1}`,
+      },
+    ]);
+    setAskedGuideIndices((prev) => ({ ...prev, [index]: true }));
+  };
+
   const handleSuggestWithGemini = async () => {
     if (!project) return;
     if (isDemoMode) {
@@ -305,6 +339,7 @@ const AgenticSession: React.FC = () => {
         studyName: project.name,
         studyObjective: project.objective,
         transcript: recentTranscript,
+        questions: discussionGuide,
       });
       setAiFollowUp(res);
     } catch (err) {
@@ -506,7 +541,7 @@ const AgenticSession: React.FC = () => {
               src={stimulusSrc}
               alt={`${project.name} stimulus`}
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover opacity-90"
+              className="w-full h-full object-contain opacity-95"
             />
             {showPrivacyShield && <PrivacyOverlay />}
 
@@ -627,8 +662,69 @@ const AgenticSession: React.FC = () => {
           </section>
         </div>
 
-        {/* Right: Co-Pilot Follow-up & Bias Audit Panel */}
+        {/* Right: Discussion Guide, Co-Pilot Follow-up & Bias Audit Panel */}
         <div className="lg:col-span-4 space-y-6">
+          {discussionGuide.length > 0 && (
+            <section className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-5 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[var(--sys-on-surface)] inline-flex items-center gap-2">
+                  <ListChecks className="w-4 h-4 text-[var(--sys-primary)]" />
+                  <span>Discussion Guide</span>
+                </h3>
+                <span className="text-[11px] font-mono font-semibold text-[var(--sys-on-surface-tertiary)] tabular-nums">
+                  {Object.values(askedGuideIndices).filter(Boolean).length}/{discussionGuide.length} asked
+                </span>
+              </div>
+              <ol className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                {discussionGuide.map((qText, idx) => {
+                  const isAsked = Boolean(askedGuideIndices[idx]);
+                  return (
+                    <li
+                      key={idx}
+                      className={`p-2.5 rounded-[var(--sys-radius-sm)] border text-xs space-y-2 transition-colors ${
+                        isAsked
+                          ? 'bg-[var(--sys-surface-low)] border-[var(--sys-outline-variant)] opacity-75'
+                          : 'bg-[var(--sys-surface-lowest)] border-[var(--sys-outline-variant)]'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAskedGuideIndices((prev) => ({ ...prev, [idx]: !prev[idx] }))
+                          }
+                          aria-label={isAsked ? `Mark Q${idx + 1} unasked` : `Mark Q${idx + 1} asked`}
+                          className={`mt-0.5 w-4 h-4 rounded-[3px] border flex items-center justify-center shrink-0 cursor-pointer ${
+                            isAsked
+                              ? 'bg-[var(--sys-primary)] border-[var(--sys-primary)] text-white'
+                              : 'border-[var(--sys-outline)] bg-transparent'
+                          }`}
+                        >
+                          {isAsked && <Check className="w-3 h-3" />}
+                        </button>
+                        <p className={`flex-1 leading-relaxed ${isAsked ? 'line-through text-[var(--sys-on-surface-tertiary)]' : 'text-[var(--sys-on-surface)]'}`}>
+                          <span className="font-mono font-semibold text-[var(--sys-primary)] mr-1">
+                            Q{idx + 1}.
+                          </span>
+                          {qText}
+                        </p>
+                      </div>
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => handleAskGuideQuestion(idx, qText)}
+                          className="text-[11px] font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
+                        >
+                          {isAsked ? 'Ask again' : 'Ask & log in transcript'}
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
+          )}
+
           <section className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-[var(--sys-on-surface)] inline-flex items-center gap-2">

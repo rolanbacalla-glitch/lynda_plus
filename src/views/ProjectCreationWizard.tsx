@@ -37,13 +37,7 @@ import {
   isSafeStimulusImageUrl,
 } from '../services/stimulusImageService';
 import SpellCheckField from '../components/SpellCheckField';
-
-const METHODS: { value: StudyMethod; desc: string }[] = [
-  { value: 'Moderated Interview', desc: 'Live video session with Privacy Shield and transcript guidance.' },
-  { value: 'First-Click Test', desc: 'Measure navigation accuracy and first-click coordinates on mockups.' },
-  { value: 'Five-Second Test', desc: 'Timed first-impression recall to test messaging and visual hierarchy.' },
-  { value: 'Usability Study', desc: 'Multi-task walkthrough combining screen behaviour and open feedback.' },
-];
+import { METHOD_PLAYBOOK, ORDERED_METHODS } from '../data/methodPlaybook';
 
 interface DraftQuestion {
   id: string;
@@ -51,12 +45,6 @@ interface DraftQuestion {
 }
 
 const MAX_QUESTIONS = 50;
-
-const QUICK_QUESTION_TEMPLATES = [
-  'Walk me through what you expected to happen at this step.',
-  'Was anything unclear, missing, or surprising on this screen?',
-  'How would you explain this feature to a colleague in one sentence?',
-];
 
 const ProjectCreationWizard: React.FC = () => {
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -107,13 +95,15 @@ const ProjectCreationWizard: React.FC = () => {
   const { isDemoMode, currentUser } = useAuth();
   const navigate = useNavigate();
 
+  const playbook = METHOD_PLAYBOOK[method];
+
   const questionAudits = useMemo(
     () =>
       questions.map((item) => ({
         item,
-        audit: auditResearchQuestion(item.text),
+        audit: auditResearchQuestion(item.text, method),
       })),
-    [questions]
+    [questions, method]
   );
 
   const nonEmptyQuestions = useMemo(
@@ -175,6 +165,17 @@ const ProjectCreationWizard: React.FC = () => {
       next.splice(target, 0, moved);
       return next;
     });
+  };
+
+  const handleLoadStarterScript = () => {
+    const starter = playbook.starterScript.slice(0, MAX_QUESTIONS);
+    const created: DraftQuestion[] = starter.map((text) => ({
+      id: `q-${nextQuestionIdRef.current++}`,
+      text,
+    }));
+    setQuestions(created);
+    setGeminiFindingsById({});
+    setGeminiAuditError(null);
   };
 
   const activeStimulusPreview =
@@ -291,8 +292,8 @@ const ProjectCreationWizard: React.FC = () => {
 
         <ol className="grid grid-cols-3 gap-3">
           {[
-            { num: 1 as const, label: '01. Objective & Bias Audit' },
-            { num: 2 as const, label: '02. Method & Guardrails' },
+            { num: 1 as const, label: '01. Method & Script' },
+            { num: 2 as const, label: '02. Stimulus & Guardrails' },
             { num: 3 as const, label: '03. Target & Launch' },
           ].map((s) => {
             const isCurrent = step === s.num;
@@ -337,6 +338,84 @@ const ProjectCreationWizard: React.FC = () => {
             </button>
           </div>
 
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[var(--sys-on-surface-secondary)]">
+                Research Methodology
+              </span>
+              <span className="text-[11px] text-[var(--sys-on-surface-tertiary)]">
+                Select your method first so templates, timing, and bias checks adapt automatically.
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {ORDERED_METHODS.map((m) => {
+                const entry = METHOD_PLAYBOOK[m];
+                const active = method === m;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setMethod(m)}
+                    className={`text-left p-3.5 rounded-[var(--sys-radius-md)] border transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[var(--sys-primary-container)] border-[var(--sys-primary)] text-[var(--sys-on-primary-container)]'
+                        : 'bg-[var(--sys-surface-low)] border-[var(--sys-outline-variant)] text-[var(--sys-on-surface)] hover:border-[var(--sys-outline)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-semibold">{entry.method}</p>
+                      <span className="text-[10px] font-mono opacity-75 tabular-nums">
+                        {entry.recommendedMinQuestions}–{entry.recommendedMaxQuestions} Qs ideal
+                      </span>
+                    </div>
+                    <p className="text-xs opacity-80 mt-1 leading-relaxed">{entry.shortDesc}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="p-3.5 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-1.5 text-xs">
+              <p className="font-semibold text-[var(--sys-on-surface)]">
+                How {playbook.method} runs for participants
+              </p>
+              <p className="text-[var(--sys-on-surface-secondary)] leading-relaxed">
+                {playbook.participantFlowSummary}
+              </p>
+              <p className="text-[var(--sys-on-surface-tertiary)] leading-relaxed">
+                Best practice: {playbook.composerGuidance}
+              </p>
+            </div>
+
+            {method === 'Five-Second Test' && (
+              <div className="p-3.5 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold text-[var(--sys-on-surface)]">
+                    Visual Exposure Duration
+                  </p>
+                  <p className="text-[11px] text-[var(--sys-on-surface-tertiary)]">
+                    Stimulus hides automatically once the countdown finishes.
+                  </p>
+                </div>
+                <div className="flex gap-1.5">
+                  {[3, 5, 8, 10].map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => setExposureSeconds(sec)}
+                      className={`px-3 py-1.5 text-xs font-mono font-semibold rounded-[var(--sys-radius-xs)] border cursor-pointer ${
+                        exposureSeconds === sec
+                          ? 'bg-[var(--sys-primary)] text-[var(--sys-on-primary)] border-[var(--sys-primary)]'
+                          : 'bg-[var(--sys-surface-lowest)] text-[var(--sys-on-surface-secondary)] border-[var(--sys-outline-variant)]'
+                      }`}
+                    >
+                      {sec}s
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="space-y-1.5">
             <label
               htmlFor="study-name"
@@ -373,10 +452,10 @@ const ProjectCreationWizard: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span className="text-xs font-semibold text-[var(--sys-on-surface-secondary)]">
-                  Questionnaire Prompts ({questions.length})
+                  Questionnaire Prompts ({questions.length}) · Recommended {playbook.recommendedMinQuestions}–{playbook.recommendedMaxQuestions} for {playbook.method}
                 </span>
                 <p className="text-[11px] text-[var(--sys-on-surface-tertiary)] mt-0.5">
-                  Add as many questions as you need. Question 1 serves as your primary prompt and every question is shown to participants in order.
+                  Add up to {MAX_QUESTIONS} ordered questions. Every prompt is checked live for leading bias and method fit.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
@@ -399,7 +478,8 @@ const ProjectCreationWizard: React.FC = () => {
                     setGeminiAuditError(null);
                     try {
                       const findings = await auditQuestionsWithGemini(
-                        auditable.map((q) => q.text.trim())
+                        auditable.map((q) => q.text.trim()),
+                        method
                       );
                       if (findings.length > 0) {
                         const mapped: Record<string, GeminiBiasFinding> = {};
@@ -460,6 +540,17 @@ const ProjectCreationWizard: React.FC = () => {
               </p>
             )}
 
+            {nonEmptyQuestions.length > playbook.fatigueWarningThreshold && (
+              <div
+                role="status"
+                className="p-3 rounded-[var(--sys-radius-md)] border border-[var(--sys-outline-variant)] flex items-start gap-2 text-xs"
+                style={{ backgroundColor: 'var(--sys-warning-bg)', color: 'var(--sys-warning-fg)' }}
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{playbook.fatigueWarningText}</span>
+              </div>
+            )}
+
             <div className="space-y-4">
               {questionAudits.map(({ item, audit: qAudit }, index) => {
                 const gFinding = geminiFindingsById[item.id];
@@ -478,7 +569,7 @@ const ProjectCreationWizard: React.FC = () => {
                           htmlFor={`study-question-${item.id}`}
                           className="text-xs font-bold text-[var(--sys-on-surface)]"
                         >
-                          Question {index + 1}
+                          {isFirst ? playbook.primaryQuestionLabel : `Question ${index + 1}`}
                         </label>
                         {isFirst && (
                           <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-[var(--sys-radius-xs)] bg-[var(--sys-primary-container)] text-[var(--sys-on-primary-container)]">
@@ -547,8 +638,8 @@ const ProjectCreationWizard: React.FC = () => {
                       autoCorrectEnabled={autoCorrect}
                       placeholder={
                         isFirst
-                          ? 'Write your primary participant question...'
-                          : `Write question ${index + 1}...`
+                          ? playbook.primaryQuestionPlaceholder
+                          : `${playbook.followUpPlaceholderPrefix} ${index + 1}...`
                       }
                     />
 
@@ -663,26 +754,36 @@ const ProjectCreationWizard: React.FC = () => {
 
             {/* Add Question Controls */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <button
-                type="button"
-                disabled={questions.length >= MAX_QUESTIONS}
-                onClick={() => handleAddQuestion()}
-                className="inline-flex items-center gap-2 min-h-[38px] px-4 py-2 text-xs font-semibold sys-btn-primary cursor-pointer disabled:opacity-40"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add Question</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={questions.length >= MAX_QUESTIONS}
+                  onClick={() => handleAddQuestion()}
+                  className="inline-flex items-center gap-2 min-h-[38px] px-4 py-2 text-xs font-semibold sys-btn-primary cursor-pointer disabled:opacity-40"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add Question</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLoadStarterScript}
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-2 text-xs font-semibold sys-btn-secondary cursor-pointer"
+                >
+                  <Wand2 className="w-3.5 h-3.5 text-[var(--sys-primary)]" />
+                  <span>Load {playbook.method} Starter ({playbook.starterScript.length} Qs)</span>
+                </button>
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[11px] text-[var(--sys-on-surface-tertiary)]">Quick add:</span>
-                {QUICK_QUESTION_TEMPLATES.map((tpl, i) => (
+                {playbook.quickTemplates.map((tpl) => (
                   <button
-                    key={i}
+                    key={tpl.label}
                     type="button"
                     disabled={questions.length >= MAX_QUESTIONS}
-                    onClick={() => handleAddQuestion(tpl)}
+                    onClick={() => handleAddQuestion(tpl.prompt)}
                     className="px-2.5 py-1 text-[11px] font-medium rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-low)] text-[var(--sys-on-surface-secondary)] hover:border-[var(--sys-outline)] hover:text-[var(--sys-on-surface)] cursor-pointer disabled:opacity-40"
                   >
-                    + {i === 0 ? 'Expectation probe' : i === 1 ? 'Friction check' : 'Comprehension check'}
+                    + {tpl.label}
                   </button>
                 ))}
               </div>
@@ -702,40 +803,32 @@ const ProjectCreationWizard: React.FC = () => {
               onClick={() => setStep(2)}
               className="inline-flex items-center gap-2 min-h-[40px] px-5 py-2 text-xs sys-btn-primary cursor-pointer"
             >
-              <span>Continue to Method</span>
+              <span>Continue to Stimulus &amp; Guardrails</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
       )}
 
-      {/* Step 2: Methodology & Guardrails */}
+      {/* Step 2: Stimulus & Guardrails */}
       {step === 2 && (
         <div className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 md:p-8 space-y-6">
-          <div className="space-y-3">
-            <p className="text-xs font-semibold text-[var(--sys-on-surface-secondary)]">
-              Select Primary Methodology
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {METHODS.map((item) => {
-                const active = method === item.value;
-                return (
-                  <button
-                    key={item.value}
-                    type="button"
-                    onClick={() => setMethod(item.value)}
-                    className={`text-left p-4 rounded-[var(--sys-radius-md)] border transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-[var(--sys-primary-container)] border-[var(--sys-primary)] text-[var(--sys-on-primary-container)]'
-                        : 'bg-[var(--sys-surface-low)] border-[var(--sys-outline-variant)] text-[var(--sys-on-surface)] hover:border-[var(--sys-outline)]'
-                    }`}
-                  >
-                    <p className="text-sm font-semibold">{item.value}</p>
-                    <p className="text-xs opacity-80 mt-1 leading-relaxed">{item.desc}</p>
-                  </button>
-                );
-              })}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--sys-outline-variant)]">
+            <div>
+              <p className="text-xs font-semibold text-[var(--sys-on-surface-secondary)]">
+                Selected Methodology: <span className="text-[var(--sys-on-surface)]">{method}</span>
+              </p>
+              <p className="text-[11px] text-[var(--sys-on-surface-tertiary)] mt-0.5">
+                {playbook.bestFor}
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={() => setStep(1)}
+              className="text-xs font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
+            >
+              Change method or script
+            </button>
           </div>
 
           {method === 'Five-Second Test' && (

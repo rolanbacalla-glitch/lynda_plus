@@ -1,3 +1,5 @@
+import type { StudyMethod } from './mockData';
+
 export interface BiasAuditResult {
   status: 'neutral' | 'warning' | 'biased';
   score: number;
@@ -73,14 +75,15 @@ const BIAS_RULES: BiasRule[] = [
   },
 ];
 
-export function auditResearchQuestion(input: string): BiasAuditResult {
+export function auditResearchQuestion(input: string, method?: StudyMethod): BiasAuditResult {
   const trimmed = input.trim();
   if (trimmed.length < 8) {
     return {
       status: 'neutral',
       score: 100,
       category: 'Awaiting Input',
-      explanation: 'Enter a full research question to check for leading phrasing, priming, or hypothetical bias.',
+      explanation:
+        'Enter a full research question to check for leading phrasing, priming, double-barrelled prompts, or method fit.',
     };
   }
 
@@ -96,6 +99,65 @@ export function auditResearchQuestion(input: string): BiasAuditResult {
         suggestion: rule.rewrite(trimmed),
       };
     }
+  }
+
+  // Method-specific check: First-Click UI Label Leakage (directive instead of user goal)
+  if (method === 'First-Click Test') {
+    const uiDirectiveMatch = trimmed.match(
+      /\b(click(?:\s+on)?\s+the\s+["'“]?[a-z0-9\s-]{2,28}["'”]?\s+(?:button|link|tab|icon|menu))\b/i
+    );
+    if (uiDirectiveMatch) {
+      return {
+        status: 'biased',
+        score: 48,
+        category: 'First-Click Directive Leakage',
+        matchedPhrase: uiDirectiveMatch[0],
+        explanation:
+          'Naming the exact UI control turns a navigation test into a visual word-search. Describe the participant’s goal instead.',
+        suggestion:
+          'Where would you click first if you wanted to accomplish this goal on the screen?',
+      };
+    }
+  }
+
+  // Method-specific check: Five-Second deep workflow question
+  if (method === 'Five-Second Test') {
+    const workflowMatch = trimmed.match(
+      /\b(walk me through|step by step|complete the checkout|from start to finish|fill out the form)\b/i
+    );
+    if (workflowMatch) {
+      return {
+        status: 'warning',
+        score: 68,
+        category: 'Five-Second Scope Mismatch',
+        matchedPhrase: workflowMatch[0],
+        explanation:
+          'Five-second tests measure immediate first impressions and recall after a brief flash—not multi-step task completion.',
+        suggestion: 'Based on what you just saw, what is the main purpose of this screen and what stood out first?',
+      };
+    }
+  }
+
+  // Double-barrelled question check (multiple '?' or dual evaluative clauses)
+  const questionMarkCount = (trimmed.match(/\?/g) || []).length;
+  const doubleBarrelMatch =
+    questionMarkCount >= 2
+      ? trimmed.split('?')[0] + '?'
+      : trimmed.match(
+          /\b(?:how|what)\s+[^?.,]{4,40}\s+and\s+(?:how|what|why|whether|did|do|was|were)\b/i
+        )?.[0];
+  if (doubleBarrelMatch) {
+    return {
+      status: 'warning',
+      score: 72,
+      category: 'Double-Barrelled Question',
+      matchedPhrase: doubleBarrelMatch.slice(0, 60),
+      explanation:
+        'Combining two separate questions into one prompt makes answers ambiguous. Split this into two separate questions using "+ Add Question".',
+      suggestion: trimmed.includes('?')
+        ? `${trimmed.split('?')[0].trim()}?`
+        : trimmed.split(/\s+and\s+/i)[0].trim().replace(/[.,;]?$/, '?'),
+    };
   }
 
   // Check for closed yes/no opener

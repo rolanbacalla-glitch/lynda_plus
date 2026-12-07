@@ -1,4 +1,4 @@
-import type { SessionChapter, ThemeMetric } from '../data/mockData';
+import type { SessionChapter, StudyMethod, ThemeMetric } from '../data/mockData';
 import { scrubPii } from '../utils/piiScrubber';
 
 export interface GeminiBiasFinding {
@@ -46,19 +46,21 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
 }
 
 export async function auditQuestionsWithGemini(
-  questions: string[]
+  questions: string[],
+  method?: StudyMethod
 ): Promise<GeminiBiasFinding[]> {
   const cleaned = questions
     .map((q) => scrubPii(q.trim()).scrubbed)
     .filter((q) => q.length > 0)
-    .slice(0, 20);
+    .slice(0, 50);
 
   if (cleaned.length === 0) {
-    throw new Error('Enter at least one interview question to audit.');
+    throw new Error('Enter at least one research question to audit.');
   }
 
   const data = await postJson<{ findings?: GeminiBiasFinding[] }>('/api/bias-audit', {
     questions: cleaned,
+    method,
   });
 
   return Array.isArray(data.findings) ? data.findings : [];
@@ -68,14 +70,22 @@ export async function suggestNeutralFollowUp(input: {
   studyName: string;
   studyObjective?: string;
   transcript: string;
+  questions?: string[];
 }): Promise<GeminiFollowUpSuggestion> {
   const cleanTranscript = scrubPii(input.transcript).scrubbed;
   const cleanObjective = input.studyObjective ? scrubPii(input.studyObjective).scrubbed : '';
+  const cleanQuestions = Array.isArray(input.questions)
+    ? input.questions
+        .map((q) => scrubPii(q.trim()).scrubbed)
+        .filter((q) => q.length > 0)
+        .slice(0, 50)
+    : undefined;
 
   return postJson<GeminiFollowUpSuggestion>('/api/sessions/suggest-followup', {
     studyName: input.studyName,
     studyObjective: cleanObjective,
     transcript: cleanTranscript,
+    questions: cleanQuestions,
   });
 }
 

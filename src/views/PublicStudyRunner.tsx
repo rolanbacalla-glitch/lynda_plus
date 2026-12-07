@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -16,6 +16,7 @@ import {
 import { useResearch } from '../contexts/ResearchContext';
 import { PUBLIC_SAMPLES } from '../data/publicSamples';
 import { ASSETS, type PublicStudyDoc, type StudyMethod } from '../data/mockData';
+import { METHOD_PLAYBOOK } from '../data/methodPlaybook';
 import { fetchPublicStudy, submitPublicStudyResponse } from '../services/publicStudyService';
 import { isSafeFigmaUrl } from '../services/figmaService';
 import { isSafeStimulusImageUrl } from '../services/stimulusImageService';
@@ -109,6 +110,9 @@ const PublicStudyRunner: React.FC = () => {
   const [answersByIndex, setAnswersByIndex] = useState<Record<number, string>>({});
   const [confidence, setConfidence] = useState<number>(4);
   const [clickCoords, setClickCoords] = useState<{ x: number; y: number } | null>(null);
+  const [firstClickSeconds, setFirstClickSeconds] = useState<number | null>(null);
+  const firstClickStartRef = useRef<number>(0);
+  const [fiveSecPhase, setFiveSecPhase] = useState<'ready' | 'exposing' | 'recall'>('ready');
   const [exposureLeft, setExposureLeft] = useState<number>(0);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -119,8 +123,10 @@ const PublicStudyRunner: React.FC = () => {
   const [copiedCode, setCopiedCode] = useState(false);
 
   const studyMethod = normalizeStudyMethod(study?.method);
+  const playbook = METHOD_PLAYBOOK[studyMethod];
   const isFiveSecondTest = studyMethod === 'Five-Second Test';
   const isFirstClickTest = studyMethod === 'First-Click Test';
+  const isModeratedInterview = studyMethod === 'Moderated Interview';
   const exposureSeconds = cloudStudy?.exposureSeconds || localProject?.exposureSeconds || 5;
   const studyStimulusUrl =
     (isSafeStimulusImageUrl(cloudStudy?.stimulusImageUrl)
@@ -145,12 +151,18 @@ const PublicStudyRunner: React.FC = () => {
     (!cloudStudy && localProject?.status === 'Completed' && source !== 'sample-gallery');
 
   useEffect(() => {
-    if (step !== 'task' || !isFiveSecondTest || exposureLeft <= 0) return;
+    if (step !== 'task' || !isFiveSecondTest || fiveSecPhase !== 'exposing' || exposureLeft <= 0) {
+      return;
+    }
     const timer = window.setTimeout(() => {
-      setExposureLeft((prev) => Math.max(0, prev - 1));
+      const next = Math.max(0, exposureLeft - 1);
+      setExposureLeft(next);
+      if (next === 0) {
+        setFiveSecPhase('recall');
+      }
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [step, isFiveSecondTest, exposureLeft]);
+  }, [step, isFiveSecondTest, fiveSecPhase, exposureLeft]);
 
   const completionCode = useMemo(() => {
     const base = (studyId || 'STUDY').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase();
@@ -173,24 +185,34 @@ const PublicStudyRunner: React.FC = () => {
     return [studyPrompt];
   }, [cloudStudy, localProject, studyPrompt]);
 
+  // For First-Click tests, Q1 is the click goal scenario shown above the image; Q2..Qn are post-click rationale prompts.
+  const activeWrittenQuestions = useMemo(() => {
+    if (isFirstClickTest) {
+      return studyQuestions.length > 1
+        ? studyQuestions.slice(1)
+        : ['What led you to click there, and what did you expect to see next?'];
+    }
+    return studyQuestions;
+  }, [isFirstClickTest, studyQuestions]);
+
   const answeredCount = useMemo(
     () =>
-      studyQuestions.reduce(
+      activeWrittenQuestions.reduce(
         (count, _q, idx) => count + ((answersByIndex[idx] || '').trim().length >= 2 ? 1 : 0),
         0
       ),
-    [studyQuestions, answersByIndex]
+    [activeWrittenQuestions, answersByIndex]
   );
 
   const hasValidResponses =
-    studyQuestions.length > 1
-      ? answeredCount === studyQuestions.length
+    activeWrittenQuestions.length > 1
+      ? answeredCount === activeWrittenQuestions.length
       : responseText.trim().length >= 5;
 
   const canSubmit =
     !submitting &&
     hasValidResponses &&
-    (!isFiveSecondTest || exposureLeft === 0) &&
+    (!isFiveSecondTest || fiveSecPhase === 'recall') &&
     (!isFirstClickTest || clickCoords !== null);
 
   const handleCopyCode = async () => {
@@ -206,7 +228,13 @@ const PublicStudyRunner: React.FC = () => {
   const handleBeginStudy = () => {
     setSubmitError(null);
     if (isFiveSecondTest) {
+      setFiveSecPhase('ready');
       setExposureLeft(exposureSeconds);
+    }
+    if (isFirstClickTest) {
+      firstClickStartRef.current = Date.now();
+      setClickCoords(null);
+      setFirstClickSeconds(null);
     }
     setStep('task');
   };
@@ -217,6 +245,13 @@ const PublicStudyRunner: React.FC = () => {
     const x = Math.min(100, Math.max(0, Math.round(((e.clientX - rect.left) / rect.width) * 100)));
     const y = Math.min(100, Math.max(0, Math.round(((e.clientY - rect.top) / rect.height) * 100)));
     setClickCoords({ x, y });
+    if (firstClickStartRef.current > 0) {
+      const elapsedSec = Math.max(
+        0.1,
+        Math.round(((Date.now() - firstClickStartRef.current) / 1000) * 10) / 10
+      );
+      setFirstClickSeconds(elapsedSec);
+    }
   };
 
   const handleSubmit = async () => {
@@ -224,15 +259,21 @@ const PublicStudyRunner: React.FC = () => {
     setSubmitting(true);
     setSubmitError(null);
 
-    const compiledResponse =
-      studyQuestions.length > 1
-        ? studyQuestions
+    const writtenBody =
+      activeWrittenQuestions.length > 1
+        ? activeWrittenQuestions
             .map((qText, idx) => {
               const ans = (answersByIndex[idx] || '').trim();
-              return `Q${idx + 1}: ${qText}\n${ans || '(No response provided)'}`;
+              return `Q${isFirstClickTest ? idx + 2 : idx + 1}: ${qText}\n${ans || '(No response provided)'}`;
             })
             .join('\n\n')
-        : responseText;
+        : responseText.trim();
+
+    const firstClickMetaPrefix =
+      isFirstClickTest && clickCoords
+        ? `[First-Click: ${firstClickSeconds !== null ? `${firstClickSeconds}s · ` : ''}${clickCoords.x}%, ${clickCoords.y}%]\n`
+        : '';
+    const compiledResponse = `${firstClickMetaPrefix}${writtenBody}`;
 
     try {
       const result = await submitPublicStudyResponse({
@@ -403,24 +444,68 @@ const PublicStudyRunner: React.FC = () => {
 
               {step === 'task' && (
                 <div className="space-y-6">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wider text-[var(--sys-primary)]">
-                      Step 2 of 2 · {studyMethod}
-                      {studyQuestions.length > 1 ? ` · ${studyQuestions.length} Questions` : ''}
-                    </p>
-                    <h2 className="mt-1 text-xl font-semibold">
-                      {studyQuestions.length > 1 ? 'Research Questionnaire' : 'Research Prompt'}
-                    </h2>
-                    <p className="mt-2 text-sm text-[var(--sys-on-surface-muted)] leading-relaxed">
-                      {studyQuestions.length > 1
-                        ? study?.objective ||
-                          'Please answer each question below in your own words.'
-                        : studyPrompt}
-                    </p>
-                  </div>
+                  {/* Hide task header details while Five-Second Test is actively flashing to prevent priming */}
+                  {!(isFiveSecondTest && fiveSecPhase === 'exposing') && (
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wider text-[var(--sys-primary)]">
+                        Step 2 of 2 · {studyMethod}
+                        {activeWrittenQuestions.length > 1
+                          ? ` · ${activeWrittenQuestions.length} Questions`
+                          : ''}
+                      </p>
+                      <h2 className="mt-1 text-xl font-semibold">
+                        {isFiveSecondTest
+                          ? fiveSecPhase === 'ready'
+                            ? `${exposureSeconds}-Second First-Impression Test`
+                            : 'Unaided Recall Questions'
+                          : isFirstClickTest
+                          ? 'First-Click Navigation Task'
+                          : isModeratedInterview
+                          ? 'Interview Questionnaire'
+                          : activeWrittenQuestions.length > 1
+                          ? 'Usability Walkthrough'
+                          : 'Research Prompt'}
+                      </h2>
+                      <p className="mt-2 text-sm text-[var(--sys-on-surface-muted)] leading-relaxed">
+                        {isFiveSecondTest
+                          ? fiveSecPhase === 'ready'
+                            ? `You will see a screen for ${exposureSeconds} seconds. Once hidden, you will answer brief questions from memory.`
+                            : 'The screen is now hidden to preserve your first impression. Answer each question below based on what you remember.'
+                          : isFirstClickTest
+                          ? studyQuestions[0] || study?.objective || studyPrompt
+                          : activeWrittenQuestions.length > 1
+                          ? study?.objective || 'Please answer each question below in your own words.'
+                          : studyPrompt}
+                      </p>
+                    </div>
+                  )}
 
-                  {/* Five-Second Test Timed Exposure */}
-                  {isFiveSecondTest && exposureLeft > 0 && (
+                  {/* Five-Second Test: Step A (Ready Gate) */}
+                  {isFiveSecondTest && fiveSecPhase === 'ready' && (
+                    <div className="rounded-xl border border-[var(--sys-outline)] bg-[var(--sys-surface-canvas)] p-6 text-center space-y-4">
+                      <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[var(--sys-primary)]/10 text-[var(--sys-primary)]">
+                        <Clock className="w-5 h-5" />
+                      </div>
+                      <p className="text-sm text-[var(--sys-on-surface)] max-w-md mx-auto">
+                        When you are ready, click below to reveal the screen for{' '}
+                        <strong>{exposureSeconds} seconds</strong>. You will only view it once.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExposureLeft(exposureSeconds);
+                          setFiveSecPhase('exposing');
+                        }}
+                        className="inline-flex items-center gap-2 min-h-[42px] rounded-lg bg-[var(--sys-primary)] px-5 py-2.5 text-sm font-medium text-white cursor-pointer"
+                      >
+                        <span>Reveal Screen ({exposureSeconds}s)</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Five-Second Test: Step B (Active Timed Exposure — no questions, no Figma link) */}
+                  {isFiveSecondTest && fiveSecPhase === 'exposing' && (
                     <div className="space-y-3">
                       <div className="flex items-center justify-between text-xs font-semibold tabular-nums">
                         <span className="inline-flex items-center gap-1.5 text-[var(--sys-primary)]">
@@ -431,12 +516,23 @@ const PublicStudyRunner: React.FC = () => {
                           {exposureLeft}s remaining
                         </span>
                       </div>
+                      <div className="h-1.5 w-full rounded-full bg-[var(--sys-surface-canvas)] overflow-hidden">
+                        <div
+                          className="h-full bg-[var(--sys-primary)] transition-all duration-1000 ease-linear"
+                          style={{
+                            width: `${Math.max(
+                              0,
+                              Math.min(100, (exposureLeft / exposureSeconds) * 100)
+                            )}%`,
+                          }}
+                        />
+                      </div>
                       <div className="rounded-xl overflow-hidden border border-[var(--sys-outline)] aspect-[16/10] bg-[var(--sys-surface-canvas)]">
                         <img
                           src={studyStimulusUrl}
                           alt="Five-second test stimulus"
                           referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-contain"
                         />
                       </div>
                     </div>
@@ -445,14 +541,15 @@ const PublicStudyRunner: React.FC = () => {
                   {/* First-Click Test Interactive Target */}
                   {isFirstClickTest && (
                     <div className="space-y-2.5">
-                      <div className="flex items-center justify-between text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span className="font-semibold text-[var(--sys-on-surface)] inline-flex items-center gap-1.5">
                           <Crosshair className="w-4 h-4 text-[var(--sys-primary)]" />
-                          Click directly on the screen where you would interact first
+                          Click directly on the screen where you would start this task
                         </span>
                         {clickCoords && (
                           <span className="font-mono text-[var(--sys-primary)] font-semibold tabular-nums">
-                            Pin recorded ({clickCoords.x}%, {clickCoords.y}%)
+                            Pin recorded ({clickCoords.x}%, {clickCoords.y}%
+                            {firstClickSeconds !== null ? ` · ${firstClickSeconds}s` : ''})
                           </span>
                         )}
                       </div>
@@ -465,7 +562,7 @@ const PublicStudyRunner: React.FC = () => {
                           src={studyStimulusUrl}
                           alt="First-click test stimulus"
                           referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover pointer-events-none select-none"
+                          className="w-full h-full object-contain pointer-events-none select-none"
                         />
                         {clickCoords && (
                           <span
@@ -504,14 +601,15 @@ const PublicStudyRunner: React.FC = () => {
                             src={studyStimulusUrl}
                             alt="Study prototype stimulus"
                             referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-contain"
                           />
                         </div>
                       )}
                     </div>
                   )}
 
-                  {studyFigmaUrl && (isFiveSecondTest || isFirstClickTest) && (
+                  {/* Only show Figma link for First-Click (NEVER during Five-Second Test recall!) */}
+                  {studyFigmaUrl && isFirstClickTest && clickCoords && (
                     <div className="flex justify-end">
                       <a
                         href={studyFigmaUrl}
@@ -525,86 +623,100 @@ const PublicStudyRunner: React.FC = () => {
                     </div>
                   )}
 
-                  {(!isFiveSecondTest || exposureLeft === 0) && (
-                    <>
-                      {studyQuestions.length > 1 ? (
-                        <div className="space-y-4">
-                          <div className="flex items-center justify-between text-xs text-[var(--sys-on-surface-muted)] tabular-nums">
-                            <span>Answer all {studyQuestions.length} questions to submit</span>
-                            <span className="font-mono font-semibold text-[var(--sys-primary)]">
-                              {answeredCount}/{studyQuestions.length} answered
+                  {/* Questions reveal only after 5s exposure ends (for Five-Second) and after click (for First-Click) */}
+                  {(!isFiveSecondTest || fiveSecPhase === 'recall') &&
+                    (!isFirstClickTest || clickCoords !== null) && (
+                      <>
+                        {activeWrittenQuestions.length > 1 ? (
+                          <div className="space-y-4">
+                            <div className="flex items-center justify-between text-xs text-[var(--sys-on-surface-muted)] tabular-nums">
+                              <span>Answer all {activeWrittenQuestions.length} questions to submit</span>
+                              <span className="font-mono font-semibold text-[var(--sys-primary)]">
+                                {answeredCount}/{activeWrittenQuestions.length} answered
+                              </span>
+                            </div>
+                            {activeWrittenQuestions.map((qText, idx) => (
+                              <div
+                                key={idx}
+                                className="rounded-xl border border-[var(--sys-outline)] bg-[var(--sys-surface-canvas)] p-4 space-y-2"
+                              >
+                                <label
+                                  htmlFor={`participant-question-${idx}`}
+                                  className="block text-sm font-medium text-[var(--sys-on-surface)] leading-snug"
+                                >
+                                  <span className="font-mono text-xs font-semibold text-[var(--sys-primary)] mr-2">
+                                    Q{isFirstClickTest ? idx + 2 : idx + 1}.
+                                  </span>
+                                  {qText}
+                                </label>
+                                <textarea
+                                  id={`participant-question-${idx}`}
+                                  rows={3}
+                                  value={answersByIndex[idx] || ''}
+                                  onChange={(e) =>
+                                    setAnswersByIndex((prev) => ({
+                                      ...prev,
+                                      [idx]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Write your response..."
+                                  className="w-full rounded-lg border border-[var(--sys-outline)] bg-[var(--sys-surface-card)] p-3 text-sm text-[var(--sys-on-surface)] focus:outline-none focus:ring-2 focus:ring-[var(--sys-primary)]"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div>
+                            <label htmlFor="participant-response" className="block text-sm font-medium mb-2">
+                              {activeWrittenQuestions[0] || 'Your response'}
+                            </label>
+                            <textarea
+                              id="participant-response"
+                              rows={5}
+                              value={responseText}
+                              onChange={(e) => setResponseText(e.target.value)}
+                              placeholder={
+                                isFiveSecondTest
+                                  ? 'Write what you remember from the brief view...'
+                                  : 'Share what was clear, confusing, or unexpected...'
+                              }
+                              className="w-full rounded-xl border border-[var(--sys-outline)] bg-[var(--sys-surface-canvas)] p-3.5 text-sm text-[var(--sys-on-surface)] focus:outline-none focus:ring-2 focus:ring-[var(--sys-primary)]"
+                            />
+                          </div>
+                        )}
+
+                        <div>
+                          <span className="block text-sm font-medium mb-2 tabular-nums">
+                            {playbook.ratingLabel} ({confidence}/5)
+                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {[1, 2, 3, 4, 5].map((value) => (
+                              <button
+                                key={value}
+                                type="button"
+                                onClick={() => setConfidence(value)}
+                                className={`h-10 w-10 rounded-lg border text-sm font-medium transition-colors cursor-pointer ${
+                                  confidence === value
+                                    ? 'border-[var(--sys-primary)] bg-[var(--sys-primary)] text-white'
+                                    : 'border-[var(--sys-outline)] bg-[var(--sys-surface-canvas)] text-[var(--sys-on-surface)]'
+                                }`}
+                              >
+                                {value}
+                              </button>
+                            ))}
+                            <span className="text-xs text-[var(--sys-on-surface-muted)] ml-1">
+                              1 = {playbook.ratingLowLabel} · 5 = {playbook.ratingHighLabel}
                             </span>
                           </div>
-                          {studyQuestions.map((qText, idx) => (
-                            <div
-                              key={idx}
-                              className="rounded-xl border border-[var(--sys-outline)] bg-[var(--sys-surface-canvas)] p-4 space-y-2"
-                            >
-                              <label
-                                htmlFor={`participant-question-${idx}`}
-                                className="block text-sm font-medium text-[var(--sys-on-surface)] leading-snug"
-                              >
-                                <span className="font-mono text-xs font-semibold text-[var(--sys-primary)] mr-2">
-                                  Q{idx + 1}.
-                                </span>
-                                {qText}
-                              </label>
-                              <textarea
-                                id={`participant-question-${idx}`}
-                                rows={3}
-                                value={answersByIndex[idx] || ''}
-                                onChange={(e) =>
-                                  setAnswersByIndex((prev) => ({
-                                    ...prev,
-                                    [idx]: e.target.value,
-                                  }))
-                                }
-                                placeholder="Write your response..."
-                                className="w-full rounded-lg border border-[var(--sys-outline)] bg-[var(--sys-surface-card)] p-3 text-sm text-[var(--sys-on-surface)] focus:outline-none focus:ring-2 focus:ring-[var(--sys-primary)]"
-                              />
-                            </div>
-                          ))}
                         </div>
-                      ) : (
-                        <div>
-                          <label htmlFor="participant-response" className="block text-sm font-medium mb-2">
-                            {isFiveSecondTest
-                              ? `What stood out most in the ${exposureSeconds} seconds you viewed?`
-                              : 'Your response'}
-                          </label>
-                          <textarea
-                            id="participant-response"
-                            rows={5}
-                            value={responseText}
-                            onChange={(e) => setResponseText(e.target.value)}
-                            placeholder="Share what was clear, confusing, or unexpected..."
-                            className="w-full rounded-xl border border-[var(--sys-outline)] bg-[var(--sys-surface-canvas)] p-3.5 text-sm text-[var(--sys-on-surface)] focus:outline-none focus:ring-2 focus:ring-[var(--sys-primary)]"
-                          />
-                        </div>
-                      )}
+                      </>
+                    )}
 
-                      <div>
-                        <span className="block text-sm font-medium mb-2 tabular-nums">
-                          How confident did you feel completing this task? ({confidence}/5)
-                        </span>
-                        <div className="flex gap-2">
-                          {[1, 2, 3, 4, 5].map((value) => (
-                            <button
-                              key={value}
-                              type="button"
-                              onClick={() => setConfidence(value)}
-                              className={`h-10 w-10 rounded-lg border text-sm font-medium transition-colors cursor-pointer ${
-                                confidence === value
-                                  ? 'border-[var(--sys-primary)] bg-[var(--sys-primary)] text-white'
-                                  : 'border-[var(--sys-outline)] bg-[var(--sys-surface-canvas)] text-[var(--sys-on-surface)]'
-                              }`}
-                            >
-                              {value}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </>
+                  {isFirstClickTest && !clickCoords && (
+                    <p className="text-xs text-[var(--sys-on-surface-muted)]">
+                      Place your first click on the screen above to unlock the follow-up question
+                      {activeWrittenQuestions.length > 1 ? 's' : ''}.
+                    </p>
                   )}
 
                   {submitError && (
@@ -719,8 +831,11 @@ const PublicStudyRunner: React.FC = () => {
                         setStep('consent');
                         setConsentChecked(false);
                         setResponseText('');
+                        setAnswersByIndex({});
                         setConfidence(4);
                         setClickCoords(null);
+                        setFirstClickSeconds(null);
+                        setFiveSecPhase('ready');
                         setExposureLeft(0);
                         setSubmitError(null);
                         setSubmissionMeta(null);

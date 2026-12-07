@@ -384,12 +384,13 @@ async function startServer() {
   });
 
   app.post('/api/bias-audit', aiRateLimiter, async (req, res) => {
-    const body = (req.body || {}) as { questions?: unknown; text?: unknown };
+    const body = (req.body || {}) as { questions?: unknown; text?: unknown; method?: unknown };
     const inputQuestions = Array.isArray(body.questions)
       ? body.questions.filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
       : typeof body.text === 'string' && body.text.trim().length > 0
         ? [body.text.trim()]
         : [];
+    const studyMethod = typeof body.method === 'string' ? body.method.trim().slice(0, 60) : '';
 
     if (inputQuestions.length === 0) {
       res.status(400).json({ error: 'Provide either "questions" (string[]) or "text" (string).' });
@@ -404,14 +405,28 @@ async function startServer() {
       return;
     }
 
+    const methodRubric =
+      studyMethod === 'First-Click Test'
+        ? 'Methodology is First-Click Test: Question 1 must state a realistic user goal without naming the exact button/menu label (flag UI-label leakage). Follow-up questions should explore click rationale and expectations.'
+        : studyMethod === 'Five-Second Test'
+        ? 'Methodology is Five-Second Test: Questions must measure immediate first impressions, visual salience, or unaided recall after a brief timed flash—flag prompts that assume multi-step workflow completion.'
+        : studyMethod === 'Moderated Interview'
+        ? 'Methodology is Moderated Interview: Anchor questions in concrete recent past behaviour rather than hypothetical future intent, and avoid closed yes/no or double-barrelled prompts.'
+        : studyMethod === 'Usability Study'
+        ? 'Methodology is Usability Study: Prompts should support realistic think-aloud task exploration without presupposing ease or frustration, and ask one focused thing per question.'
+        : '';
+
     try {
       const prompt = [
         'You are a UX research methodologist writing in British English.',
-        'Audit each interview question for leading phrasing, confirmation bias, or double-barrelled questions.',
+        'Audit each research question for leading phrasing, confirmation bias, double-barrelled prompts, closed framing, and method fit.',
+        methodRubric,
         'Provide a neutrality score (0-100), category, concise explanation, and a neutral rewrite.',
         '',
         ...inputQuestions.slice(0, 50).map((q, i) => `${i + 1}. ${q}`),
-      ].join('\n');
+      ]
+        .filter(Boolean)
+        .join('\n');
 
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
@@ -888,6 +903,7 @@ async function startServer() {
       studyName?: unknown;
       studyObjective?: unknown;
       transcript?: unknown;
+      questions?: unknown;
     };
 
     const rawTranscript =
@@ -898,6 +914,12 @@ async function startServer() {
       typeof body.studyName === 'string' && body.studyName.trim()
         ? body.studyName.trim().slice(0, 160)
         : 'UX Research Interview';
+    const guideQuestions = Array.isArray(body.questions)
+      ? body.questions
+          .filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+          .slice(0, 20)
+          .map((q) => scrubPiiText(q.trim().slice(0, 300)).scrubbed)
+      : [];
 
     if (!rawTranscript && !studyObjective) {
       res.status(400).json({ error: 'Provide either "transcript" or "studyObjective".' });
@@ -918,11 +940,14 @@ async function startServer() {
 
       const prompt = [
         'You are an expert UX research moderator writing in British English.',
-        'Given the study context and recent interview transcript, suggest ONE non-leading, open-ended follow-up question.',
-        'Avoid confirmation bias, positive/negative priming adjectives, and hypothetical future guesses.',
+        'Given the study context, discussion guide, and recent interview transcript, suggest ONE non-leading, open-ended follow-up probe.',
+        'Avoid confirmation bias, positive/negative priming adjectives, hypothetical future guesses, and repeating questions already asked verbatim.',
         '',
         `Study: ${studyName}`,
         cleanObjective ? `Objective: ${cleanObjective}` : '',
+        guideQuestions.length > 0
+          ? `Discussion Guide:\n${guideQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n')}`
+          : '',
         cleanTranscript ? `Recent transcript:\n${cleanTranscript}` : '',
       ]
         .filter(Boolean)
@@ -1773,11 +1798,21 @@ async function startServer() {
       )
       .join('\n\n');
 
+    const methodGuidance =
+      method === 'Five-Second Test'
+        ? 'Method Rules (Five-Second Test): Simulate a brief 5-second visual glance followed by unaided memory recall with the screen hidden. Flag if there are too many recall questions (>4 causes memory decay) or if prompts assume deep workflow exploration.'
+        : method === 'First-Click Test'
+        ? 'Method Rules (First-Click Test): Simulate where each persona clicks first to accomplish Q1 and how long they hesitate. Flag if Q1 leaks exact button labels (turning it into word search) or if competing visual targets split attention.'
+        : method === 'Moderated Interview'
+        ? 'Method Rules (Moderated Interview): Evaluate script pacing, open-ended behavioural grounding, and whether questions invite rich stories versus one-word answers or hypothetical guesses.'
+        : 'Method Rules (Usability Study): Simulate each persona navigating the screen/prototype openly across every question in order, flagging ambiguous tasks, cognitive fatigue, missing affordances, and likely Single Ease Question (SEQ) drop-offs.';
+
     const prompt = [
       'You are simulating a pre-launch Synthetic Dry-Run UX study in British English for LyndaPlus.',
       'Your job is to stress-test the research script and product flow BEFORE real human participants are recruited.',
       'Be constructively critical and realistic — avoid sycophantic praise. Stay faithful to each persona’s tech comfort, scepticism, accessibility needs, and constraints.',
       'Explicitly surface ambiguous question wording, compliance/trust anxieties, missing fallbacks, and likely drop-off triggers.',
+      methodGuidance,
       stimulusInlinePart
         ? 'An uploaded visual stimulus screenshot of the interface is attached — inspect its visual hierarchy, labels, contrast, and layout directly when predicting persona reactions.'
         : '',
