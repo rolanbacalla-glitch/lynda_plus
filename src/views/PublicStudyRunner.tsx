@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Check, CheckCircle2, Copy, ShieldCheck } from 'lucide-react';
 import { useResearch } from '../contexts/ResearchContext';
+import { PUBLIC_SAMPLES } from '../data/publicSamples';
 
 const PublicStudyRunner: React.FC = () => {
   const { studyId } = useParams<{ studyId: string }>();
@@ -10,7 +11,10 @@ const PublicStudyRunner: React.FC = () => {
 
   const source = searchParams.get('source') || 'direct';
   const study = useMemo(
-    () => projects.find((p) => p.id === studyId) || null,
+    () =>
+      projects.find((p) => p.id === studyId) ||
+      PUBLIC_SAMPLES.find((s) => s.id === studyId) ||
+      null,
     [projects, studyId]
   );
 

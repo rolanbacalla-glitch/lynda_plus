@@ -7,6 +7,7 @@ import { useAuth } from '../hooks/useAuth';
 const NAV_LINKS = [
   { name: 'Bias Audit', href: '#bias-audit' },
   { name: 'Privacy Shield', href: '#privacy-shield' },
+  { name: 'Samples', href: '#samples' },
   { name: 'Compare', href: '#compare' },
   { name: 'Solutions', href: '#solutions' },
   { name: 'Pricing', href: '#pricing' },
