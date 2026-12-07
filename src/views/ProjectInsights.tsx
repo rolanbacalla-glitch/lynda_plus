@@ -13,7 +13,9 @@ import {
   FileText,
   GitCompare,
   HardDrive,
+  ImagePlus,
   Link2,
+  Loader2,
   MousePointerClick,
   Pause,
   Play,
@@ -43,6 +45,10 @@ import {
   isSafeHttpsUrl,
   type FigmaImportedFrame,
 } from '../services/figmaService';
+import {
+  compressImageFileToStimulusDataUrl,
+  isSafeStimulusImageUrl,
+} from '../services/stimulusImageService';
 import { ASSETS, mockThemes, type InsightItem } from '../data/mockData';
 
 const HIGHLIGHT_REEL_VIDEO_URL = `${import.meta.env.BASE_URL}samples/ux-highlight-reel.mp4`;
@@ -200,6 +206,10 @@ const ProjectInsights: React.FC = () => {
   const [importedFrames, setImportedFrames] = useState<FigmaImportedFrame[]>([]);
   const [importingFigma, setImportingFigma] = useState(false);
   const [figmaError, setFigmaError] = useState<string | null>(null);
+  const [uploadingStimulusImage, setUploadingStimulusImage] = useState(false);
+  const [stimulusUploadNotice, setStimulusUploadNotice] = useState<string | null>(null);
+  const [stimulusUploadError, setStimulusUploadError] = useState<string | null>(null);
+  const stimulusFileInputRef = useRef<HTMLInputElement | null>(null);
   const figmaPrototypeUrl = figmaDraft ?? project?.figmaUrl ?? '';
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [showHotspots, setShowHotspots] = useState(true);
@@ -1456,32 +1466,94 @@ const ProjectInsights: React.FC = () => {
 
           {/* Interactive Click Density Layer */}
           <section className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 space-y-4">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-bold text-[var(--sys-on-surface)]">
                 First-Click Density
               </h2>
-              <button
-                type="button"
-                onClick={() => setShowHotspots((v) => !v)}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
-              >
-                <Crosshair className="w-3.5 h-3.5" />
-                <span>{showHotspots ? 'Hide Markers' : 'Show Markers'}</span>
-              </button>
+              <div className="flex items-center gap-3">
+                <input
+                  ref={stimulusFileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file || !project) return;
+                    setUploadingStimulusImage(true);
+                    setStimulusUploadError(null);
+                    setStimulusUploadNotice(null);
+                    try {
+                      const compressed = await compressImageFileToStimulusDataUrl(file);
+                      await updateProjectStimulus(project.id, {
+                        stimulusImageUrl: compressed.dataUrl,
+                      });
+                      setStimulusUploadNotice(
+                        `Uploaded “${file.name}” (${compressed.approxKb} KB) and synced to this study.`
+                      );
+                    } catch (err) {
+                      setStimulusUploadError(
+                        err instanceof Error ? err.message : 'Unable to upload screenshot image.'
+                      );
+                    } finally {
+                      setUploadingStimulusImage(false);
+                    }
+                  }}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingStimulusImage}
+                  onClick={() => stimulusFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer disabled:opacity-50"
+                >
+                  {uploadingStimulusImage ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <ImagePlus className="w-3.5 h-3.5" />
+                  )}
+                  <span>{uploadingStimulusImage ? 'Uploading…' : 'Upload Image'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowHotspots((v) => !v)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                  <span>{showHotspots ? 'Hide Markers' : 'Show Markers'}</span>
+                </button>
+              </div>
             </div>
+
+            {stimulusUploadNotice && (
+              <p
+                className="text-xs px-2.5 py-1.5 rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)]"
+                style={{ backgroundColor: 'var(--sys-success-bg)', color: 'var(--sys-success-fg)' }}
+              >
+                {stimulusUploadNotice}
+              </p>
+            )}
+            {stimulusUploadError && (
+              <p
+                role="alert"
+                className="text-xs px-2.5 py-1.5 rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)]"
+                style={{ backgroundColor: 'var(--sys-danger-bg)', color: 'var(--sys-danger-fg)' }}
+              >
+                {stimulusUploadError}
+              </p>
+            )}
 
             <div className="relative rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] aspect-[16/10] bg-[var(--sys-surface-low)]">
               <img
                 src={
                   (project.stimulusImageUrl &&
-                  (isSafeHttpsUrl(project.stimulusImageUrl) ||
+                  (isSafeStimulusImageUrl(project.stimulusImageUrl) ||
                     project.stimulusImageUrl.startsWith('blob:'))
                     ? project.stimulusImageUrl
                     : undefined) || ASSETS.checkoutUi
                 }
                 alt="Study prototype click-density map"
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
+                className="w-full h-full object-contain"
               />
               {showHotspots &&
                 (liveClickPins.length > 0

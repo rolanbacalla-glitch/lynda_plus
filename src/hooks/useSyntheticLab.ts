@@ -14,6 +14,7 @@ import {
   type SyntheticPersona,
 } from '../services/syntheticPersonaService';
 import type { Project } from '../data/mockData';
+import { isSafeRasterDataUrl } from '../services/stimulusImageService';
 
 const DEMO_SYNTHETIC_STORAGE_KEY = 'lyndaplus_synthetic_demo_v1';
 
@@ -193,6 +194,9 @@ export function useSyntheticLab() {
           objective: study.objective,
           primaryQuestion: study.primaryQuestion,
           privacyShieldEnabled,
+          stimulusImageDataUrl: isSafeRasterDataUrl(study.stimulusImageUrl)
+            ? study.stimulusImageUrl
+            : undefined,
           personas: selectedPersonas,
         });
 

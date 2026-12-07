@@ -17,7 +17,8 @@ import { useResearch } from '../contexts/ResearchContext';
 import { PUBLIC_SAMPLES } from '../data/publicSamples';
 import { ASSETS, type PublicStudyDoc, type StudyMethod } from '../data/mockData';
 import { fetchPublicStudy, submitPublicStudyResponse } from '../services/publicStudyService';
-import { isSafeFigmaUrl, isSafeHttpsUrl } from '../services/figmaService';
+import { isSafeFigmaUrl } from '../services/figmaService';
+import { isSafeStimulusImageUrl } from '../services/stimulusImageService';
 import BrandMark from '../components/BrandMark';
 
 const normalizeStudyMethod = (raw?: string): StudyMethod => {
@@ -121,15 +122,19 @@ const PublicStudyRunner: React.FC = () => {
   const isFirstClickTest = studyMethod === 'First-Click Test';
   const exposureSeconds = cloudStudy?.exposureSeconds || localProject?.exposureSeconds || 5;
   const studyStimulusUrl =
-    (isSafeHttpsUrl(cloudStudy?.stimulusImageUrl) ? cloudStudy?.stimulusImageUrl : undefined) ||
+    (isSafeStimulusImageUrl(cloudStudy?.stimulusImageUrl)
+      ? cloudStudy?.stimulusImageUrl
+      : undefined) ||
     (localProject?.stimulusImageUrl &&
-    (isSafeHttpsUrl(localProject.stimulusImageUrl) || localProject.stimulusImageUrl.startsWith('blob:'))
+    (isSafeStimulusImageUrl(localProject.stimulusImageUrl) ||
+      localProject.stimulusImageUrl.startsWith('blob:'))
       ? localProject.stimulusImageUrl
       : undefined) ||
     ASSETS.checkoutUi;
   const hasCustomStimulus = Boolean(
-    (cloudStudy?.stimulusImageUrl && isSafeHttpsUrl(cloudStudy.stimulusImageUrl)) ||
-      localProject?.stimulusImageUrl
+    isSafeStimulusImageUrl(cloudStudy?.stimulusImageUrl) ||
+      isSafeStimulusImageUrl(localProject?.stimulusImageUrl) ||
+      localProject?.stimulusImageUrl?.startsWith('blob:')
   );
   const studyFigmaUrl =
     (isSafeFigmaUrl(cloudStudy?.figmaUrl) ? cloudStudy?.figmaUrl : undefined) ||

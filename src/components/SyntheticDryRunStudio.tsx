@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useResearch } from '../contexts/ResearchContext';
 import { useSyntheticLab } from '../hooks/useSyntheticLab';
+import { isSafeStimulusImageUrl } from '../services/stimulusImageService';
 import type { Project } from '../data/mockData';
 import type {
   PersonaSkepticism,
@@ -413,15 +414,25 @@ export const SyntheticDryRunStudio: React.FC<SyntheticDryRunStudioProps> = ({
         </div>
       ) : (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[var(--sys-radius-lg)] sys-surface-lowest border border-[var(--sys-outline-variant)] px-4 py-3.5">
-          <div className="min-w-0">
-            <div className="text-xs font-mono text-[var(--sys-on-surface-tertiary)]">
-              Stress-testing:{' '}
-              <span className="text-[var(--sys-on-surface)] font-semibold">{study.name}</span> (
-              {study.method})
+          <div className="flex items-center gap-3 min-w-0">
+            {study.stimulusImageUrl && isSafeStimulusImageUrl(study.stimulusImageUrl) && (
+              <img
+                src={study.stimulusImageUrl}
+                alt={`${study.name} stimulus`}
+                referrerPolicy="no-referrer"
+                className="w-16 h-11 object-contain rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-low)] shrink-0"
+              />
+            )}
+            <div className="min-w-0">
+              <div className="text-xs font-mono text-[var(--sys-on-surface-tertiary)]">
+                Stress-testing:{' '}
+                <span className="text-[var(--sys-on-surface)] font-semibold">{study.name}</span> (
+                {study.method})
+              </div>
+              <p className="text-xs text-[var(--sys-on-surface-secondary)] truncate mt-0.5">
+                {study.primaryQuestion || study.objective || 'Ready for synthetic dry-run'}
+              </p>
             </div>
-            <p className="text-xs text-[var(--sys-on-surface-secondary)] truncate mt-0.5">
-              {study.primaryQuestion || study.objective || 'Ready for synthetic dry-run'}
-            </p>
           </div>
           <button
             type="button"

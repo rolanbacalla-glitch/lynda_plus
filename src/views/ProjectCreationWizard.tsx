@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -28,6 +28,10 @@ import {
   isSafeHttpsUrl,
   type FigmaImportedFrame,
 } from '../services/figmaService';
+import {
+  compressImageFileToStimulusDataUrl,
+  isSafeStimulusImageUrl,
+} from '../services/stimulusImageService';
 import SpellCheckField from '../components/SpellCheckField';
 
 const METHODS: { value: StudyMethod; desc: string }[] = [
@@ -63,8 +67,12 @@ const ProjectCreationWizard: React.FC = () => {
   const [stimulusUrlInput, setStimulusUrlInput] = useState('');
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [selectedStimulusUrl, setSelectedStimulusUrl] = useState<string>('');
+  const [uploadingLocalImage, setUploadingLocalImage] = useState(false);
+  const [uploadedImageMeta, setUploadedImageMeta] = useState<{
+    fileName: string;
+    approxKb: number;
+  } | null>(null);
   const localFileInputRef = useRef<HTMLInputElement | null>(null);
-  const publishedBlobRef = useRef<string | null>(null);
 
   const [geminiFinding, setGeminiFinding] = useState<GeminiBiasFinding | null>(null);
   const [auditingGemini, setAuditingGemini] = useState(false);
@@ -75,18 +83,6 @@ const ProjectCreationWizard: React.FC = () => {
   const { addProject } = useResearch();
   const { isDemoMode, currentUser } = useAuth();
   const navigate = useNavigate();
-
-  useEffect(() => {
-    return () => {
-      if (
-        localPreviewUrl &&
-        localPreviewUrl.startsWith('blob:') &&
-        publishedBlobRef.current !== localPreviewUrl
-      ) {
-        URL.revokeObjectURL(localPreviewUrl);
-      }
-    };
-  }, [localPreviewUrl]);
 
   const audit = useMemo(() => auditResearchQuestion(question), [question]);
 
@@ -118,20 +114,27 @@ const ProjectCreationWizard: React.FC = () => {
     }
   };
 
-  const handleLocalImagePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLocalImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setFigmaError('Please choose a PNG, JPG, or WebP screenshot image.');
-      return;
-    }
-    if (localPreviewUrl && localPreviewUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(localPreviewUrl);
-    }
-    const url = URL.createObjectURL(file);
-    setLocalPreviewUrl(url);
-    setSelectedStimulusUrl(url);
+    setUploadingLocalImage(true);
     setFigmaError(null);
+    try {
+      const compressed = await compressImageFileToStimulusDataUrl(file);
+      setLocalPreviewUrl(compressed.dataUrl);
+      setSelectedStimulusUrl(compressed.dataUrl);
+      setStimulusUrlInput('');
+      setUploadedImageMeta({ fileName: file.name, approxKb: compressed.approxKb });
+    } catch (err) {
+      setFigmaError(
+        err instanceof Error
+          ? err.message
+          : 'Please choose a PNG, JPG, or WebP screenshot image.'
+      );
+    } finally {
+      setUploadingLocalImage(false);
+    }
   };
 
   const handlePublish = async (launchPreview: boolean) => {
@@ -140,8 +143,8 @@ const ProjectCreationWizard: React.FC = () => {
     setPublishError(null);
 
     const resolvedStimulus =
-      selectedStimulusUrl ||
-      localPreviewUrl ||
+      (isSafeStimulusImageUrl(selectedStimulusUrl) ? selectedStimulusUrl : '') ||
+      (isSafeStimulusImageUrl(localPreviewUrl) ? localPreviewUrl || '' : '') ||
       (isSafeHttpsUrl(stimulusUrlInput) ? stimulusUrlInput.trim() : '');
 
     try {
@@ -163,9 +166,6 @@ const ProjectCreationWizard: React.FC = () => {
         figmaUrl: isSafeFigmaUrl(figmaUrlInput) ? figmaUrlInput.trim() : undefined,
         exposureSeconds,
       });
-      if (resolvedStimulus.startsWith('blob:')) {
-        publishedBlobRef.current = resolvedStimulus;
-      }
       if (launchPreview) {
         navigate(`/dashboard/preview?study=${encodeURIComponent(created.id)}`);
       } else {
@@ -548,11 +548,16 @@ const ProjectCreationWizard: React.FC = () => {
                 />
                 <button
                   type="button"
+                  disabled={uploadingLocalImage}
                   onClick={() => localFileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sys-btn-secondary cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sys-btn-secondary cursor-pointer disabled:opacity-50"
                 >
-                  <ImagePlus className="w-3.5 h-3.5" />
-                  <span>Upload Screen Image</span>
+                  {uploadingLocalImage ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <ImagePlus className="w-3.5 h-3.5" />
+                  )}
+                  <span>{uploadingLocalImage ? 'Optimising…' : 'Upload Screen Image'}</span>
                 </button>
               </div>
             </div>
@@ -623,9 +628,9 @@ const ProjectCreationWizard: React.FC = () => {
               </p>
             )}
 
-            {localPreviewUrl && !isDemoMode && (
-              <p className="text-[11px] text-[var(--sys-on-surface-tertiary)]">
-                Local screenshot files preview in this browser. Import a Figma frame or paste an HTTPS image URL to attach it to the public participant link.
+            {localPreviewUrl && uploadedImageMeta && (
+              <p className="text-[11px] font-medium text-[var(--sys-success-fg)] bg-[var(--sys-success-bg)] px-3 py-2 rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)]">
+                Attached “{uploadedImageMeta.fileName}” (optimised to {uploadedImageMeta.approxKb} KB) — this image will be saved with your study and displayed across Study Insights, Preview, and the Participant Runner.
               </p>
             )}
 
@@ -686,6 +691,7 @@ const ProjectCreationWizard: React.FC = () => {
                       setSelectedStimulusUrl('');
                       setStimulusUrlInput('');
                       setLocalPreviewUrl(null);
+                      setUploadedImageMeta(null);
                     }}
                     className="text-[11px] font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
                   >
@@ -698,7 +704,7 @@ const ProjectCreationWizard: React.FC = () => {
                   src={activeStimulusPreview}
                   alt="Study prototype stimulus preview"
                   referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-contain"
                 />
               </div>
             </div>
@@ -815,15 +821,27 @@ const ProjectCreationWizard: React.FC = () => {
                 {voiceAnonymise ? ' + Voice Masking' : ''}
               </span>
             </div>
-            <div className="p-4 flex justify-between gap-4">
-              <span className="text-[var(--sys-on-surface-tertiary)]">Attached Stimulus</span>
-              <span className="font-semibold text-[var(--sys-on-surface)] text-right">
-                {figmaFrames.length > 0
-                  ? `Figma (${figmaFileName || 'Imported frame'})`
-                  : selectedStimulusUrl
-                  ? 'Custom stimulus attached'
-                  : 'Built-in checkout screen'}
-              </span>
+            <div className="p-4 flex items-center justify-between gap-4">
+              <div>
+                <span className="text-[var(--sys-on-surface-tertiary)] block">Attached Stimulus</span>
+                <span className="font-semibold text-[var(--sys-on-surface)]">
+                  {figmaFrames.length > 0
+                    ? `Figma (${figmaFileName || 'Imported frame'})`
+                    : uploadedImageMeta
+                    ? `${uploadedImageMeta.fileName} (${uploadedImageMeta.approxKb} KB)`
+                    : selectedStimulusUrl
+                    ? 'Custom stimulus attached'
+                    : 'Built-in checkout screen'}
+                </span>
+              </div>
+              {(selectedStimulusUrl || localPreviewUrl) && (
+                <img
+                  src={activeStimulusPreview}
+                  alt="Attached stimulus thumbnail"
+                  referrerPolicy="no-referrer"
+                  className="w-24 h-14 object-contain rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-lowest)] shrink-0"
+                />
+              )}
             </div>
           </div>
 

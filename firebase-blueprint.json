@@ -70,8 +70,8 @@
         },
         "stimulusImageUrl": {
           "type": "string",
-          "maxLength": 2048,
-          "description": "Optional HTTPS screenshot or rendered Figma frame URL used as study stimulus."
+          "maxLength": 350000,
+          "description": "Optional HTTPS screenshot/Figma frame URL (<= 2048 chars) or compressed raster PNG/JPEG/WebP data URL (<= 350000 chars) used as study stimulus."
         },
         "figmaUrl": {
           "type": "string",
@@ -602,7 +602,8 @@
         },
         "stimulusImageUrl": {
           "type": "string",
-          "maxLength": 2048
+          "maxLength": 350000,
+          "description": "Optional HTTPS screenshot/Figma frame URL (<= 2048 chars) or compressed raster PNG/JPEG/WebP data URL (<= 350000 chars) rendered on /s/:studyId."
         },
         "figmaUrl": {
           "type": "string",

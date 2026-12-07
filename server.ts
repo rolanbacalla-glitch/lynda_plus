@@ -55,6 +55,11 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
+function buildMissingGeminiKeyError(req: Request): string {
+  const host = (req.get('host') || req.hostname || 'this server').slice(0, 120);
+  return `GEMINI_API_KEY is not configured on ${host}. If you are viewing a self-hosted site (e.g. Coolify) or a published URL, add GEMINI_API_KEY in that host's Environment Variables and redeploy/republish. In AI Studio Dev Preview, verify your key in Settings > Secrets and refresh.`;
+}
+
 function createAiRateLimiter(maxRequests: number, windowMs: number) {
   const hitsByIp = new Map<string, number[]>();
 
@@ -394,7 +399,7 @@ async function startServer() {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
-        error: 'GEMINI_API_KEY is not configured. Check your API key in Settings > Secrets.',
+        error: buildMissingGeminiKeyError(req),
       });
       return;
     }
@@ -458,7 +463,7 @@ async function startServer() {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
-        error: 'GEMINI_API_KEY is not configured. Check your API key in Settings > Secrets.',
+        error: buildMissingGeminiKeyError(req),
       });
       return;
     }
@@ -527,7 +532,7 @@ async function startServer() {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
-        error: 'GEMINI_API_KEY is not configured. Check your API key in Settings > Secrets.',
+        error: buildMissingGeminiKeyError(req),
       });
       return;
     }
@@ -902,7 +907,7 @@ async function startServer() {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
-        error: 'GEMINI_API_KEY is not configured. Check your API key in Settings > Secrets.',
+        error: buildMissingGeminiKeyError(req),
       });
       return;
     }
@@ -1641,6 +1646,7 @@ async function startServer() {
       objective?: unknown;
       primaryQuestion?: unknown;
       privacyShieldEnabled?: unknown;
+      stimulusImageDataUrl?: unknown;
       personas?: unknown;
     };
 
@@ -1657,6 +1663,20 @@ async function startServer() {
     const primaryQuestion =
       typeof body.primaryQuestion === 'string' ? body.primaryQuestion.trim().slice(0, 1000) : '';
     const privacyShieldEnabled = Boolean(body.privacyShieldEnabled);
+    const rawStimulusImage =
+      typeof body.stimulusImageDataUrl === 'string' ? body.stimulusImageDataUrl.trim() : '';
+    const stimulusImageMatch =
+      rawStimulusImage.length > 0 && rawStimulusImage.length <= 350_000
+        ? rawStimulusImage.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/)
+        : null;
+    const stimulusInlinePart = stimulusImageMatch
+      ? {
+          inlineData: {
+            mimeType: stimulusImageMatch[1],
+            data: stimulusImageMatch[2],
+          },
+        }
+      : null;
 
     if (!studyName || (!objective && !primaryQuestion)) {
       res.status(400).json({
@@ -1723,7 +1743,7 @@ async function startServer() {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
-        error: 'GEMINI_API_KEY is not configured. Check your API key in Settings > Secrets.',
+        error: buildMissingGeminiKeyError(req),
       });
       return;
     }
@@ -1751,6 +1771,9 @@ async function startServer() {
       'Your job is to stress-test the research script and product flow BEFORE real human participants are recruited.',
       'Be constructively critical and realistic — avoid sycophantic praise. Stay faithful to each persona’s tech comfort, scepticism, accessibility needs, and constraints.',
       'Explicitly surface ambiguous question wording, compliance/trust anxieties, missing fallbacks, and likely drop-off triggers.',
+      stimulusInlinePart
+        ? 'An uploaded visual stimulus screenshot of the interface is attached — inspect its visual hierarchy, labels, contrast, and layout directly when predicting persona reactions.'
+        : '',
       '',
       `Study Title: ${studyName}`,
       `Methodology: ${method}`,
@@ -1774,7 +1797,9 @@ async function startServer() {
     try {
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
-        contents: prompt,
+        contents: stimulusInlinePart
+          ? { parts: [stimulusInlinePart, { text: prompt }] }
+          : prompt,
         config: {
           systemInstruction:
             'You are a rigorous UX research methodologist and synthetic pre-test simulator writing in British English. Never invent real human metrics; frame all findings honestly as pre-launch synthetic predictions to guide human study prep.',

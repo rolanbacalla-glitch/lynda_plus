@@ -80,6 +80,7 @@ export interface RunSyntheticDryRunInput {
   objective: string;
   primaryQuestion: string;
   privacyShieldEnabled: boolean;
+  stimulusImageDataUrl?: string;
   personas: SyntheticPersona[];
 }
 
@@ -277,6 +278,7 @@ export async function runSyntheticDryRunApi(
       objective: input.objective,
       primaryQuestion: input.primaryQuestion,
       privacyShieldEnabled: input.privacyShieldEnabled,
+      stimulusImageDataUrl: input.stimulusImageDataUrl || undefined,
       personas: input.personas.slice(0, 4).map((p) => ({
         id: p.id,
         name: p.name,

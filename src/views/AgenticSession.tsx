@@ -23,7 +23,7 @@ import {
   suggestNeutralFollowUp,
   synthesizeTranscript,
 } from '../services/biasAuditService';
-import { isSafeHttpsUrl } from '../services/figmaService';
+import { isSafeStimulusImageUrl } from '../services/stimulusImageService';
 import { scrubPii } from '../utils/piiScrubber';
 
 interface TranscriptEntry {
@@ -196,7 +196,7 @@ const AgenticSession: React.FC = () => {
 
   const stimulusSrc = useMemo(() => {
     const raw = project?.stimulusImageUrl;
-    if (raw && (isSafeHttpsUrl(raw) || raw.startsWith('blob:'))) {
+    if (raw && (isSafeStimulusImageUrl(raw) || raw.startsWith('blob:'))) {
       return raw;
     }
     return ASSETS.checkoutUi;

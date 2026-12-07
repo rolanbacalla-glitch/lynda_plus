@@ -52,6 +52,14 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
+    function isValidStimulusImageUrl(val) {
+      return val is string && (
+        val == '' ||
+        (val.size() <= 2048 && val.matches('^https://.*')) ||
+        (val.size() <= 350000 && val.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'))
+      );
+    }
+
     function ownsProject(projectId) {
       return isValidId(projectId) &&
         exists(/databases/$(database)/documents/projects/$(projectId)) &&
@@ -88,7 +96,7 @@ service cloud.firestore {
         isValidString(data.objective, 0, 1000) &&
         isValidString(data.primaryQuestion, 0, 1000) &&
         data.privacyShieldEnabled is bool &&
-        (!('stimulusImageUrl' in data) || (isValidString(data.stimulusImageUrl, 0, 2048) && (data.stimulusImageUrl == '' || data.stimulusImageUrl.matches('^https://.*')))) &&
+        (!('stimulusImageUrl' in data) || isValidStimulusImageUrl(data.stimulusImageUrl)) &&
         (!('figmaUrl' in data) || (isValidString(data.figmaUrl, 0, 1024) && (data.figmaUrl == '' || data.figmaUrl.matches('^https://(www\\.)?figma\\.com/.*')))) &&
         (!('exposureSeconds' in data) || (data.exposureSeconds is number && data.exposureSeconds >= 1 && data.exposureSeconds <= 60)) &&
         data.createdAt is timestamp &&
@@ -279,7 +287,7 @@ service cloud.firestore {
         isValidString(data.primaryQuestion, 0, 1000) &&
         data.privacyShieldEnabled is bool &&
         data.exposureSeconds is number && data.exposureSeconds >= 1 && data.exposureSeconds <= 60 &&
-        (!('stimulusImageUrl' in data) || (isValidString(data.stimulusImageUrl, 0, 2048) && (data.stimulusImageUrl == '' || data.stimulusImageUrl.matches('^https://.*')))) &&
+        (!('stimulusImageUrl' in data) || isValidStimulusImageUrl(data.stimulusImageUrl)) &&
         (!('figmaUrl' in data) || (isValidString(data.figmaUrl, 0, 1024) && (data.figmaUrl == '' || data.figmaUrl.matches('^https://(www\\.)?figma\\.com/.*')))) &&
         data.updatedAt is timestamp;
     }

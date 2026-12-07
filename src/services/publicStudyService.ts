@@ -2,6 +2,7 @@ import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type { PublicStudyDoc, StudyMethod, StudyResponse } from '../data/mockData';
 import { scrubPii } from '../utils/piiScrubber';
+import { isSafeStimulusImageUrl } from './stimulusImageService';
 
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
 
@@ -27,7 +28,7 @@ export async function fetchPublicStudy(studyId: string): Promise<PublicStudyDoc 
       privacyShieldEnabled: Boolean(data.privacyShieldEnabled),
       exposureSeconds: Number(data.exposureSeconds || 5),
       stimulusImageUrl:
-        typeof data.stimulusImageUrl === 'string' && data.stimulusImageUrl.startsWith('https://')
+        typeof data.stimulusImageUrl === 'string' && isSafeStimulusImageUrl(data.stimulusImageUrl)
           ? data.stimulusImageUrl
           : undefined,
       figmaUrl:

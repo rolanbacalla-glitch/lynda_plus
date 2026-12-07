@@ -15,7 +15,11 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { useAuth } from '../hooks/useAuth';
 import { clearIntegrationConfig } from '../services/integrationService';
-import { isSafeFigmaUrl, isSafeHttpsUrl } from '../services/figmaService';
+import { isSafeFigmaUrl } from '../services/figmaService';
+import {
+  isSafeStimulusImageUrl,
+  sanitizeStimulusImageUrlForCloud,
+} from '../services/stimulusImageService';
 import { syncCurrentUserAccount } from '../services/adminService';
 import {
   mockProjects,
@@ -544,7 +548,7 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               objective: String(data.objective || ''),
               primaryQuestion: String(data.primaryQuestion || ''),
               stimulusImageUrl:
-                typeof data.stimulusImageUrl === 'string' && isSafeHttpsUrl(data.stimulusImageUrl)
+                typeof data.stimulusImageUrl === 'string' && isSafeStimulusImageUrl(data.stimulusImageUrl)
                   ? data.stimulusImageUrl
                   : undefined,
               figmaUrl:
@@ -988,9 +992,7 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!activeUid) return;
     const ownerId = project.ownerId || activeUid;
     const publicPath = `publicStudies/${project.id}`;
-    const safeStimulus = isSafeHttpsUrl(project.stimulusImageUrl)
-      ? clampStr(project.stimulusImageUrl, 2048)
-      : '';
+    const safeStimulus = sanitizeStimulusImageUrlForCloud(project.stimulusImageUrl);
     const safeFigma = isSafeFigmaUrl(project.figmaUrl) ? clampStr(project.figmaUrl, 1024) : '';
     const safeExposure = Math.min(
       60,
@@ -1024,9 +1026,7 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       60,
       Math.max(1, Math.round(Number(project.exposureSeconds || 5)))
     );
-    const cloudStimulus = isSafeHttpsUrl(project.stimulusImageUrl)
-      ? clampStr(project.stimulusImageUrl, 2048)
-      : '';
+    const cloudStimulus = sanitizeStimulusImageUrlForCloud(project.stimulusImageUrl);
     const cloudFigma = isSafeFigmaUrl(project.figmaUrl)
       ? clampStr(project.figmaUrl, 1024)
       : '';
@@ -1147,7 +1147,7 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const nextFigma = patch.figmaUrl !== undefined ? patch.figmaUrl : target?.figmaUrl;
 
     if (activeUid) {
-      const cloudStimulus = isSafeHttpsUrl(nextStimulus) ? clampStr(nextStimulus, 2048) : '';
+      const cloudStimulus = sanitizeStimulusImageUrlForCloud(nextStimulus);
       const cloudFigma = isSafeFigmaUrl(nextFigma) ? clampStr(nextFigma, 1024) : '';
       try {
         await updateDoc(doc(db, 'projects', projectId), {
