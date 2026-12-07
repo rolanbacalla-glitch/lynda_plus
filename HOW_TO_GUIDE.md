@@ -106,7 +106,7 @@ Open **http://localhost:3000** in your browser.
   - **SAML SSO enforcement** (`samlSsoEnforced`)
   - **Privacy Shield default** (`privacyShieldDefault`)
   - **Data Residency** (`EU-West (London)`, `EU-Central (Frankfurt)`, or `UK-South`)
-  - **British English spelling default** (`britishSpellingDefault`) & auto-correct (`autoCorrectEnabledDefault`)
+  - **English (`en-GB`) spelling default** (`britishSpellingDefault`) & auto-correct (`autoCorrectEnabledDefault`)
   - **Synthesis Hours Pool** (`synthesisHoursPool`)
   - **Delegated Admins** (managed via the `admins` Firestore collection)
 

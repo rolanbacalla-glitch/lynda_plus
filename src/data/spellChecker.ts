@@ -448,7 +448,7 @@ const COMMON_TYPOS: Record<string, string> = {
   seast: 'seats',
   saet: 'seat',
   saets: 'seats',
-  // British English standardisation (US -> UK)
+  // en-GB spelling standardisation (US -> UK)
   analyze: 'analyse',
   analyzed: 'analysed',
   analyzing: 'analysing',
@@ -523,7 +523,7 @@ const COMMON_TYPOS: Record<string, string> = {
   visualize: 'visualise',
 };
 
-// Core British English + Product / UX Research / Compliance vocabulary (~1,250 root words)
+// Core en-GB + Product / UX Research / Compliance vocabulary (~1,250 root words)
 const RAW_DICTIONARY = `
 a able about above accept access account accurate achieve across act action active activity actual actually add added adding addition additional address admin adopt advance advantage advice advise after again against age agency agent ago agree agreement ahead aid aim air alert align all allow almost alone along already also alter alternative although always am among amount analyse analysed analysing analysis analyst analytics and angle announce annual another answer any anyone anything anyway anywhere apart api app appear apple application apply approach approve april area argue argument around arrange arrive art artefact article as ask aspect assess asset assign assignee assist assistant assume assumption assure at attach attack attempt attend attention attitude attract audience audio audit auditor august author authorise authorised authorisation authority auto automate automated automatic automation available average avoid await aware away
 back background backlog backup bad balance band bank banking bar bare base basic basis batch be bear beat became because become bed been before began begin beginning behalf behaviour behavioural behind being belief believe belong below bench benchmark beneath benefit beside best bet better between beyond bias biased big bill billing binary biometric bit black blank block blog blue blur board body bold book booking boolean border both bottom bought bound boundary box branch brand break brief bright bring broad broke broken browser bucket budget bug build builder building built bulk bullet bunch bundle burden burn business busy but button buy buyer by byo

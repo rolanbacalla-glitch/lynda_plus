@@ -113,7 +113,7 @@ const ProjectCreationWizard: React.FC = () => {
         <div className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 md:p-8 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--sys-outline-variant)]">
             <span className="text-xs text-[var(--sys-on-surface-tertiary)]">
-              British English spellcheck runs locally in your browser (zero API cost).
+              Spellcheck (en-GB) runs locally in your browser (zero API cost).
             </span>
             <button
               type="button"

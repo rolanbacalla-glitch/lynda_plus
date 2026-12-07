@@ -419,7 +419,7 @@ const AdminConsole: React.FC = () => {
                 }
               />
               <PolicyRow
-                title="British English Audit Standard"
+                title="English (en-GB) Audit Standard"
                 description="Enforce UK spelling rules across discussion guide composers and script audits."
                 enabled={workspaceSettings.britishSpellingDefault}
                 disabled={savingPolicy}
@@ -427,7 +427,7 @@ const AdminConsole: React.FC = () => {
                   void handleToggleSetting(
                     'britishSpellingDefault',
                     next,
-                    'British English Audit Standard'
+                    'English (en-GB) Audit Standard'
                   )
                 }
               />
