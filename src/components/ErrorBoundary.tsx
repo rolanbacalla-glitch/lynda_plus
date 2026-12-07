@@ -37,6 +37,19 @@ class ErrorBoundary extends React.Component<
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
     console.error('Application ErrorBoundary caught:', error, info);
+    const msg = error?.message || '';
+    const isChunkLoadError =
+      msg.includes('Failed to fetch dynamically imported module') ||
+      msg.includes('Importing a module script failed') ||
+      msg.includes('Loading chunk');
+    if (isChunkLoadError && typeof window !== 'undefined') {
+      const key = 'lynda_chunk_reload_ts';
+      const lastReload = Number(window.sessionStorage.getItem(key) || '0');
+      if (Date.now() - lastReload > 15_000) {
+        window.sessionStorage.setItem(key, String(Date.now()));
+        window.location.reload();
+      }
+    }
   }
 
   handleReset = () => {
