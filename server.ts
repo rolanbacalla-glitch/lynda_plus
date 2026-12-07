@@ -33,8 +33,17 @@ const ALLOWED_MEDIA_MIME_TYPES = new Set([
 const MAX_UPLOAD_BYTES = 40 * 1024 * 1024;
 const INLINE_THRESHOLD_BYTES = 16 * 1024 * 1024;
 
+function getGeminiApiKey(): string {
+  return (
+    process.env.GEMINI_API_KEY?.trim() ||
+    process.env.GOOGLE_API_KEY?.trim() ||
+    process.env.API_KEY?.trim() ||
+    ''
+  );
+}
+
 function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = getGeminiApiKey();
   if (!apiKey) return null;
   return new GoogleGenAI({
     apiKey,
@@ -363,8 +372,8 @@ async function startServer() {
       service: 'lynda-plus-api',
       timestamp: new Date().toISOString(),
       env: {
-        geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
-        stripeConfigured: Boolean(STRIPE_SECRET_KEY),
+        geminiConfigured: Boolean(getGeminiApiKey()),
+        stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY?.trim()),
       },
     });
   });
@@ -1941,9 +1950,9 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   app.get('/api/admin/system-status', (_req: Request, res: Response) => {
     res.json({
-      geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
-      stripeConfigured: Boolean(STRIPE_SECRET_KEY.trim()),
-      stripeWebhookConfigured: Boolean(STRIPE_WEBHOOK_SECRET.trim()),
+      geminiConfigured: Boolean(getGeminiApiKey()),
+      stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY?.trim()),
+      stripeWebhookConfigured: Boolean(process.env.STRIPE_WEBHOOK_SECRET?.trim()),
       figmaConfigured: Boolean(process.env.FIGMA_ACCESS_TOKEN?.trim()),
       environment: NODE_ENV,
       firestoreRegion: 'europe-west2',
