@@ -17,15 +17,27 @@ import {
 } from './AuthContextInstance';
 
 const DEMO_USER_KEY = 'lynda_plus_demo_user';
+const LEGACY_DEMO_WORKSPACE_KEY = 'lyndaplus_workspace_state_v3';
+const DEMO_SESSION_STORAGE_KEY = 'lyndaplus_demo_session_v1';
+
+function purgeDemoSessionArtifacts(): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.removeItem(DEMO_USER_KEY);
+  window.localStorage.removeItem(LEGACY_DEMO_WORKSPACE_KEY);
+  window.sessionStorage.removeItem(DEMO_USER_KEY);
+  window.sessionStorage.removeItem(DEMO_SESSION_STORAGE_KEY);
+}
 
 function readPersistedDemoUser(): User | null {
   if (typeof window === 'undefined') return null;
-  const raw = window.localStorage.getItem(DEMO_USER_KEY);
+  // Purge any legacy persistent demo user left in localStorage
+  window.localStorage.removeItem(DEMO_USER_KEY);
+  const raw = window.sessionStorage.getItem(DEMO_USER_KEY);
   if (!raw) return null;
   try {
     return JSON.parse(raw) as User;
   } catch {
-    window.localStorage.removeItem(DEMO_USER_KEY);
+    window.sessionStorage.removeItem(DEMO_USER_KEY);
     return null;
   }
 }
@@ -43,12 +55,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {
-        window.localStorage.removeItem(DEMO_USER_KEY);
+        purgeDemoSessionArtifacts();
         setCurrentUser(user);
         setIsDemoMode(false);
         setDriveAccessToken(getCachedDriveAccessToken());
         setLoading(false);
-      } else if (!window.localStorage.getItem(DEMO_USER_KEY)) {
+      } else if (!window.sessionStorage.getItem(DEMO_USER_KEY)) {
         clearCachedDriveAccessToken();
         setDriveAccessToken(null);
         setDelegatedAdminUid(null);
@@ -106,7 +118,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const userRole: WorkspaceRole = isAdmin ? 'Admin' : 'Editor';
 
   const signInWithGoogle = async () => {
-    window.localStorage.removeItem(DEMO_USER_KEY);
+    purgeDemoSessionArtifacts();
     const result = await signInWithGoogleAndDrive();
     setCurrentUser(result.user);
     setIsDemoMode(false);
@@ -126,7 +138,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = async () => {
-    window.localStorage.removeItem(DEMO_USER_KEY);
+    purgeDemoSessionArtifacts();
     clearCachedDriveAccessToken();
     setDriveAccessToken(null);
     setDelegatedAdminUid(null);
@@ -140,6 +152,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const simulateDemoLogin = () => {
+    // Always start demo preview from a clean factory slate
+    purgeDemoSessionArtifacts();
+
     const demoUser = {
       email: 'elena@lyndaplus.co',
       displayName: 'Elena Rodriguez',
@@ -160,7 +175,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       toJSON: () => ({}),
     } as unknown as User;
 
-    window.localStorage.setItem(DEMO_USER_KEY, JSON.stringify(demoUser));
+    window.sessionStorage.setItem(DEMO_USER_KEY, JSON.stringify(demoUser));
     clearCachedDriveAccessToken();
     setDriveAccessToken(null);
     setDelegatedAdminUid(null);

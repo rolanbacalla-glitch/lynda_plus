@@ -19,6 +19,7 @@ import {
   Clock,
   ChevronRight,
   Cloud,
+  RotateCcw,
   Shield,
   Mail,
   UserPlus,
@@ -51,10 +52,19 @@ const DashboardLayout: React.FC = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const [demoResetFeedback, setDemoResetFeedback] = useState(false);
 
   const { logout, currentUser, isDemoMode, isAdmin, isRootAdmin, signInWithGoogle } = useAuth();
-  const { theme, toggleTheme } = useTheme();
-  const { credits, addCredits, projects, participants, tasks, isCloudSynced } = useResearch();
+  const { theme, toggleTheme, setTheme } = useTheme();
+  const {
+    credits,
+    addCredits,
+    projects,
+    participants,
+    tasks,
+    isCloudSynced,
+    resetDemoWorkspace,
+  } = useResearch();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -125,13 +135,45 @@ const DashboardLayout: React.FC = () => {
     setIsModalOpen(false);
   };
 
+  const handleResetDemo = () => {
+    resetDemoWorkspace();
+    const preDemoTheme = window.sessionStorage.getItem('lyndaplus_pre_demo_theme');
+    setTheme(preDemoTheme === 'dark' ? 'dark' : 'light');
+    setDemoResetFeedback(true);
+    window.setTimeout(() => setDemoResetFeedback(false), 2000);
+    if (location.pathname.includes('/projects/')) {
+      navigate('/dashboard');
+    }
+  };
+
   const handleLogout = async () => {
     try {
+      if (isDemoMode) {
+        const preDemoTheme = window.sessionStorage.getItem('lyndaplus_pre_demo_theme');
+        window.sessionStorage.removeItem('lyndaplus_pre_demo_theme');
+        if (preDemoTheme === 'dark' || preDemoTheme === 'light') {
+          setTheme(preDemoTheme);
+        } else {
+          setTheme('light');
+        }
+        resetDemoWorkspace();
+      }
       await logout();
       navigate('/login');
     } catch (error) {
       console.error('Failed to log out', error);
     }
+  };
+
+  const handleExitToLanding = async () => {
+    if (isDemoMode) {
+      const preDemoTheme = window.sessionStorage.getItem('lyndaplus_pre_demo_theme');
+      window.sessionStorage.removeItem('lyndaplus_pre_demo_theme');
+      setTheme(preDemoTheme === 'dark' ? 'dark' : 'light');
+      resetDemoWorkspace();
+      await logout();
+    }
+    navigate('/');
   };
 
   const handleUpgradeToGoogleSync = async () => {
@@ -149,9 +191,14 @@ const DashboardLayout: React.FC = () => {
   const navContent = (
     <div className="flex flex-col h-full">
       <div className="h-16 px-5 flex items-center justify-between border-b border-[var(--sys-outline-variant)]">
-        <Link to="/" className="no-underline">
+        <button
+          type="button"
+          onClick={() => void handleExitToLanding()}
+          className="cursor-pointer text-left"
+          aria-label={isDemoMode ? 'Exit Demo Preview and return to home' : 'Return to home'}
+        >
           <BrandMark size="sm" />
-        </Link>
+        </button>
         <button
           type="button"
           onClick={() => setIsSidebarOpen(false)}
@@ -288,7 +335,7 @@ const DashboardLayout: React.FC = () => {
             </span>
           </div>
           <p className="text-[11px] text-[var(--sys-primary)] font-medium mt-1">
-            Add hours →
+            {isDemoMode ? 'Demo sandbox pool →' : 'Add hours →'}
           </p>
         </button>
 
@@ -318,9 +365,9 @@ const DashboardLayout: React.FC = () => {
 
           <button
             type="button"
-            onClick={handleLogout}
-            title="Sign out"
-            aria-label="Sign out"
+            onClick={() => void handleLogout()}
+            title={isDemoMode ? 'Exit demo & reset defaults' : 'Sign out'}
+            aria-label={isDemoMode ? 'Exit demo & reset defaults' : 'Sign out'}
             className="w-8 h-8 rounded-[var(--sys-radius-sm)] flex items-center justify-center text-[var(--sys-on-surface-tertiary)] hover:text-[var(--sys-on-surface)] hover:bg-[var(--sys-surface-container)] transition-colors cursor-pointer shrink-0"
           >
             <LogOut className="w-4 h-4" />
@@ -463,6 +510,38 @@ const DashboardLayout: React.FC = () => {
             </Link>
           </div>
         </header>
+
+        {isDemoMode && (
+          <div
+            role="region"
+            aria-label="Demo preview controls"
+            className="px-4 sm:px-6 lg:px-8 py-2.5 bg-[var(--sys-surface-low)] border-b border-[var(--sys-outline-variant)]"
+          >
+            <div className="max-w-[1280px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <p className="text-[var(--sys-on-surface-secondary)]">
+                <strong className="text-[var(--sys-on-surface)]">Demo Preview:</strong> Local sandbox with sample data. Changes, settings, and uploads reset automatically when you exit.
+              </p>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleResetDemo}
+                  className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1 text-xs sys-btn-secondary cursor-pointer whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{demoResetFeedback ? 'Reset to Defaults' : 'Reset Demo'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1 text-xs sys-btn-secondary cursor-pointer whitespace-nowrap"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Exit &amp; Reset</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8">
           <div className="max-w-[1280px] mx-auto">

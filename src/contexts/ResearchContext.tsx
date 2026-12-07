@@ -1,9 +1,10 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   collection,
   deleteDoc,
   doc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -13,6 +14,7 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { useAuth } from '../hooks/useAuth';
+import { clearIntegrationConfig } from '../services/integrationService';
 import {
   mockProjects,
   mockInsights,
@@ -32,6 +34,10 @@ import {
   type ResearchTask,
   type InboxMessage,
   type RecruitingCampaign,
+  type StudyResponse,
+  type SessionAnalysis,
+  type SessionChapter,
+  type ThemeMetric,
 } from '../data/mockData';
 
 export interface DriveAuditRecord {
@@ -68,6 +74,26 @@ export interface AdminAccount {
   createdAtLabel: string;
 }
 
+export interface SaveSessionAnalysisInput {
+  projectId: string;
+  studyName: string;
+  participantName: string;
+  fileName: string;
+  durationLabel: string;
+  summary: string;
+  transcript: string;
+  chapters: SessionChapter[];
+  themes: ThemeMetric[];
+  insights: Array<{
+    title: string;
+    description: string;
+    severity: InsightItem['severity'];
+    clipTime: string;
+    mentions: number;
+  }>;
+  mediaObjectUrl?: string;
+}
+
 interface ResearchContextValue {
   projects: Project[];
   insights: InsightItem[];
@@ -78,6 +104,9 @@ interface ResearchContextValue {
   inbox: InboxMessage[];
   campaigns: RecruitingCampaign[];
   driveExports: DriveAuditRecord[];
+  studyResponses: StudyResponse[];
+  sessionAnalyses: SessionAnalysis[];
+  mediaObjectUrls: Record<string, string>;
   workspaceSettings: WorkspaceSettings;
   adminAccounts: AdminAccount[];
   credits: number;
@@ -88,6 +117,9 @@ interface ResearchContextValue {
   addProject: (project: Omit<Project, 'id' | 'lastUpdated'>) => Project;
   updateProjectStatus: (projectId: string, status: Project['status']) => void;
   deleteProject: (projectId: string) => void;
+  syncPublicStudy: (project: Project) => Promise<void>;
+  recordLocalStudyResponse: (response: StudyResponse) => void;
+  saveSessionAnalysis: (input: SaveSessionAnalysisInput) => Promise<SessionAnalysis>;
   addInsight: (insight: Omit<InsightItem, 'id' | 'timestamp'>) => void;
   deleteInsight: (insightId: string) => void;
   promoteInsightToTask: (insightId: string) => void;
@@ -118,9 +150,24 @@ interface ResearchContextValue {
   ) => Promise<void>;
   grantAdminAccess: (uid: string, email: string, displayName: string) => Promise<void>;
   revokeAdminAccess: (uid: string) => Promise<void>;
+  resetDemoWorkspace: () => void;
 }
 
-const STORAGE_KEY = 'lyndaplus_workspace_state_v3';
+const LEGACY_STORAGE_KEY = 'lyndaplus_workspace_state_v3';
+const DEMO_STORAGE_KEY = 'lyndaplus_demo_session_v1';
+
+const DEMO_LIMITS = {
+  credits: 24,
+  projects: 12,
+  insights: 30,
+  participants: 25,
+  sessions: 25,
+  tasks: 30,
+  inbox: 25,
+  campaigns: 15,
+  responses: 30,
+  driveExports: 20,
+} as const;
 
 const ResearchContext = createContext<ResearchContextValue | undefined>(undefined);
 
@@ -134,6 +181,8 @@ interface StoredState {
   inbox: InboxMessage[];
   campaigns: RecruitingCampaign[];
   driveExports: DriveAuditRecord[];
+  studyResponses: StudyResponse[];
+  sessionAnalyses: SessionAnalysis[];
   workspaceSettings: WorkspaceSettings;
   adminAccounts: AdminAccount[];
   credits: number;
@@ -160,6 +209,8 @@ const DEFAULT_STATE: StoredState = {
   inbox: mockInboxMessages,
   campaigns: mockCampaigns,
   driveExports: [],
+  studyResponses: [],
+  sessionAnalyses: [],
   workspaceSettings: DEFAULT_WORKSPACE_SETTINGS,
   adminAccounts: [],
   credits: 12.4,
@@ -175,67 +226,126 @@ function clampStr(value: string | undefined, maxLen: number, fallback = ''): str
   return s.length > maxLen ? s.slice(0, maxLen) : s;
 }
 
+function cloneDefaultState(): StoredState {
+  return {
+    projects: mockProjects.map((p) => ({ ...p })),
+    insights: mockInsights.map((i) => ({ ...i })),
+    participants: mockParticipants.map((p) => ({ ...p, tags: [...p.tags] })),
+    teamMembers: mockTeamMembers.map((m) => ({ ...m })),
+    sessions: mockSessions.map((s) => ({ ...s })),
+    tasks: mockTasks.map((t) => ({ ...t })),
+    inbox: mockInboxMessages.map((m) => ({ ...m, messages: m.messages.map((item) => ({ ...item })) })),
+    campaigns: mockCampaigns.map((c) => ({ ...c })),
+    driveExports: [],
+    studyResponses: [],
+    sessionAnalyses: [],
+    workspaceSettings: { ...DEFAULT_WORKSPACE_SETTINGS },
+    adminAccounts: [],
+    credits: DEFAULT_STATE.credits,
+  };
+}
+
 function loadLocalState(): StoredState {
-  if (typeof window === 'undefined') return DEFAULT_STATE;
+  if (typeof window === 'undefined') return cloneDefaultState();
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_STATE;
+    // Always purge legacy persistent localStorage demo state
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(DEMO_STORAGE_KEY);
+    if (!raw) return cloneDefaultState();
     const parsed = JSON.parse(raw) as Partial<StoredState>;
+    const defaults = cloneDefaultState();
     const participants = (
-      parsed.participants?.length ? parsed.participants : DEFAULT_STATE.participants
+      parsed.participants?.length ? parsed.participants : defaults.participants
     ).map((p) => ({ ...p, avatar: resolveAvatarUrl(p.avatar, p.name) }));
     const teamMembers = (
-      parsed.teamMembers?.length ? parsed.teamMembers : DEFAULT_STATE.teamMembers
+      parsed.teamMembers?.length ? parsed.teamMembers : defaults.teamMembers
     ).map((m) => ({ ...m, avatar: resolveAvatarUrl(m.avatar, m.name) }));
-    const sessions = (parsed.sessions?.length ? parsed.sessions : DEFAULT_STATE.sessions).map(
+    const sessions = (parsed.sessions?.length ? parsed.sessions : defaults.sessions).map(
       (s) => ({ ...s, participantAvatar: resolveAvatarUrl(s.participantAvatar, s.participantName) })
     );
-    const inbox = (parsed.inbox?.length ? parsed.inbox : DEFAULT_STATE.inbox).map((msg) => ({
+    const inbox = (parsed.inbox?.length ? parsed.inbox : defaults.inbox).map((msg) => ({
       ...msg,
       senderAvatar: resolveAvatarUrl(msg.senderAvatar, msg.senderName),
     }));
 
     return {
-      projects: parsed.projects?.length ? parsed.projects : DEFAULT_STATE.projects,
-      insights: parsed.insights?.length ? parsed.insights : DEFAULT_STATE.insights,
+      projects: parsed.projects?.length ? parsed.projects : defaults.projects,
+      insights: parsed.insights?.length ? parsed.insights : defaults.insights,
       participants,
       teamMembers,
       sessions,
-      tasks: parsed.tasks?.length ? parsed.tasks : DEFAULT_STATE.tasks,
+      tasks: parsed.tasks?.length ? parsed.tasks : defaults.tasks,
       inbox,
-      campaigns: parsed.campaigns?.length ? parsed.campaigns : DEFAULT_STATE.campaigns,
+      campaigns: parsed.campaigns?.length ? parsed.campaigns : defaults.campaigns,
       driveExports: Array.isArray(parsed.driveExports) ? parsed.driveExports : [],
+      studyResponses: Array.isArray(parsed.studyResponses) ? parsed.studyResponses : [],
+      sessionAnalyses: Array.isArray(parsed.sessionAnalyses) ? parsed.sessionAnalyses : [],
       workspaceSettings: parsed.workspaceSettings
         ? { ...DEFAULT_WORKSPACE_SETTINGS, ...parsed.workspaceSettings }
-        : DEFAULT_WORKSPACE_SETTINGS,
+        : { ...DEFAULT_WORKSPACE_SETTINGS },
       adminAccounts: Array.isArray(parsed.adminAccounts) ? parsed.adminAccounts : [],
-      credits: typeof parsed.credits === 'number' ? parsed.credits : DEFAULT_STATE.credits,
+      credits:
+        typeof parsed.credits === 'number'
+          ? Math.min(DEMO_LIMITS.credits, Math.max(0, parsed.credits))
+          : DEFAULT_STATE.credits,
     };
   } catch {
-    return DEFAULT_STATE;
+    return cloneDefaultState();
   }
 }
 
 export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { currentUser, isDemoMode, isAdmin, isRootAdmin } = useAuth();
   const [state, setState] = useState<StoredState>(loadLocalState);
+  const [mediaObjectUrls, setMediaObjectUrls] = useState<Record<string, string>>({});
   const [cloudError, setCloudError] = useState<string | null>(null);
   const seededUidRef = useRef<string | null>(null);
+  const wasDemoModeRef = useRef<boolean>(isDemoMode);
+  const mediaObjectUrlsRef = useRef<Record<string, string>>(mediaObjectUrls);
+
+  useEffect(() => {
+    mediaObjectUrlsRef.current = mediaObjectUrls;
+  }, [mediaObjectUrls]);
 
   const isRealFirebaseUser = Boolean(
     currentUser && !isDemoMode && currentUser.uid && currentUser.uid !== 'demo-user-123'
   );
   const activeUid = isRealFirebaseUser && currentUser ? currentUser.uid : null;
 
-  // Persist local demo state only when not cloud synced
+  const resetDemoWorkspace = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+      window.sessionStorage.removeItem(DEMO_STORAGE_KEY);
+    }
+    clearIntegrationConfig();
+    Object.values(mediaObjectUrlsRef.current).forEach((url) => {
+      if (url.startsWith('blob:')) {
+        URL.revokeObjectURL(url);
+      }
+    });
+    setMediaObjectUrls({});
+    setCloudError(null);
+    setState(cloneDefaultState());
+  }, []);
+
+  // Automatically restore defaults whenever exiting Demo Preview mode
   useEffect(() => {
-    if (isRealFirebaseUser) return;
+    if (wasDemoModeRef.current && !isDemoMode && !isRealFirebaseUser) {
+      resetDemoWorkspace();
+    }
+    wasDemoModeRef.current = isDemoMode;
+  }, [isDemoMode, isRealFirebaseUser, resetDemoWorkspace]);
+
+  // Persist demo workspace strictly inside ephemeral sessionStorage while active (never localStorage)
+  useEffect(() => {
+    if (isRealFirebaseUser || !isDemoMode) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+      window.sessionStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state));
     } catch {
       // Ignore storage quota errors
     }
-  }, [state, isRealFirebaseUser]);
+  }, [state, isRealFirebaseUser, isDemoMode]);
 
   // Attach real-time Firestore listeners & seed starter workspace when signed in with Google
   useEffect(() => {
@@ -387,6 +497,12 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const driveExportsQuery = isRootAdmin
       ? query(collection(db, 'driveExports'))
       : query(collection(db, 'driveExports'), where('ownerId', '==', activeUid));
+    const studyResponsesQuery = isRootAdmin
+      ? query(collection(db, 'studyResponses'), limit(100))
+      : query(collection(db, 'studyResponses'), where('ownerId', '==', activeUid), limit(100));
+    const sessionAnalysesQuery = isRootAdmin
+      ? query(collection(db, 'sessionAnalyses'), limit(50))
+      : query(collection(db, 'sessionAnalyses'), where('ownerId', '==', activeUid), limit(50));
 
     unsubs.push(
       onSnapshot(
@@ -564,6 +680,107 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       )
     );
 
+    unsubs.push(
+      onSnapshot(
+        studyResponsesQuery,
+        (snap) => {
+          const withTs = snap.docs.map((d) => {
+            const data = d.data();
+            const ts = data.createdAt?.toMillis?.() ?? 0;
+            const label =
+              ts > 0
+                ? new Intl.DateTimeFormat('en-GB', {
+                    day: 'numeric',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  }).format(new Date(ts))
+                : 'Synced to Firestore';
+            const item: StudyResponse = {
+              id: d.id,
+              studyId: String(data.studyId || ''),
+              ownerId: String(data.ownerId || ''),
+              studyName: String(data.studyName || 'Research Study'),
+              method: (data.method as StudyResponse['method']) || 'Usability Study',
+              source: String(data.source || 'direct'),
+              consentGiven: Boolean(data.consentGiven),
+              responseText: String(data.responseText || ''),
+              confidence: Number(data.confidence || 4),
+              clickX: typeof data.clickX === 'number' ? data.clickX : -1,
+              clickY: typeof data.clickY === 'number' ? data.clickY : -1,
+              completionCode: String(data.completionCode || ''),
+              piiRedactedCount: Number(data.piiRedactedCount || 0),
+              createdAtLabel: label,
+            };
+            return { item, ts };
+          });
+          withTs.sort((a, b) => b.ts - a.ts);
+          setState((prev) => ({ ...prev, studyResponses: withTs.map((x) => x.item) }));
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.LIST, 'studyResponses');
+        }
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        sessionAnalysesQuery,
+        (snap) => {
+          const withTs = snap.docs.map((d) => {
+            const data = d.data();
+            const ts = data.createdAt?.toMillis?.() ?? 0;
+            const label =
+              ts > 0
+                ? new Intl.DateTimeFormat('en-GB', {
+                    day: 'numeric',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  }).format(new Date(ts))
+                : 'Synced to Firestore';
+            const rawChapters = Array.isArray(data.chapters) ? data.chapters : [];
+            const chapters: SessionChapter[] = rawChapters.map((ch: Record<string, unknown>, idx: number) => ({
+              id: String(ch?.id || `ch-${idx + 1}`),
+              time: String(ch?.time || '00:00'),
+              startSeconds: Number(ch?.startSeconds || 0),
+              label: String(ch?.label || 'Moment'),
+              speaker: String(ch?.speaker || 'Participant'),
+              quote: String(ch?.quote || ''),
+            }));
+            const rawThemes = Array.isArray(data.themes) ? data.themes : [];
+            const themes: ThemeMetric[] = rawThemes.map((th: Record<string, unknown>) => ({
+              name: String(th?.name || 'Theme'),
+              count: Number(th?.count || 1),
+              sentiment:
+                th?.sentiment === 'Positive' || th?.sentiment === 'Negative'
+                  ? th.sentiment
+                  : 'Neutral',
+            }));
+            const item: SessionAnalysis = {
+              id: d.id,
+              ownerId: typeof data.ownerId === 'string' ? data.ownerId : undefined,
+              projectId: String(data.projectId || ''),
+              sessionId: String(data.sessionId || ''),
+              fileName: String(data.fileName || 'recording'),
+              durationLabel: String(data.durationLabel || 'Uploaded Clip'),
+              summary: String(data.summary || ''),
+              transcript: String(data.transcript || ''),
+              chapters,
+              themes,
+              createdAtLabel: label,
+            };
+            return { item, ts };
+          });
+          withTs.sort((a, b) => b.ts - a.ts);
+          setState((prev) => ({ ...prev, sessionAnalyses: withTs.map((x) => x.item) }));
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.LIST, 'sessionAnalyses');
+        }
+      )
+    );
+
     // Subscribe to global workspace governance settings (readable by all signed-in users)
     unsubs.push(
       onSnapshot(
@@ -683,9 +900,14 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const setSynthesisHoursPool = async (hours: number): Promise<void> => {
-    const safeHours = Math.min(10000, Math.max(0, Number(hours.toFixed(1))));
+    const cap = activeUid ? 10000 : DEMO_LIMITS.credits;
+    const safeHours = Math.min(cap, Math.max(0, Number(hours.toFixed(1))));
     if (activeUid && isAdmin) {
       await updateWorkspaceSettings({ synthesisHoursPool: safeHours });
+    } else if (!activeUid && !isDemoMode) {
+      return;
+    } else if (activeUid) {
+      return;
     } else {
       setState((prev) => ({
         ...prev,
@@ -699,20 +921,37 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const addCredits = (hours: number) => {
+    if (!activeUid) {
+      // Billing top-ups are disabled in unauthenticated demo previews to prevent credit inflation
+      return;
+    }
     const nextTotal = Math.min(10000, Math.max(0, Number((state.credits + hours).toFixed(1))));
-    if (activeUid && isAdmin) {
+    if (isAdmin) {
       void updateWorkspaceSettings({ synthesisHoursPool: nextTotal }).catch(() => {
         // Error handled inside updateWorkspaceSettings
       });
-    } else {
-      setState((prev) => ({
-        ...prev,
-        credits: nextTotal,
-        workspaceSettings: {
-          ...prev.workspaceSettings,
-          synthesisHoursPool: nextTotal,
-        },
-      }));
+    }
+  };
+
+  const syncPublicStudy = async (project: Project): Promise<void> => {
+    if (!activeUid) return;
+    const ownerId = project.ownerId || activeUid;
+    const publicPath = `publicStudies/${project.id}`;
+    try {
+      await setDoc(doc(db, 'publicStudies', project.id), {
+        ownerId,
+        studyId: project.id,
+        name: clampStr(project.name, 160, 'Untitled Study'),
+        method: project.method,
+        status: project.status === 'Live' ? 'Live' : 'Closed',
+        objective: clampStr(project.objective, 1000),
+        primaryQuestion: clampStr(project.primaryQuestion, 1000),
+        privacyShieldEnabled: Boolean(state.workspaceSettings.privacyShieldDefault),
+        exposureSeconds: 5,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, publicPath);
     }
   };
 
@@ -727,37 +966,58 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     if (activeUid) {
       const path = `projects/${id}`;
-      void setDoc(doc(db, 'projects', id), {
-        ownerId: activeUid,
-        name: clampStr(project.name, 160, 'Untitled Study'),
-        method: project.method,
-        status: project.status,
-        participants: Math.max(0, project.participants),
-        targetParticipants: Math.max(1, project.targetParticipants),
-        timeToInsight: clampStr(project.timeToInsight, 40, '—'),
-        neutralityScore: Math.min(100, Math.max(0, project.neutralityScore)),
-        completionRate: Math.min(100, Math.max(0, project.completionRate)),
-        lastUpdated: 'Just now',
-        objective: clampStr(project.objective, 1000),
-        primaryQuestion: clampStr(project.primaryQuestion, 1000),
-        privacyShieldEnabled: state.workspaceSettings.privacyShieldDefault,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      }).catch((err) => handleFirestoreError(err, OperationType.CREATE, path));
+      void (async () => {
+        try {
+          await setDoc(doc(db, 'projects', id), {
+            ownerId: activeUid,
+            name: clampStr(project.name, 160, 'Untitled Study'),
+            method: project.method,
+            status: project.status,
+            participants: Math.max(0, project.participants),
+            targetParticipants: Math.max(1, project.targetParticipants),
+            timeToInsight: clampStr(project.timeToInsight, 40, '—'),
+            neutralityScore: Math.min(100, Math.max(0, project.neutralityScore)),
+            completionRate: Math.min(100, Math.max(0, project.completionRate)),
+            lastUpdated: 'Just now',
+            objective: clampStr(project.objective, 1000),
+            primaryQuestion: clampStr(project.primaryQuestion, 1000),
+            privacyShieldEnabled: state.workspaceSettings.privacyShieldDefault,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          // Must follow projects/{id} creation so ownsProject(id) evaluates true
+          await syncPublicStudy(created);
+        } catch (err) {
+          handleFirestoreError(err, OperationType.CREATE, path);
+        }
+      })();
     } else {
-      setState((prev) => ({ ...prev, projects: [created, ...prev.projects] }));
+      setState((prev) => ({
+        ...prev,
+        projects: [created, ...prev.projects].slice(0, DEMO_LIMITS.projects),
+      }));
     }
 
     return created;
   };
 
   const updateProjectStatus = (projectId: string, status: Project['status']) => {
+    const target = state.projects.find((p) => p.id === projectId);
     if (activeUid) {
-      void updateDoc(doc(db, 'projects', projectId), {
-        status,
-        lastUpdated: 'Just now',
-        updatedAt: serverTimestamp(),
-      }).catch((err) => handleFirestoreError(err, OperationType.UPDATE, `projects/${projectId}`));
+      void (async () => {
+        try {
+          await updateDoc(doc(db, 'projects', projectId), {
+            status,
+            lastUpdated: 'Just now',
+            updatedAt: serverTimestamp(),
+          });
+          if (target) {
+            await syncPublicStudy({ ...target, status });
+          }
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `projects/${projectId}`);
+        }
+      })();
     } else {
       setState((prev) => ({
         ...prev,
@@ -773,12 +1033,192 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       void deleteDoc(doc(db, 'projects', projectId)).catch((err) =>
         handleFirestoreError(err, OperationType.DELETE, `projects/${projectId}`)
       );
+      void deleteDoc(doc(db, 'publicStudies', projectId)).catch(() => undefined);
     } else {
       setState((prev) => ({
         ...prev,
         projects: prev.projects.filter((p) => p.id !== projectId),
       }));
     }
+  };
+
+  const recordLocalStudyResponse = (response: StudyResponse) => {
+    setState((prev) => ({
+      ...prev,
+      studyResponses: [response, ...prev.studyResponses].slice(0, DEMO_LIMITS.responses),
+      projects: prev.projects.map((p) => {
+        if (p.id !== response.studyId) return p;
+        const nextParticipants = p.participants + 1;
+        const nextCompletion = Math.min(
+          100,
+          Math.round((nextParticipants / Math.max(1, p.targetParticipants)) * 100)
+        );
+        return {
+          ...p,
+          participants: nextParticipants,
+          completionRate: Math.max(p.completionRate, nextCompletion),
+          lastUpdated: 'Just now',
+        };
+      }),
+    }));
+  };
+
+  const saveSessionAnalysis = async (
+    input: SaveSessionAnalysisInput
+  ): Promise<SessionAnalysis> => {
+    const sessionId = sanitizeId('sess');
+    const analysisId = sanitizeId('ana');
+    const cleanParticipant = clampStr(input.participantName, 120, 'Participant');
+    const cleanStudyName = clampStr(input.studyName, 160, 'UX Research Study');
+    const cleanDuration = clampStr(input.durationLabel, 40, 'Uploaded Clip');
+    const cleanFileName = clampStr(input.fileName, 200, 'recording.mp4');
+    const cleanSummary = clampStr(
+      input.summary,
+      2000,
+      'Session recording transcribed and synthesised.'
+    );
+    const cleanTranscript = clampStr(
+      input.transcript,
+      20000,
+      'No spoken audio detected.'
+    );
+
+    const chapters: SessionChapter[] = input.chapters.slice(0, 12).map((ch, idx) => ({
+      id: clampStr(ch.id || `ch-${idx + 1}`, 40, `ch-${idx + 1}`),
+      time: clampStr(ch.time || '00:00', 20, '00:00'),
+      startSeconds: Math.max(0, Math.round(Number(ch.startSeconds) || 0)),
+      label: clampStr(ch.label || `Chapter ${idx + 1}`, 160, `Chapter ${idx + 1}`),
+      speaker: clampStr(ch.speaker || cleanParticipant, 120, cleanParticipant),
+      quote: clampStr(ch.quote || 'Observation captured in clip.', 1000, 'Observation captured.'),
+    }));
+
+    const themes: ThemeMetric[] = input.themes.slice(0, 10).map((th) => ({
+      name: clampStr(th.name || 'Usability Theme', 120, 'Usability Theme'),
+      count: Math.max(1, Math.min(999, Math.round(Number(th.count) || 1))),
+      sentiment:
+        th.sentiment === 'Positive' || th.sentiment === 'Negative' ? th.sentiment : 'Neutral',
+    }));
+
+    const analysisRecord: SessionAnalysis = {
+      id: analysisId,
+      ownerId: activeUid ?? undefined,
+      projectId: input.projectId,
+      sessionId,
+      fileName: cleanFileName,
+      durationLabel: cleanDuration,
+      summary: cleanSummary,
+      transcript: cleanTranscript,
+      chapters,
+      themes,
+      createdAtLabel: 'Just now',
+    };
+
+    if (input.mediaObjectUrl) {
+      setMediaObjectUrls((prev) => ({
+        ...prev,
+        [analysisId]: input.mediaObjectUrl as string,
+      }));
+    }
+
+    if (activeUid) {
+      try {
+        await setDoc(doc(db, 'sessions', sessionId), {
+          ownerId: activeUid,
+          projectId: clampStr(input.projectId, 128),
+          studyName: cleanStudyName,
+          participantName: cleanParticipant,
+          participantRole: 'Uploaded Recording',
+          scheduledAt: 'Uploaded now',
+          duration: cleanDuration,
+          status: 'Completed',
+          privacyShield: Boolean(state.workspaceSettings.privacyShieldDefault),
+          highlightsCount: Math.min(1000, chapters.length),
+          summary: clampStr(cleanSummary, 1000),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        await setDoc(doc(db, 'sessionAnalyses', analysisId), {
+          ownerId: activeUid,
+          projectId: clampStr(input.projectId, 128),
+          sessionId,
+          fileName: cleanFileName,
+          durationLabel: cleanDuration,
+          summary: cleanSummary,
+          transcript: cleanTranscript,
+          chapters,
+          themes,
+          createdAt: serverTimestamp(),
+        });
+
+        await Promise.all(
+          input.insights.slice(0, 6).map((ins) => {
+            const insId = sanitizeId('ins');
+            return setDoc(doc(db, 'insights', insId), {
+              ownerId: activeUid,
+              projectId: clampStr(input.projectId, 128),
+              title: clampStr(ins.title, 200, 'Synthesised Finding'),
+              description: clampStr(ins.description, 1500, 'Extracted from uploaded recording.'),
+              severity:
+                ins.severity === 'Critical' || ins.severity === 'Positive'
+                  ? ins.severity
+                  : 'Opportunity',
+              timestamp: 'Today',
+              clipTime: clampStr(ins.clipTime, 20, '00:00'),
+              participantName: cleanParticipant,
+              mentions: Math.max(1, Math.min(10000, Math.round(Number(ins.mentions) || 1))),
+              promotedToTask: false,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          })
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `sessionAnalyses/${analysisId}`);
+        throw err;
+      }
+    } else {
+      const matched = state.participants.find((p) => p.name === cleanParticipant);
+      const newSession: ResearchSession = {
+        id: sessionId,
+        projectId: input.projectId,
+        studyName: cleanStudyName,
+        participantName: cleanParticipant,
+        participantRole: matched?.role || 'Uploaded Recording',
+        participantAvatar: matched?.avatar || resolveAvatarUrl(undefined, cleanParticipant),
+        scheduledAt: 'Uploaded now',
+        duration: cleanDuration,
+        status: 'Completed',
+        privacyShield: Boolean(state.workspaceSettings.privacyShieldDefault),
+        highlightsCount: chapters.length,
+        summary: clampStr(cleanSummary, 1000),
+      };
+
+      const newInsights: InsightItem[] = input.insights.slice(0, 6).map((ins) => ({
+        id: sanitizeId('ins'),
+        projectId: input.projectId,
+        title: clampStr(ins.title, 200, 'Synthesised Finding'),
+        description: clampStr(ins.description, 1500, 'Extracted from uploaded recording.'),
+        severity:
+          ins.severity === 'Critical' || ins.severity === 'Positive'
+            ? ins.severity
+            : 'Opportunity',
+        timestamp: 'Today',
+        clipTime: clampStr(ins.clipTime, 20, '00:00'),
+        participantName: cleanParticipant,
+        mentions: Math.max(1, Math.round(Number(ins.mentions) || 1)),
+        promotedToTask: false,
+      }));
+
+      setState((prev) => ({
+        ...prev,
+        sessions: [newSession, ...prev.sessions],
+        sessionAnalyses: [analysisRecord, ...prev.sessionAnalyses],
+        insights: [...newInsights, ...prev.insights],
+      }));
+    }
+
+    return analysisRecord;
   };
 
   const addInsight = (insight: Omit<InsightItem, 'id' | 'timestamp'>) => {
@@ -807,7 +1247,10 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updatedAt: serverTimestamp(),
       }).catch((err) => handleFirestoreError(err, OperationType.CREATE, path));
     } else {
-      setState((prev) => ({ ...prev, insights: [created, ...prev.insights] }));
+      setState((prev) => ({
+        ...prev,
+        insights: [created, ...prev.insights].slice(0, DEMO_LIMITS.insights),
+      }));
     }
   };
 
@@ -863,7 +1306,7 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         insights: prev.insights.map((item) =>
           item.id === insightId ? { ...item, promotedToTask: true } : item
         ),
-        tasks: [newTask, ...prev.tasks],
+        tasks: [newTask, ...prev.tasks].slice(0, DEMO_LIMITS.tasks),
       }));
     }
   };
@@ -924,7 +1367,10 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updatedAt: serverTimestamp(),
       }).catch((err) => handleFirestoreError(err, OperationType.CREATE, `participants/${id}`));
     } else {
-      setState((prev) => ({ ...prev, participants: [created, ...prev.participants] }));
+      setState((prev) => ({
+        ...prev,
+        participants: [created, ...prev.participants].slice(0, DEMO_LIMITS.participants),
+      }));
     }
   };
 
@@ -971,7 +1417,10 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updatedAt: serverTimestamp(),
       }).catch((err) => handleFirestoreError(err, OperationType.CREATE, `sessions/${id}`));
     } else {
-      setState((prev) => ({ ...prev, sessions: [created, ...prev.sessions] }));
+      setState((prev) => ({
+        ...prev,
+        sessions: [created, ...prev.sessions].slice(0, DEMO_LIMITS.sessions),
+      }));
     }
   };
 
@@ -1024,7 +1473,10 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updatedAt: serverTimestamp(),
       }).catch((err) => handleFirestoreError(err, OperationType.CREATE, `tasks/${id}`));
     } else {
-      setState((prev) => ({ ...prev, tasks: [created, ...prev.tasks] }));
+      setState((prev) => ({
+        ...prev,
+        tasks: [created, ...prev.tasks].slice(0, DEMO_LIMITS.tasks),
+      }));
     }
   };
 
@@ -1068,7 +1520,8 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const replyToThread = (threadId: string, body: string) => {
-    if (!body.trim()) return;
+    const cleanBody = clampStr(body, 1500);
+    if (!cleanBody) return;
     setState((prev) => ({
       ...prev,
       inbox: prev.inbox.map((m) =>
@@ -1077,14 +1530,14 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               ...m,
               unread: false,
               timestamp: 'Just now',
-              preview: body.trim(),
+              preview: cleanBody,
               messages: [
-                ...m.messages,
+                ...m.messages.slice(-30),
                 {
                   id: `msg-${Date.now()}`,
                   author: 'You',
                   time: 'Just now',
-                  body: body.trim(),
+                  body: cleanBody,
                   isSelf: true,
                 },
               ],
@@ -1095,14 +1548,19 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const addInboxThread = (recipient: string, subject: string, studyName: string, body: string) => {
+    const cleanRecipient = clampStr(recipient, 120, 'Participant');
+    const cleanSubject = clampStr(subject, 180, 'Study Follow-up');
+    const cleanStudy = clampStr(studyName, 160, 'Active Study');
+    const cleanBody = clampStr(body, 1500);
+    if (!cleanBody) return;
     const created: InboxMessage = {
       id: `m-${Date.now()}`,
-      senderName: recipient,
-      senderRole: `Participant · ${studyName}`,
+      senderName: cleanRecipient,
+      senderRole: `Participant · ${cleanStudy}`,
       senderAvatar: ASSETS.avatarElena,
-      subject,
-      studyName,
-      preview: body,
+      subject: cleanSubject,
+      studyName: cleanStudy,
+      preview: cleanBody,
       timestamp: 'Just now',
       unread: false,
       messages: [
@@ -1110,12 +1568,15 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           id: `msg-${Date.now()}`,
           author: 'You',
           time: 'Just now',
-          body,
+          body: cleanBody,
           isSelf: true,
         },
       ],
     };
-    setState((prev) => ({ ...prev, inbox: [created, ...prev.inbox] }));
+    setState((prev) => ({
+      ...prev,
+      inbox: [created, ...prev.inbox].slice(0, DEMO_LIMITS.inbox),
+    }));
   };
 
   const inviteTeamMember = (email: string, role: TeamMember['role']) => {
@@ -1173,7 +1634,10 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       screened: 12,
       confirmed: 4,
     };
-    setState((prev) => ({ ...prev, campaigns: [created, ...prev.campaigns] }));
+    setState((prev) => ({
+      ...prev,
+      campaigns: [created, ...prev.campaigns].slice(0, DEMO_LIMITS.campaigns),
+    }));
   };
 
   const logDriveExport = (record: Omit<DriveAuditRecord, 'id' | 'createdAtLabel'>) => {
@@ -1197,7 +1661,10 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         createdAt: serverTimestamp(),
       }).catch((err) => handleFirestoreError(err, OperationType.CREATE, `driveExports/${id}`));
     } else {
-      setState((prev) => ({ ...prev, driveExports: [created, ...prev.driveExports] }));
+      setState((prev) => ({
+        ...prev,
+        driveExports: [created, ...prev.driveExports].slice(0, DEMO_LIMITS.driveExports),
+      }));
     }
   };
 
@@ -1286,6 +1753,7 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     <ResearchContext.Provider
       value={{
         ...state,
+        mediaObjectUrls,
         isCloudSynced: isRealFirebaseUser,
         cloudError,
         addCredits,
@@ -1293,6 +1761,9 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         addProject,
         updateProjectStatus,
         deleteProject,
+        syncPublicStudy,
+        recordLocalStudyResponse,
+        saveSessionAnalysis,
         addInsight,
         deleteInsight,
         promoteInsightToTask,
@@ -1317,6 +1788,7 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updateWorkspaceSettings,
         grantAdminAccess,
         revokeAdminAccess,
+        resetDemoWorkspace,
       }}
     >
       {children}

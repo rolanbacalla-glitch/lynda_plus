@@ -21,8 +21,11 @@ const DEFAULT_CONFIG: IntegrationConfig = {
 };
 
 export function getIntegrationConfig(): IntegrationConfig {
+  if (typeof window === 'undefined') return DEFAULT_CONFIG;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    // Purge legacy persistent localStorage entry if present so tokens are not left on disk
+    window.localStorage.removeItem(STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_CONFIG;
     return { ...DEFAULT_CONFIG, ...JSON.parse(raw) };
   } catch {
@@ -30,8 +33,20 @@ export function getIntegrationConfig(): IntegrationConfig {
   }
 }
 
-export function saveIntegrationConfig(config: IntegrationConfig): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+export function saveIntegrationConfig(config: IntegrationConfig, isDemoMode = false): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.removeItem(STORAGE_KEY);
+  if (isDemoMode) {
+    // Do not persist integration credentials during unauthenticated demo previews
+    return;
+  }
+  window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+}
+
+export function clearIntegrationConfig(): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.removeItem(STORAGE_KEY);
+  window.sessionStorage.removeItem(STORAGE_KEY);
 }
 
 export interface ExportResult {
@@ -45,8 +60,17 @@ export interface ExportResult {
 export async function exportInsightToLinear(
   insight: InsightItem,
   clipUrl: string,
-  config = getIntegrationConfig()
+  config = getIntegrationConfig(),
+  isDemoMode = false
 ): Promise<ExportResult> {
+  if (isDemoMode) {
+    return {
+      ok: false,
+      simulated: true,
+      message: 'Demo Preview: Sign in with Google and connect Linear in Team Settings to create issues.',
+    };
+  }
+
   if (!config.linearApiKey || !config.linearTeamId) {
     return {
       ok: true,
@@ -111,8 +135,17 @@ export async function exportInsightToLinear(
 export async function exportInsightToJira(
   insight: InsightItem,
   clipUrl: string,
-  config = getIntegrationConfig()
+  config = getIntegrationConfig(),
+  isDemoMode = false
 ): Promise<ExportResult> {
+  if (isDemoMode) {
+    return {
+      ok: false,
+      simulated: true,
+      message: 'Demo Preview: Sign in with Google and connect Jira in Team Settings to create issues.',
+    };
+  }
+
   if (!config.jiraBaseUrl || !config.jiraEmail || !config.jiraApiToken || !config.jiraProjectKey) {
     return {
       ok: true,

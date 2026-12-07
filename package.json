@@ -12,18 +12,25 @@
   },
   "homepage": "https://lynda-seven.vercel.app/",
   "scripts": {
-    "dev": "vite",
+    "dev": "tsx server.ts",
+    "start": "node server.ts",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "optimize:images": "node scripts/optimize-images.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@google/genai": "^3.7.0",
+    "@types/express": "^5.0.6",
+    "@types/multer": "^2.3.0",
+    "express": "^5.3.0",
     "firebase": "^12.11.0",
     "lucide-react": "^1.78.0",
+    "multer": "^2.5.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
-    "react-router-dom": "^7.13.2"
+    "react-router-dom": "^7.13.2",
+    "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",

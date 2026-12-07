@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Moon, ShieldCheck, Sun, UserCheck } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
@@ -13,6 +13,13 @@ const Login: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const selectedPlan = searchParams.get('plan');
+
+  // Visiting /login while in Demo Mode exits and resets the demo sandbox
+  useEffect(() => {
+    if (auth.isDemoMode) {
+      void auth.logout();
+    }
+  }, [auth]);
 
   const getFriendlyErrorMessage = (message: string) => {
     if (message.includes('auth/popup-closed-by-user')) {
@@ -45,6 +52,7 @@ const Login: React.FC = () => {
     try {
       setError('');
       setLoading(true);
+      window.sessionStorage.setItem('lyndaplus_pre_demo_theme', theme);
       await auth.loginAsDemo();
       navigate('/dashboard');
     } catch (err: unknown) {
@@ -126,15 +134,20 @@ const Login: React.FC = () => {
               <div className="flex-1 border-t border-[var(--sys-outline-variant)]" />
             </div>
 
-            <button
-              type="button"
-              onClick={handleDemoAccess}
-              disabled={loading}
-              className="w-full min-h-[44px] px-5 py-2.5 text-sm sys-btn-secondary flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-            >
-              <UserCheck className="w-4 h-4" />
-              <span>Preview Demo Workspace</span>
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={handleDemoAccess}
+                disabled={loading}
+                className="w-full min-h-[44px] px-5 py-2.5 text-sm sys-btn-secondary flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                <UserCheck className="w-4 h-4" />
+                <span>Preview Demo Workspace</span>
+              </button>
+              <p className="text-[11px] text-[var(--sys-on-surface-tertiary)] text-center">
+                Ephemeral sandbox with sample studies — resets all changes automatically on exit.
+              </p>
+            </div>
 
             <div className="pt-4 border-t border-[var(--sys-outline-variant)] flex items-start gap-2.5 text-xs text-[var(--sys-on-surface-secondary)]">
               <ShieldCheck className="w-4 h-4 text-[var(--sys-primary)] shrink-0 mt-0.5" />

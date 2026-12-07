@@ -38,14 +38,6 @@ const PREVIEW_SECTIONS: StudySection[] = [
 ];
 
 const StudyPreview: React.FC = () => {
-  const [sectionIdx, setSectionIdx] = useState(0);
-  const [timeLeft, setTimeLeft] = useState(5);
-  const [recallText, setRecallText] = useState('');
-  const [surveyText, setSurveyText] = useState('');
-  const [clickCoords, setClickCoords] = useState<{ xPct: number; yPct: number } | null>(null);
-  const [isFinished, setIsFinished] = useState(false);
-
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { projects } = useResearch();
 
@@ -57,6 +49,28 @@ const StudyPreview: React.FC = () => {
 
   const sections = useMemo<StudySection[]>(() => {
     if (!activeStudy) return PREVIEW_SECTIONS;
+    const isFirstClickOnly = activeStudy.method === 'First-Click Test';
+    if (isFirstClickOnly) {
+      return [
+        {
+          id: '1',
+          type: 'first-click',
+          title: `${activeStudy.name} (${activeStudy.method})`,
+          prompt:
+            activeStudy.primaryQuestion ||
+            activeStudy.objective ||
+            'Click where you would proceed next in this workflow.',
+          image: ASSETS.checkoutUi,
+        },
+        {
+          id: '2',
+          type: 'survey',
+          title: 'Post-Task Reflection',
+          prompt:
+            'Walk us through what made your chosen click target clear or unexpected.',
+        },
+      ];
+    }
     return [
       {
         id: '1',
@@ -88,7 +102,33 @@ const StudyPreview: React.FC = () => {
     ];
   }, [activeStudy]);
 
-  const current = sections[sectionIdx];
+  return (
+    <StudyPreviewRunner
+      key={studyId || 'default'}
+      studyId={studyId}
+      sections={sections}
+    />
+  );
+};
+
+interface StudyPreviewRunnerProps {
+  studyId: string | null;
+  sections: StudySection[];
+}
+
+const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({ studyId, sections }) => {
+  const [sectionIdx, setSectionIdx] = useState(0);
+  const [timeLeft, setTimeLeft] = useState(() =>
+    sections[0]?.type === 'five-second' ? sections[0].duration || 5 : 0
+  );
+  const [recallText, setRecallText] = useState('');
+  const [surveyText, setSurveyText] = useState('');
+  const [clickCoords, setClickCoords] = useState<{ xPct: number; yPct: number } | null>(null);
+  const [isFinished, setIsFinished] = useState(false);
+
+  const navigate = useNavigate();
+
+  const current = sections[sectionIdx] || sections[0];
   const showStimulus = current.type === 'five-second' && timeLeft > 0;
 
   useEffect(() => {
@@ -100,15 +140,15 @@ const StudyPreview: React.FC = () => {
   }, [showStimulus, timeLeft]);
 
   const handleNext = useCallback(() => {
-    if (sectionIdx < PREVIEW_SECTIONS.length - 1) {
+    if (sectionIdx < sections.length - 1) {
       const nextIdx = sectionIdx + 1;
-      const nextSection = PREVIEW_SECTIONS[nextIdx];
+      const nextSection = sections[nextIdx];
       setSectionIdx(nextIdx);
       setTimeLeft(nextSection.type === 'five-second' ? nextSection.duration || 5 : 0);
     } else {
       setIsFinished(true);
     }
-  }, [sectionIdx]);
+  }, [sectionIdx, sections]);
 
   const handleFirstClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -135,7 +175,7 @@ const StudyPreview: React.FC = () => {
               type="button"
               onClick={() => {
                 setSectionIdx(0);
-                setTimeLeft(PREVIEW_SECTIONS[0].duration || 5);
+                setTimeLeft(sections[0]?.type === 'five-second' ? sections[0].duration || 5 : 0);
                 setRecallText('');
                 setSurveyText('');
                 setClickCoords(null);
@@ -165,14 +205,14 @@ const StudyPreview: React.FC = () => {
       <div className="flex items-center justify-between gap-4 pb-4 border-b border-[var(--sys-outline-variant)]">
         <div className="space-y-1">
           <p className="text-xs font-mono text-[var(--sys-on-surface-tertiary)] tabular-nums">
-            Step {sectionIdx + 1} of {PREVIEW_SECTIONS.length} · Participant Preview Mode
+            Step {sectionIdx + 1} of {sections.length} · Participant Preview Mode
           </p>
           <h1 className="text-lg font-bold text-[var(--sys-on-surface)]">{current.title}</h1>
         </div>
 
         <button
           type="button"
-          onClick={() => navigate('/dashboard/create')}
+          onClick={() => navigate(studyId ? '/dashboard' : '/dashboard/create')}
           className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-xs sys-btn-secondary cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />

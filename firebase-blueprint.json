@@ -541,6 +541,214 @@
         "grantedBy",
         "createdAt"
       ]
+    },
+    "PublicStudy": {
+      "title": "PublicStudy",
+      "description": "Publicly fetchable study metadata for unauthenticated /s/:studyId participant runners.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "method": {
+          "type": "string",
+          "enum": ["Moderated Interview", "First-Click Test", "Five-Second Test", "Usability Study"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Live", "Closed"]
+        },
+        "objective": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "primaryQuestion": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "privacyShieldEnabled": {
+          "type": "boolean"
+        },
+        "exposureSeconds": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "studyId",
+        "name",
+        "method",
+        "status",
+        "objective",
+        "primaryQuestion",
+        "privacyShieldEnabled",
+        "exposureSeconds",
+        "updatedAt"
+      ]
+    },
+    "StudyResponse": {
+      "title": "StudyResponse",
+      "description": "Immutable participant submission captured from the public /s/:studyId study runner.",
+      "type": "object",
+      "properties": {
+        "studyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "method": {
+          "type": "string",
+          "enum": ["Moderated Interview", "First-Click Test", "Five-Second Test", "Usability Study"]
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "consentGiven": {
+          "type": "boolean"
+        },
+        "responseText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "confidence": {
+          "type": "number"
+        },
+        "clickX": {
+          "type": "number"
+        },
+        "clickY": {
+          "type": "number"
+        },
+        "completionCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "piiRedactedCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "studyId",
+        "ownerId",
+        "studyName",
+        "method",
+        "source",
+        "consentGiven",
+        "responseText",
+        "confidence",
+        "clickX",
+        "clickY",
+        "completionCode",
+        "piiRedactedCount",
+        "createdAt"
+      ]
+    },
+    "SessionAnalysis": {
+      "title": "SessionAnalysis",
+      "description": "AI transcription, chapter markers, and thematic breakdown generated from uploaded research audio or video.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "durationLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "transcript": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000
+        },
+        "chapters": {
+          "type": "array",
+          "description": "Up to 12 timestamped video/audio chapter markers."
+        },
+        "themes": {
+          "type": "array",
+          "description": "Up to 10 extracted thematic breakdown metrics."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "projectId",
+        "sessionId",
+        "fileName",
+        "durationLabel",
+        "summary",
+        "transcript",
+        "chapters",
+        "themes",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -575,6 +783,18 @@
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminAccount" },
       "description": "Delegated administrator accounts managed exclusively by verified administrators."
+    },
+    "/publicStudies/{studyId}": {
+      "schema": { "$ref": "#/entities/PublicStudy" },
+      "description": "Publicly readable metadata for Live studies rendered on /s/:studyId."
+    },
+    "/studyResponses/{responseId}": {
+      "schema": { "$ref": "#/entities/StudyResponse" },
+      "description": "Participant submissions created from /s/:studyId and readable only by the study owner or administrators."
+    },
+    "/sessionAnalyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/SessionAnalysis" },
+      "description": "Owner-scoped transcripts, chapters, and themes produced from uploaded session recordings."
     }
   }
 }

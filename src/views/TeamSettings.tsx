@@ -36,7 +36,7 @@ const ROLE_GUIDE: { name: TeamMember['role']; desc: string }[] = [
 ];
 
 const TeamSettings: React.FC = () => {
-  const { isAdmin, isRootAdmin, currentUser } = useAuth();
+  const { isAdmin, isRootAdmin, isDemoMode, currentUser } = useAuth();
   const {
     teamMembers,
     workspaceSettings,
@@ -441,23 +441,26 @@ const TeamSettings: React.FC = () => {
               Issue Tracker Integrations
             </h2>
             <p className="text-xs text-[var(--sys-on-surface-tertiary)] mt-0.5">
-              Configure client-side credentials in this browser to push insights directly to Linear or Jira.
+              {isDemoMode
+                ? 'Demo Preview resets settings on exit. Sign in with Google to configure Linear or Jira session credentials.'
+                : 'Configure session-scoped credentials in this browser to push insights directly to Linear or Jira.'}
             </p>
           </div>
           <button
             type="button"
+            disabled={isDemoMode}
             onClick={() => {
-              saveIntegrationConfig(integrationConfig);
+              saveIntegrationConfig(integrationConfig, isDemoMode);
               setIntegrationsSaved(true);
               window.setTimeout(() => setIntegrationsSaved(false), 2000);
             }}
-            className="px-4 py-2 text-xs sys-btn-primary cursor-pointer self-start sm:self-auto"
+            className="px-4 py-2 text-xs sys-btn-primary cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed self-start sm:self-auto"
           >
-            {integrationsSaved ? 'Saved' : 'Save Credentials'}
+            {integrationsSaved ? 'Saved' : isDemoMode ? 'Disabled in Demo' : 'Save Credentials'}
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className={`grid grid-cols-1 md:grid-cols-2 gap-6 ${isDemoMode ? 'opacity-60' : ''}`}>
           <div className="space-y-3 p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)]">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--sys-on-surface-secondary)]">
               Linear
@@ -468,12 +471,13 @@ const TeamSettings: React.FC = () => {
               </label>
               <input
                 type="password"
+                disabled={isDemoMode}
                 value={integrationConfig.linearApiKey}
                 onChange={(e) =>
                   setIntegrationConfig((c) => ({ ...c, linearApiKey: e.target.value }))
                 }
                 placeholder="lin_api_..."
-                className="w-full h-9 px-3 text-xs sys-input"
+                className="w-full h-9 px-3 text-xs sys-input disabled:cursor-not-allowed"
               />
             </div>
             <div>
@@ -482,12 +486,13 @@ const TeamSettings: React.FC = () => {
               </label>
               <input
                 type="text"
+                disabled={isDemoMode}
                 value={integrationConfig.linearTeamId}
                 onChange={(e) =>
                   setIntegrationConfig((c) => ({ ...c, linearTeamId: e.target.value }))
                 }
                 placeholder="e.g. 9f8a7b6c-..."
-                className="w-full h-9 px-3 text-xs sys-input"
+                className="w-full h-9 px-3 text-xs sys-input disabled:cursor-not-allowed"
               />
             </div>
           </div>
@@ -503,12 +508,13 @@ const TeamSettings: React.FC = () => {
                 </label>
                 <input
                   type="url"
+                  disabled={isDemoMode}
                   value={integrationConfig.jiraBaseUrl}
                   onChange={(e) =>
                     setIntegrationConfig((c) => ({ ...c, jiraBaseUrl: e.target.value }))
                   }
                   placeholder="https://your-org.atlassian.net"
-                  className="w-full h-9 px-3 text-xs sys-input"
+                  className="w-full h-9 px-3 text-xs sys-input disabled:cursor-not-allowed"
                 />
               </div>
               <div>
@@ -517,12 +523,13 @@ const TeamSettings: React.FC = () => {
                 </label>
                 <input
                   type="text"
+                  disabled={isDemoMode}
                   value={integrationConfig.jiraProjectKey}
                   onChange={(e) =>
                     setIntegrationConfig((c) => ({ ...c, jiraProjectKey: e.target.value }))
                   }
                   placeholder="e.g. UX"
-                  className="w-full h-9 px-3 text-xs sys-input"
+                  className="w-full h-9 px-3 text-xs sys-input disabled:cursor-not-allowed"
                 />
               </div>
             </div>
@@ -533,12 +540,13 @@ const TeamSettings: React.FC = () => {
                 </label>
                 <input
                   type="email"
+                  disabled={isDemoMode}
                   value={integrationConfig.jiraEmail}
                   onChange={(e) =>
                     setIntegrationConfig((c) => ({ ...c, jiraEmail: e.target.value }))
                   }
                   placeholder="you@company.com"
-                  className="w-full h-9 px-3 text-xs sys-input"
+                  className="w-full h-9 px-3 text-xs sys-input disabled:cursor-not-allowed"
                 />
               </div>
               <div>
@@ -547,12 +555,13 @@ const TeamSettings: React.FC = () => {
                 </label>
                 <input
                   type="password"
+                  disabled={isDemoMode}
                   value={integrationConfig.jiraApiToken}
                   onChange={(e) =>
                     setIntegrationConfig((c) => ({ ...c, jiraApiToken: e.target.value }))
                   }
                   placeholder="ATATT3x..."
-                  className="w-full h-9 px-3 text-xs sys-input"
+                  className="w-full h-9 px-3 text-xs sys-input disabled:cursor-not-allowed"
                 />
               </div>
             </div>

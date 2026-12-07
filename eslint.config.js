@@ -21,6 +21,12 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    files: ['server.ts', 'api/**/*.ts', 'scripts/**/*.mjs'],
+    languageOptions: {
+      globals: globals.node,
+    },
+  },
   firebaseRulesPlugin.configs['flat/recommended'],
 ])
 

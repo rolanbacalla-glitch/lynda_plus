@@ -160,6 +160,58 @@ export interface RecruitingCampaign {
   goal: number;
 }
 
+export interface PublicStudyDoc {
+  ownerId: string;
+  studyId: string;
+  name: string;
+  method: StudyMethod;
+  status: 'Live' | 'Closed';
+  objective: string;
+  primaryQuestion: string;
+  privacyShieldEnabled: boolean;
+  exposureSeconds: number;
+}
+
+export interface StudyResponse {
+  id: string;
+  studyId: string;
+  ownerId: string;
+  studyName: string;
+  method: StudyMethod;
+  source: string;
+  consentGiven: boolean;
+  responseText: string;
+  confidence: number;
+  clickX: number;
+  clickY: number;
+  completionCode: string;
+  piiRedactedCount: number;
+  createdAtLabel: string;
+}
+
+export interface SessionChapter {
+  id: string;
+  time: string;
+  startSeconds: number;
+  label: string;
+  speaker: string;
+  quote: string;
+}
+
+export interface SessionAnalysis {
+  id: string;
+  ownerId?: string;
+  projectId: string;
+  sessionId: string;
+  fileName: string;
+  durationLabel: string;
+  summary: string;
+  transcript: string;
+  chapters: SessionChapter[];
+  themes: ThemeMetric[];
+  createdAtLabel: string;
+}
+
 export const mockProjects: Project[] = [
   {
     id: '1',

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -7,11 +7,13 @@ import {
   FileCheck2,
   Plus,
   ShieldCheck,
+  Upload,
   Video,
   X,
 } from 'lucide-react';
 import { useResearch } from '../contexts/ResearchContext';
 import type { ResearchSession } from '../data/mockData';
+import MediaUploadModal from '../components/MediaUploadModal';
 import { evaluateParticipantCooldown } from '../utils/panelCooldown';
 import {
   downloadRedactionCertificate,
@@ -41,9 +43,11 @@ const formatScheduledAt = (value: string): string => {
 };
 
 const Sessions: React.FC = () => {
+  const navigate = useNavigate();
   const { sessions, projects, participants, addSession } = useResearch();
   const [filter, setFilter] = useState<'All' | ResearchSession['status']>('All');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
 
   const [projectId, setProjectId] = useState(projects[0]?.id || '1');
   const [participantName, setParticipantName] = useState(participants[0]?.name || 'Sarah Chen');
@@ -104,14 +108,24 @@ const Sessions: React.FC = () => {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsModalOpen(true)}
-          className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 text-xs sys-btn-primary whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Schedule Session</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setIsUploadModalOpen(true)}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 text-xs sys-btn-secondary whitespace-nowrap cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>Upload Recording</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsModalOpen(true)}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 text-xs sys-btn-primary whitespace-nowrap cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Schedule Session</span>
+          </button>
+        </div>
       </div>
 
       <div
@@ -479,6 +493,15 @@ const Sessions: React.FC = () => {
           </div>
         </div>
       )}
+
+      <MediaUploadModal
+        isOpen={isUploadModalOpen}
+        defaultProjectId={projectId}
+        onClose={() => setIsUploadModalOpen(false)}
+        onComplete={(analysis) => {
+          navigate(`/dashboard/projects/${analysis.projectId}/insights`);
+        }}
+      />
     </div>
   );
 };

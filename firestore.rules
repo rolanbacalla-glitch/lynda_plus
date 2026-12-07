@@ -254,6 +254,95 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidPublicStudy(data) {
+      return data.keys().hasAll([
+          'ownerId', 'studyId', 'name', 'method', 'status', 'objective',
+          'primaryQuestion', 'privacyShieldEnabled', 'exposureSeconds', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'studyId', 'name', 'method', 'status', 'objective',
+          'primaryQuestion', 'privacyShieldEnabled', 'exposureSeconds', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        (data.ownerId == request.auth.uid || isAdmin()) &&
+        isValidId(data.studyId) &&
+        isValidString(data.name, 1, 160) &&
+        data.method in ['Moderated Interview', 'First-Click Test', 'Five-Second Test', 'Usability Study'] &&
+        data.status in ['Live', 'Closed'] &&
+        isValidString(data.objective, 0, 1000) &&
+        isValidString(data.primaryQuestion, 0, 1000) &&
+        data.privacyShieldEnabled is bool &&
+        data.exposureSeconds is number && data.exposureSeconds >= 1 && data.exposureSeconds <= 60 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudyResponse(data) {
+      return data.keys().hasAll([
+          'studyId', 'ownerId', 'studyName', 'method', 'source',
+          'consentGiven', 'responseText', 'confidence', 'clickX', 'clickY',
+          'completionCode', 'piiRedactedCount', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'studyId', 'ownerId', 'studyName', 'method', 'source',
+          'consentGiven', 'responseText', 'confidence', 'clickX', 'clickY',
+          'completionCode', 'piiRedactedCount', 'createdAt'
+        ]) &&
+        isValidId(data.studyId) &&
+        isValidId(data.ownerId) &&
+        isValidString(data.studyName, 1, 160) &&
+        data.method in ['Moderated Interview', 'First-Click Test', 'Five-Second Test', 'Usability Study'] &&
+        isValidString(data.source, 1, 64) &&
+        data.consentGiven == true &&
+        isValidString(data.responseText, 1, 4000) &&
+        data.confidence is number && data.confidence >= 1 && data.confidence <= 5 &&
+        data.clickX is number && data.clickX >= -1 && data.clickX <= 100 &&
+        data.clickY is number && data.clickY >= -1 && data.clickY <= 100 &&
+        isValidString(data.completionCode, 1, 40) &&
+        data.piiRedactedCount is number && data.piiRedactedCount >= 0 && data.piiRedactedCount <= 1000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSessionAnalysis(data) {
+      return data.keys().hasAll([
+          'ownerId', 'projectId', 'sessionId', 'fileName', 'durationLabel',
+          'summary', 'transcript', 'chapters', 'themes', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'projectId', 'sessionId', 'fileName', 'durationLabel',
+          'summary', 'transcript', 'chapters', 'themes', 'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        (data.ownerId == request.auth.uid || isAdmin()) &&
+        isValidId(data.projectId) &&
+        isValidId(data.sessionId) &&
+        isValidString(data.fileName, 1, 200) &&
+        isValidString(data.durationLabel, 1, 40) &&
+        isValidString(data.summary, 1, 2000) &&
+        isValidString(data.transcript, 1, 20000) &&
+        data.chapters is list && data.chapters.size() <= 12 &&
+        (data.chapters.size() == 0 || (
+          data.chapters[0] is map &&
+          data.chapters[0].keys().hasAll(['id', 'time', 'startSeconds', 'label', 'speaker', 'quote']) &&
+          data.chapters[0].keys().hasOnly(['id', 'time', 'startSeconds', 'label', 'speaker', 'quote']) &&
+          isValidString(data.chapters[0].id, 1, 40) &&
+          isValidString(data.chapters[0].time, 1, 20) &&
+          data.chapters[0].startSeconds is number &&
+          isValidString(data.chapters[0].label, 1, 160) &&
+          isValidString(data.chapters[0].speaker, 1, 120) &&
+          isValidString(data.chapters[0].quote, 1, 1000)
+        )) &&
+        data.themes is list && data.themes.size() <= 10 &&
+        (data.themes.size() == 0 || (
+          data.themes[0] is map &&
+          data.themes[0].keys().hasAll(['name', 'count', 'sentiment']) &&
+          data.themes[0].keys().hasOnly(['name', 'count', 'sentiment']) &&
+          isValidString(data.themes[0].name, 1, 120) &&
+          data.themes[0].count is number &&
+          data.themes[0].sentiment in ['Positive', 'Neutral', 'Negative']
+        )) &&
+        data.createdAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Rules
     // -------------------------------------------------------------------------
@@ -421,6 +510,49 @@ service cloud.firestore {
         incoming().uid == existing().uid &&
         incoming().createdAt == existing().createdAt;
       allow delete: if isAdmin() && isValidId(adminUid);
+    }
+
+    match /publicStudies/{studyId} {
+      allow get: if isValidId(studyId) &&
+        resource != null &&
+        (existing().status == 'Live' || (isSignedIn() && (isOwner(existing().ownerId) || isAdmin())));
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() && isValidId(studyId) &&
+        isValidPublicStudy(incoming()) &&
+        incoming().studyId == studyId &&
+        incoming().updatedAt == request.time &&
+        (ownsProject(studyId) || isAdmin());
+      allow update: if isVerifiedUser() && isValidId(studyId) &&
+        isValidPublicStudy(incoming()) &&
+        (isOwner(existing().ownerId) || isAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().studyId == existing().studyId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isVerifiedUser() && isValidId(studyId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    match /studyResponses/{responseId} {
+      allow get: if isSignedIn() && isValidId(responseId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(responseId) &&
+        isValidStudyResponse(incoming()) &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/publicStudies/$(incoming().studyId)) &&
+        get(/databases/$(database)/documents/publicStudies/$(incoming().studyId)).data.status == 'Live' &&
+        incoming().ownerId == get(/databases/$(database)/documents/publicStudies/$(incoming().studyId)).data.ownerId;
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(responseId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    match /sessionAnalyses/{analysisId} {
+      allow get: if isSignedIn() && isValidId(analysisId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() && isValidId(analysisId) &&
+        isValidSessionAnalysis(incoming()) &&
+        incoming().createdAt == request.time &&
+        (ownsProject(incoming().projectId) || isAdmin());
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(analysisId) && (isOwner(existing().ownerId) || isAdmin());
     }
   }
 }

@@ -4,8 +4,11 @@ import {
   ArrowLeft,
   Check,
   CheckSquare,
+  Copy,
   Crosshair,
   ExternalLink,
+  FileAudio,
+  FileText,
   GitCompare,
   HardDrive,
   Link2,
@@ -14,12 +17,15 @@ import {
   Play,
   Plus,
   ShieldCheck,
+  Upload,
+  Users,
   Video,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { useResearch } from '../contexts/ResearchContext';
 import { useAuth } from '../hooks/useAuth';
+import MediaUploadModal from '../components/MediaUploadModal';
 import { exportStudyBriefToDrive } from '../services/googleDriveService';
 import {
   exportInsightToJira,
@@ -141,24 +147,36 @@ const SEGMENT_SPLITS = [
 const ProjectInsights: React.FC = () => {
   const { projectId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { projects, insights, addInsight, promoteInsightToTask, logDriveExport } = useResearch();
-  const { driveAccessToken, connectGoogleDrive } = useAuth();
+  const {
+    projects,
+    insights,
+    sessionAnalyses,
+    studyResponses,
+    mediaObjectUrls,
+    addInsight,
+    promoteInsightToTask,
+    logDriveExport,
+  } = useResearch();
+  const { driveAccessToken, connectGoogleDrive, isDemoMode } = useAuth();
 
-  const project = projects.find((p) => p.id === projectId) || projects[0];
+  const project = projects.find((p) => p.id === projectId) || projects[0] || null;
   const [severityFilter, setSeverityFilter] = useState<'All' | InsightItem['severity']>('All');
-  const initialChapterId =
-    VIDEO_CHAPTERS.find((c) => c.id === searchParams.get('chapter'))?.id ?? VIDEO_CHAPTERS[0].id;
-  const [activeChapterId, setActiveChapterId] = useState(initialChapterId);
+  const [selectedAnalysisId, setSelectedAnalysisId] = useState<string>('');
+  const [activeChapterId, setActiveChapterId] = useState(
+    searchParams.get('chapter') || VIDEO_CHAPTERS[0].id
+  );
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
   const [videoProgress, setVideoProgress] = useState(0);
   const [copiedClipLink, setCopiedClipLink] = useState(false);
+  const [copiedTranscript, setCopiedTranscript] = useState(false);
   const [exportStatusByInsight, setExportStatusByInsight] = useState<Record<string, string>>({});
   const [figmaPrototypeUrl, setFigmaPrototypeUrl] = useState('');
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [showHotspots, setShowHotspots] = useState(true);
   const [selectedTimelineId, setSelectedTimelineId] = useState<string>(UNIFIED_TIMELINE_MARKERS[0].id);
   const [showNewForm, setShowNewForm] = useState(false);
+  const [showUploadModal, setShowUploadModal] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newDescription, setNewDescription] = useState('');
   const [newSeverity, setNewSeverity] = useState<InsightItem['severity']>('Opportunity');
@@ -197,9 +215,47 @@ const ProjectInsights: React.FC = () => {
     }
   };
 
+  const projectAnalyses = useMemo(
+    () => (project ? sessionAnalyses.filter((a) => a.projectId === project.id) : []),
+    [sessionAnalyses, project]
+  );
+
+  const activeAnalysis =
+    projectAnalyses.find((a) => a.id === selectedAnalysisId) || projectAnalyses[0] || null;
+
+  const displayChapters = useMemo(
+    () => (activeAnalysis?.chapters?.length ? activeAnalysis.chapters : VIDEO_CHAPTERS),
+    [activeAnalysis]
+  );
+
+  const displayThemes = useMemo(
+    () => (activeAnalysis?.themes?.length ? activeAnalysis.themes : mockThemes),
+    [activeAnalysis]
+  );
+
+  const themeMaxCount = useMemo(
+    () => Math.max(...displayThemes.map((t) => t.count), 1),
+    [displayThemes]
+  );
+
+  const uploadedMediaUrl = activeAnalysis ? mediaObjectUrls[activeAnalysis.id] : undefined;
+  const isAudioUpload = Boolean(
+    activeAnalysis && /\.(mp3|wav|m4a|ogg)$/i.test(activeAnalysis.fileName)
+  );
+
+  const projectResponses = useMemo(
+    () => (project ? studyResponses.filter((r) => r.studyId === project.id) : []),
+    [studyResponses, project]
+  );
+
+  const liveClickPins = useMemo(
+    () => projectResponses.filter((r) => r.clickX >= 0 && r.clickY >= 0),
+    [projectResponses]
+  );
+
   const allProjectInsights = useMemo(
-    () => insights.filter((i) => i.projectId === project.id),
-    [insights, project.id]
+    () => (project ? insights.filter((i) => i.projectId === project.id) : []),
+    [insights, project]
   );
 
   const severityCounts = useMemo(() => {
@@ -217,11 +273,11 @@ const ProjectInsights: React.FC = () => {
   }, [allProjectInsights, severityFilter]);
 
   const activeChapter =
-    VIDEO_CHAPTERS.find((c) => c.id === activeChapterId) || VIDEO_CHAPTERS[0];
+    displayChapters.find((c) => c.id === activeChapterId) || displayChapters[0];
 
   const handleLogInsight = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim() || !newDescription.trim()) return;
+    if (!project || !newTitle.trim() || !newDescription.trim()) return;
     addInsight({
       projectId: project.id,
       title: newTitle.trim(),
@@ -235,6 +291,24 @@ const ProjectInsights: React.FC = () => {
     setNewDescription('');
     setShowNewForm(false);
   };
+
+  if (!project) {
+    return (
+      <div className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-10 text-center space-y-4">
+        <h1 className="text-xl font-bold text-[var(--sys-on-surface)]">No study selected</h1>
+        <p className="text-sm text-[var(--sys-on-surface-secondary)]">
+          Create a research study first to inspect synthesised insights, recordings, and live participant submissions.
+        </p>
+        <Link
+          to="/dashboard/projects/new"
+          className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 text-xs sys-btn-primary no-underline"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>Create Study</span>
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-8">
@@ -257,6 +331,14 @@ const ProjectInsights: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowUploadModal(true)}
+            className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 text-xs sys-btn-secondary whitespace-nowrap cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>Upload Recording</span>
+          </button>
           <button
             type="button"
             disabled={exportingDrive}
@@ -474,10 +556,15 @@ const ProjectInsights: React.FC = () => {
                           const url = new URL(window.location.href);
                           url.searchParams.set('chapter', activeChapter.id);
                           try {
-                            const res = await exportInsightToLinear(insight, url.toString());
+                            const res = await exportInsightToLinear(
+                              insight,
+                              url.toString(),
+                              undefined,
+                              isDemoMode
+                            );
                             setExportStatusByInsight((prev) => ({
                               ...prev,
-                              [insight.id]: res.issueKey ? `Linear: ${res.issueKey}` : 'Sent to Linear',
+                              [insight.id]: res.issueKey ? `Linear: ${res.issueKey}` : res.message,
                             }));
                           } catch (err) {
                             setExportStatusByInsight((prev) => ({
@@ -496,10 +583,15 @@ const ProjectInsights: React.FC = () => {
                           const url = new URL(window.location.href);
                           url.searchParams.set('chapter', activeChapter.id);
                           try {
-                            const res = await exportInsightToJira(insight, url.toString());
+                            const res = await exportInsightToJira(
+                              insight,
+                              url.toString(),
+                              undefined,
+                              isDemoMode
+                            );
                             setExportStatusByInsight((prev) => ({
                               ...prev,
-                              [insight.id]: res.issueKey ? `Jira: ${res.issueKey}` : 'Sent to Jira',
+                              [insight.id]: res.issueKey ? `Jira: ${res.issueKey}` : res.message,
                             }));
                           } catch (err) {
                             setExportStatusByInsight((prev) => ({
@@ -548,16 +640,47 @@ const ProjectInsights: React.FC = () => {
 
           {/* Interactive Highlight Reel */}
           <section className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 space-y-5">
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h2 className="text-base font-bold text-[var(--sys-on-surface)]">
                   Highlight Reel Synthesis
                 </h2>
                 <p className="text-xs text-[var(--sys-on-surface-tertiary)] mt-0.5">
-                  Select a timestamped chapter to inspect participant evidence.
+                  {activeAnalysis
+                    ? `${activeAnalysis.fileName} · ${activeAnalysis.durationLabel} · ${activeAnalysis.createdAtLabel}`
+                    : 'Select a timestamped chapter to inspect participant evidence.'}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {projectAnalyses.length > 1 && (
+                  <select
+                    aria-label="Select uploaded session analysis"
+                    value={activeAnalysis?.id || ''}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSelectedAnalysisId(nextId);
+                      const next = projectAnalyses.find((a) => a.id === nextId);
+                      if (next?.chapters?.[0]) {
+                        setActiveChapterId(next.chapters[0].id);
+                      }
+                    }}
+                    className="h-9 px-3 text-xs sys-input max-w-[180px]"
+                  >
+                    {projectAnalyses.map((ana) => (
+                      <option key={ana.id} value={ana.id}>
+                        {ana.fileName} ({ana.durationLabel})
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowUploadModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)] text-[var(--sys-on-surface)] hover:bg-[var(--sys-surface-low)] cursor-pointer whitespace-nowrap"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Upload Clip</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -576,22 +699,81 @@ const ProjectInsights: React.FC = () => {
                   )}
                   <span>{copiedClipLink ? 'Copied' : 'Copy Clip Link'}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextMuted = !isMuted;
-                    setIsMuted(nextMuted);
-                    if (videoRef.current) {
-                      videoRef.current.muted = nextMuted;
+                {!isAudioUpload && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextMuted = !isMuted;
+                        setIsMuted(nextMuted);
+                        if (videoRef.current) {
+                          videoRef.current.muted = nextMuted;
+                        }
+                      }}
+                      aria-label={isMuted ? 'Unmute clip' : 'Mute clip'}
+                      className="inline-flex items-center justify-center p-2 rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)] text-[var(--sys-on-surface)] hover:bg-[var(--sys-surface-low)] cursor-pointer"
+                    >
+                      {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const video = videoRef.current;
+                        if (!video) return;
+                        if (video.paused) {
+                          void video.play();
+                        } else {
+                          video.pause();
+                        }
+                      }}
+                      className="inline-flex items-center gap-2 px-4 py-2 text-xs sys-btn-primary cursor-pointer whitespace-nowrap"
+                    >
+                      {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                      <span>{isPlaying ? 'Pause Reel' : 'Play Clip'}</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {activeAnalysis && (
+              <div className="p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-1.5">
+                <p className="text-[11px] font-mono uppercase tracking-wider text-[var(--sys-primary)] font-semibold">
+                  AI Synthesis Summary
+                </p>
+                <p className="text-xs text-[var(--sys-on-surface)] leading-relaxed">
+                  {activeAnalysis.summary}
+                </p>
+              </div>
+            )}
+
+            {isAudioUpload && uploadedMediaUrl ? (
+              <div className="p-5 rounded-[var(--sys-radius-md)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-low)] space-y-3">
+                <div className="flex items-center gap-2.5 text-xs font-semibold text-[var(--sys-on-surface)]">
+                  <FileAudio className="w-4 h-4 text-[var(--sys-primary)]" />
+                  <span>{activeAnalysis?.fileName}</span>
+                </div>
+                <audio controls src={uploadedMediaUrl} className="w-full" />
+              </div>
+            ) : (
+              <div className="rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] relative aspect-video bg-[#0B0C10]">
+                <video
+                  ref={videoRef}
+                  src={uploadedMediaUrl || HIGHLIGHT_REEL_VIDEO_URL}
+                  poster={ASSETS.heroStudio}
+                  controls
+                  muted={isMuted}
+                  playsInline
+                  preload="metadata"
+                  onPlay={() => setIsPlaying(true)}
+                  onPause={() => setIsPlaying(false)}
+                  onEnded={() => setIsPlaying(false)}
+                  onTimeUpdate={(e) => {
+                    const el = e.currentTarget;
+                    if (el.duration > 0) {
+                      setVideoProgress((el.currentTime / el.duration) * 100);
                     }
                   }}
-                  aria-label={isMuted ? 'Unmute clip' : 'Mute clip'}
-                  className="inline-flex items-center justify-center p-2 rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)] text-[var(--sys-on-surface)] hover:bg-[var(--sys-surface-low)] cursor-pointer"
-                >
-                  {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                </button>
-                <button
-                  type="button"
                   onClick={() => {
                     const video = videoRef.current;
                     if (!video) return;
@@ -601,93 +783,59 @@ const ProjectInsights: React.FC = () => {
                       video.pause();
                     }
                   }}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs sys-btn-primary cursor-pointer whitespace-nowrap"
-                >
-                  {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                  <span>{isPlaying ? 'Pause Reel' : 'Play Clip'}</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] relative aspect-video bg-[#0B0C10]">
-              <video
-                ref={videoRef}
-                src={HIGHLIGHT_REEL_VIDEO_URL}
-                poster={ASSETS.heroStudio}
-                controls
-                muted={isMuted}
-                playsInline
-                preload="metadata"
-                onPlay={() => setIsPlaying(true)}
-                onPause={() => setIsPlaying(false)}
-                onEnded={() => setIsPlaying(false)}
-                onTimeUpdate={(e) => {
-                  const el = e.currentTarget;
-                  if (el.duration > 0) {
-                    setVideoProgress((el.currentTime / el.duration) * 100);
-                  }
-                }}
-                onClick={() => {
-                  const video = videoRef.current;
-                  if (!video) return;
-                  if (video.paused) {
-                    void video.play();
-                  } else {
-                    video.pause();
-                  }
-                }}
-                className="w-full h-full object-cover cursor-pointer"
-              />
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent flex flex-col justify-end p-5 md:p-6 text-white">
-                <div className="flex items-center gap-2 text-xs font-mono text-white/80 tabular-nums mb-1.5">
-                  <span className="px-1.5 py-0.5 rounded bg-white/15 text-white font-semibold">
-                    {activeChapter.time}
-                  </span>
-                  <span>·</span>
-                  <span>{activeChapter.speaker}</span>
-                  <span>·</span>
-                  <span>{isPlaying ? 'Playing' : 'Paused'}</span>
-                </div>
-                <p className="text-sm md:text-base font-medium leading-relaxed max-w-2xl">
-                  {activeChapter.quote}
-                </p>
-                {/* Interactive Scrubber with Chapter Markers */}
-                <div className="pointer-events-auto relative mt-3.5 h-1.5 w-full rounded-full bg-white/20">
-                  <div
-                    className="h-full rounded-full bg-white transition-all duration-150"
-                    style={{ width: `${videoProgress}%` }}
-                  />
-                  {VIDEO_CHAPTERS.map((chapter, idx) => {
-                    const leftPct = Math.min(92, Math.max(4, idx * 38 + 4));
-                    const isCurrent = chapter.id === activeChapter.id;
-                    return (
-                      <button
-                        key={chapter.id}
-                        type="button"
-                        title={`${chapter.time} · ${chapter.label}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setActiveChapterId(chapter.id);
-                          setSearchParams({ chapter: chapter.id }, { replace: true });
-                          const video = videoRef.current;
-                          if (video) {
-                            video.currentTime = chapter.startSeconds;
-                            void video.play();
-                          }
-                        }}
-                        style={{ left: `${leftPct}%` }}
-                        className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full border border-[#0B0C10] transition-transform cursor-pointer hover:scale-125 ${
-                          isCurrent ? 'bg-[var(--sys-primary)] scale-125' : 'bg-white/85'
-                        }`}
-                      />
-                    );
-                  })}
+                  className="w-full h-full object-cover cursor-pointer"
+                />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent flex flex-col justify-end p-5 md:p-6 text-white">
+                  <div className="flex items-center gap-2 text-xs font-mono text-white/80 tabular-nums mb-1.5">
+                    <span className="px-1.5 py-0.5 rounded bg-white/15 text-white font-semibold">
+                      {activeChapter.time}
+                    </span>
+                    <span>·</span>
+                    <span>{activeChapter.speaker}</span>
+                    <span>·</span>
+                    <span>{isPlaying ? 'Playing' : 'Paused'}</span>
+                  </div>
+                  <p className="text-sm md:text-base font-medium leading-relaxed max-w-2xl">
+                    {activeChapter.quote}
+                  </p>
+                  {/* Interactive Scrubber with Chapter Markers */}
+                  <div className="pointer-events-auto relative mt-3.5 h-1.5 w-full rounded-full bg-white/20">
+                    <div
+                      className="h-full rounded-full bg-white transition-all duration-150"
+                      style={{ width: `${videoProgress}%` }}
+                    />
+                    {displayChapters.map((chapter, idx) => {
+                      const leftPct = Math.min(92, Math.max(4, idx * 24 + 4));
+                      const isCurrent = chapter.id === activeChapter.id;
+                      return (
+                        <button
+                          key={chapter.id}
+                          type="button"
+                          title={`${chapter.time} · ${chapter.label}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveChapterId(chapter.id);
+                            setSearchParams({ chapter: chapter.id }, { replace: true });
+                            const video = videoRef.current;
+                            if (video) {
+                              video.currentTime = chapter.startSeconds;
+                              void video.play();
+                            }
+                          }}
+                          style={{ left: `${leftPct}%` }}
+                          className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full border border-[#0B0C10] transition-transform cursor-pointer hover:scale-125 ${
+                            isCurrent ? 'bg-[var(--sys-primary)] scale-125' : 'bg-white/85'
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {VIDEO_CHAPTERS.map((chapter) => {
+              {displayChapters.map((chapter) => {
                 const active = chapter.id === activeChapter.id;
                 return (
                   <button
@@ -714,6 +862,32 @@ const ProjectInsights: React.FC = () => {
                 );
               })}
             </div>
+
+            {activeAnalysis?.transcript && (
+              <div className="pt-4 border-t border-[var(--sys-outline-variant)] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sys-on-surface)]">
+                    <FileText className="w-3.5 h-3.5 text-[var(--sys-primary)]" />
+                    <span>Verbatim Transcript (PII-Scrubbed)</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(activeAnalysis.transcript);
+                      setCopiedTranscript(true);
+                      window.setTimeout(() => setCopiedTranscript(false), 2000);
+                    }}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[var(--sys-primary)] hover:underline cursor-pointer"
+                  >
+                    {copiedTranscript ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedTranscript ? 'Copied' : 'Copy Transcript'}</span>
+                  </button>
+                </div>
+                <pre className="max-h-56 overflow-y-auto p-3.5 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] text-xs font-mono text-[var(--sys-on-surface-secondary)] whitespace-pre-wrap leading-relaxed">
+                  {activeAnalysis.transcript}
+                </pre>
+              </div>
+            )}
 
             {/* Unified Behavioral & Video Event Timeline */}
             <div className="pt-4 border-t border-[var(--sys-outline-variant)] space-y-3 tabular-nums">
@@ -864,6 +1038,90 @@ const ProjectInsights: React.FC = () => {
               ))}
             </div>
           </section>
+
+          {/* Live Participant Submissions (/s/:studyId) */}
+          <section className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-[var(--sys-on-surface)] inline-flex items-center gap-2">
+                  <Users className="w-4 h-4 text-[var(--sys-primary)]" />
+                  <span>Live Participant Submissions</span>
+                </h2>
+                <p className="text-xs text-[var(--sys-on-surface-tertiary)] mt-0.5">
+                  Responses submitted through <span className="font-mono">/s/{project.id}</span> (automatically PII-scrubbed).
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-mono font-semibold text-[var(--sys-on-surface)] tabular-nums">
+                  {projectResponses.length} response{projectResponses.length === 1 ? '' : 's'}
+                </span>
+                <Link
+                  to="/dashboard/integrations"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)] text-[var(--sys-primary)] font-semibold hover:bg-[var(--sys-surface-low)] no-underline"
+                >
+                  <span>Share Link</span>
+                  <ExternalLink className="w-3 h-3" />
+                </Link>
+              </div>
+            </div>
+
+            {projectResponses.length === 0 ? (
+              <div className="p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] text-xs text-[var(--sys-on-surface-secondary)]">
+                No external participant submissions recorded for this study yet. Share{' '}
+                <Link
+                  to={`/s/${encodeURIComponent(project.id)}`}
+                  className="font-mono text-[var(--sys-primary)] underline"
+                >
+                  /s/{project.id}
+                </Link>{' '}
+                to collect unmoderated feedback and click-test telemetry.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {projectResponses.map((resp) => (
+                  <div
+                    key={resp.id}
+                    className="p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-2 tabular-nums"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-[var(--sys-on-surface)]">
+                          Source: {resp.source}
+                        </span>
+                        <span aria-hidden="true" className="text-[var(--sys-on-surface-quaternary)]">·</span>
+                        <span className="font-mono text-[var(--sys-primary)]">
+                          Confidence {resp.confidence}/5
+                        </span>
+                        {resp.clickX >= 0 && resp.clickY >= 0 && (
+                          <>
+                            <span aria-hidden="true" className="text-[var(--sys-on-surface-quaternary)]">·</span>
+                            <span className="font-mono text-[var(--sys-on-surface-secondary)]">
+                              Click ({resp.clickX}%, {resp.clickY}%)
+                            </span>
+                          </>
+                        )}
+                        {resp.piiRedactedCount > 0 && (
+                          <>
+                            <span aria-hidden="true" className="text-[var(--sys-on-surface-quaternary)]">·</span>
+                            <span className="inline-flex items-center gap-1 text-[var(--sys-success-fg)] font-medium">
+                              <ShieldCheck className="w-3 h-3" />
+                              {resp.piiRedactedCount} PII scrubbed
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <span className="font-mono text-[var(--sys-on-surface-tertiary)]">
+                        {resp.createdAtLabel}
+                      </span>
+                    </div>
+                    <p className="text-sm text-[var(--sys-on-surface-secondary)] leading-relaxed">
+                      {resp.responseText}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
 
         {/* Sidebar Column: Thematic Analysis & Click-Density Map */}
@@ -872,7 +1130,7 @@ const ProjectInsights: React.FC = () => {
           <section className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 space-y-5">
             <h2 className="text-base font-bold text-[var(--sys-on-surface)]">Thematic Breakdown</h2>
             <div className="space-y-4 tabular-nums">
-              {mockThemes.map((theme) => (
+              {displayThemes.map((theme) => (
                 <div key={theme.name} className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-medium text-[var(--sys-on-surface)]">{theme.name}</span>
@@ -884,7 +1142,7 @@ const ProjectInsights: React.FC = () => {
                     <div
                       className="h-full rounded-full"
                       style={{
-                        width: `${Math.round((theme.count / 16) * 100)}%`,
+                        width: `${Math.min(100, Math.round((theme.count / themeMaxCount) * 100))}%`,
                         backgroundColor:
                           theme.sentiment === 'Positive'
                             ? 'var(--sys-success-fg)'
@@ -923,30 +1181,57 @@ const ProjectInsights: React.FC = () => {
                 className="w-full h-full object-cover"
               />
               {showHotspots &&
-                CLICK_HOTSPOTS.map((spot) => (
-                  <div
-                    key={spot.id}
-                    style={{ left: `${spot.x}%`, top: `${spot.y}%` }}
-                    title={`${spot.label}: ${spot.pct}`}
-                    className="absolute -translate-x-1/2 -translate-y-1/2 px-2 py-0.5 rounded-[var(--sys-radius-xs)] bg-[var(--sys-primary)] text-[var(--sys-on-primary)] font-mono text-[11px] font-bold shadow-md tabular-nums"
-                  >
-                    {spot.pct}
-                  </div>
-                ))}
+                (liveClickPins.length > 0
+                  ? liveClickPins.map((pin, idx) => (
+                      <div
+                        key={pin.id}
+                        style={{ left: `${pin.clickX}%`, top: `${pin.clickY}%` }}
+                        title={`${pin.source}: (${pin.clickX}%, ${pin.clickY}%)`}
+                        className="absolute -translate-x-1/2 -translate-y-1/2 px-2 py-0.5 rounded-[var(--sys-radius-xs)] bg-[var(--sys-primary)] text-[var(--sys-on-primary)] font-mono text-[11px] font-bold shadow-md tabular-nums"
+                      >
+                        #{idx + 1}
+                      </div>
+                    ))
+                  : CLICK_HOTSPOTS.map((spot) => (
+                      <div
+                        key={spot.id}
+                        style={{ left: `${spot.x}%`, top: `${spot.y}%` }}
+                        title={`${spot.label}: ${spot.pct}`}
+                        className="absolute -translate-x-1/2 -translate-y-1/2 px-2 py-0.5 rounded-[var(--sys-radius-xs)] bg-[var(--sys-primary)] text-[var(--sys-on-primary)] font-mono text-[11px] font-bold shadow-md tabular-nums"
+                      >
+                        {spot.pct}
+                      </div>
+                    )))}
             </div>
 
             <ul className="space-y-2 text-xs tabular-nums">
-              {CLICK_HOTSPOTS.map((spot) => (
-                <li
-                  key={spot.id}
-                  className="flex items-center justify-between py-1.5 border-b border-[var(--sys-outline-variant)] last:border-b-0"
-                >
-                  <span className="text-[var(--sys-on-surface-secondary)]">{spot.label}</span>
-                  <span className="font-mono font-semibold text-[var(--sys-on-surface)]">
-                    {spot.pct}
-                  </span>
-                </li>
-              ))}
+              {liveClickPins.length > 0 ? (
+                liveClickPins.slice(0, 6).map((pin, idx) => (
+                  <li
+                    key={pin.id}
+                    className="flex items-center justify-between py-1.5 border-b border-[var(--sys-outline-variant)] last:border-b-0"
+                  >
+                    <span className="text-[var(--sys-on-surface-secondary)]">
+                      Participant #{idx + 1} ({pin.source})
+                    </span>
+                    <span className="font-mono font-semibold text-[var(--sys-on-surface)]">
+                      {pin.clickX}%, {pin.clickY}%
+                    </span>
+                  </li>
+                ))
+              ) : (
+                CLICK_HOTSPOTS.map((spot) => (
+                  <li
+                    key={spot.id}
+                    className="flex items-center justify-between py-1.5 border-b border-[var(--sys-outline-variant)] last:border-b-0"
+                  >
+                    <span className="text-[var(--sys-on-surface-secondary)]">{spot.label}</span>
+                    <span className="font-mono font-semibold text-[var(--sys-on-surface)]">
+                      {spot.pct}
+                    </span>
+                  </li>
+                ))
+              )}
             </ul>
           </section>
 
@@ -977,6 +1262,18 @@ const ProjectInsights: React.FC = () => {
           </section>
         </div>
       </div>
+
+      <MediaUploadModal
+        isOpen={showUploadModal}
+        defaultProjectId={project.id}
+        onClose={() => setShowUploadModal(false)}
+        onComplete={(analysis) => {
+          setSelectedAnalysisId(analysis.id);
+          if (analysis.chapters[0]) {
+            setActiveChapterId(analysis.chapters[0].id);
+          }
+        }}
+      />
     </div>
   );
 };

@@ -15,7 +15,7 @@ interface ConnectorCard {
 }
 
 const IntegrationsHub: React.FC = () => {
-  const { projects, insights } = useResearch();
+  const { projects, insights, syncPublicStudy, updateProjectStatus } = useResearch();
   const { driveAccessToken } = useAuth();
 
   const [selectedStudyId, setSelectedStudyId] = useState(projects[0]?.id || '');
@@ -43,6 +43,9 @@ const IntegrationsHub: React.FC = () => {
     : '';
 
   const handleCopy = async (key: string, text: string) => {
+    if ((key === 'panel' || key === 'panel-box') && activeStudy) {
+      void syncPublicStudy(activeStudy);
+    }
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
@@ -260,14 +263,31 @@ const IntegrationsHub: React.FC = () => {
           </div>
 
           <div className="p-3.5 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] font-mono text-xs text-[var(--sys-on-surface)] break-all">
-            {studyLink}
+            {studyLink || 'Create a study to generate a participant link.'}
           </div>
 
-          <div className="flex items-center justify-between gap-2">
+          {activeStudy && activeStudy.status !== 'Live' && (
+            <div
+              className="p-3 rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)] flex items-center justify-between gap-2 text-xs"
+              style={{ backgroundColor: 'var(--sys-warning-bg)', color: 'var(--sys-warning-fg)' }}
+            >
+              <span>Study is currently {activeStudy.status}. Set Live to accept external responses.</span>
+              <button
+                type="button"
+                onClick={() => updateProjectStatus(activeStudy.id, 'Live')}
+                className="px-2.5 py-1 rounded bg-[var(--sys-surface-lowest)] text-[var(--sys-on-surface)] font-semibold cursor-pointer whitespace-nowrap"
+              >
+                Set Live
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
+              disabled={!studyLink}
               onClick={() => void handleCopy('panel-box', studyLink)}
-              className="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-1.5 text-xs sys-btn-primary cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-1.5 text-xs sys-btn-primary cursor-pointer whitespace-nowrap disabled:opacity-50"
             >
               {copiedKey === 'panel-box' ? (
                 <>
@@ -282,13 +302,15 @@ const IntegrationsHub: React.FC = () => {
               )}
             </button>
 
-            <Link
-              to="/dashboard/preview"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sys-primary)] hover:underline no-underline"
-            >
-              <span>Test Participant View</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </Link>
+            {activeStudy && (
+              <Link
+                to={`/s/${encodeURIComponent(activeStudy.id)}?source=${provider.toLowerCase().replace(/\s+/g, '-')}`}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sys-primary)] hover:underline no-underline"
+              >
+                <span>Open Public Runner</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
+            )}
           </div>
         </section>
       </div>

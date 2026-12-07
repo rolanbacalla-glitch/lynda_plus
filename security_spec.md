@@ -25,3 +25,7 @@
 12. **Audit Trail Tampering**: `PATCH /driveExports/exp1` trying to alter `driveFileId` or `action` after creation.
 13. **Admin Privilege Self-Escalation**: Non-admin user attempting `PUT /admins/{ownUid}` to grant themselves Admin status.
 14. **Unauthorised Governance Mutation**: Standard user attempting `PATCH /workspaceSettings/global` to disable `samlSsoEnforced` or inflate `synthesisHoursPool`.
+15. **Closed Study Submission Injection**: Unauthenticated `POST /studyResponses/r1` referencing a `Closed` or non-existent `studyId`.
+16. **Cross-Tenant Public Response Spoofing**: Unauthenticated `POST /studyResponses/r2` setting `ownerId` different from the `publicStudies/{studyId}.ownerId`.
+17. **Unauthenticated Public Response Scraping**: Unauthenticated `GET` or `LIST` on `/studyResponses` or `LIST` on `/publicStudies`.
+18. **Unbounded Analysis Array Poisoning**: `POST /sessionAnalyses/a1` with 50 chapters or missing project ownership.

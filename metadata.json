@@ -1,4 +1,5 @@
 {
   "name": "LyndaPlus",
-  "description": "User research workspace with real-time bias auditing, live session guidance, privacy redaction, and automated thematic synthesis."
+  "description": "User research workspace with real-time bias auditing, live session guidance, privacy redaction, and automated thematic synthesis.",
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

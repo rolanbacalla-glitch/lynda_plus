@@ -1,8 +1,8 @@
-import React, { lazy, Suspense } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import React, { lazy, Suspense, useEffect, useRef } from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
-import { ThemeProvider } from './contexts/ThemeContext';
-import { ResearchProvider } from './contexts/ResearchContext';
+import { ThemeProvider, useTheme } from './contexts/ThemeContext';
+import { ResearchProvider, useResearch } from './contexts/ResearchContext';
 import { useAuth } from './hooks/useAuth';
 import ErrorBoundary from './components/ErrorBoundary';
 import App from './App';
@@ -49,6 +49,35 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   return <>{children}</>;
 };
 
+const DemoLifecycleGuard: React.FC = () => {
+  const { isDemoMode, logout } = useAuth();
+  const { resetDemoWorkspace } = useResearch();
+  const { setTheme } = useTheme();
+  const location = useLocation();
+  const wasInsideDashboardRef = useRef(false);
+
+  useEffect(() => {
+    const inDashboard = location.pathname.startsWith('/dashboard');
+    const inPublicStudyPreview = location.pathname.startsWith('/s/');
+
+    if (inDashboard) {
+      wasInsideDashboardRef.current = true;
+      return;
+    }
+
+    if (isDemoMode && wasInsideDashboardRef.current && !inPublicStudyPreview) {
+      wasInsideDashboardRef.current = false;
+      const preDemoTheme = window.sessionStorage.getItem('lyndaplus_pre_demo_theme');
+      window.sessionStorage.removeItem('lyndaplus_pre_demo_theme');
+      setTheme(preDemoTheme === 'dark' ? 'dark' : 'light');
+      resetDemoWorkspace();
+      void logout();
+    }
+  }, [isDemoMode, location.pathname, logout, resetDemoWorkspace, setTheme]);
+
+  return null;
+};
+
 const AppRouter: React.FC = () => {
   return (
     <ErrorBoundary>
@@ -56,6 +85,7 @@ const AppRouter: React.FC = () => {
         <AuthProvider>
           <ResearchProvider>
             <Router basename={import.meta.env.BASE_URL}>
+              <DemoLifecycleGuard />
               <Suspense fallback={<RouteFallback />}>
                 <Routes>
                   <Route path="/" element={<App />} />

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { X, Check, CreditCard, ExternalLink, Loader2 } from 'lucide-react';
+import { X, Check, Cloud, CreditCard, ExternalLink, Loader2 } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth';
 import { createCheckoutSession, openBillingPortal } from '../services/billingService';
 
 interface BuyCreditsModalProps {
@@ -61,6 +62,7 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
   onPurchase,
   userEmail,
 }) => {
+  const { isDemoMode, signInWithGoogle } = useAuth();
   const [busyPackId, setBusyPackId] = useState<string | null>(null);
   const [isPortalLoading, setIsPortalLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -77,6 +79,12 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
   const isBusy = busyPackId !== null || isPortalLoading;
 
   const handleSelectPack = async (packId: string, amount: number) => {
+    if (isDemoMode) {
+      setErrorMessage(
+        'Billing and credit top-ups are disabled in Demo Preview (12.4h sandbox pool resets on exit).'
+      );
+      return;
+    }
     setBusyPackId(packId);
     setErrorMessage(null);
     setStatusMessage('Preparing your checkout session…');
@@ -106,6 +114,10 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
   };
 
   const handleOpenPortal = async () => {
+    if (isDemoMode) {
+      setErrorMessage('Sign in with Google to manage workspace billing.');
+      return;
+    }
     setIsPortalLoading(true);
     setErrorMessage(null);
     setStatusMessage('Connecting to the billing portal…');
@@ -168,6 +180,27 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
             </button>
           </div>
 
+          {isDemoMode && (
+            <div className="rounded-[var(--sys-radius-md)] bg-[var(--sys-primary-container)]/50 border border-[var(--sys-primary)]/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5 text-xs">
+                <p className="font-semibold text-[var(--sys-on-surface)]">
+                  Demo Sandbox Pool (12.4h)
+                </p>
+                <p className="text-[var(--sys-on-surface-secondary)]">
+                  Credit packs and billing checkout are disabled in Demo Preview and reset on exit.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void signInWithGoogle().catch(() => undefined)}
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs sys-btn-primary whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                <span>Sign in with Google</span>
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 tabular-nums">
             {CREDIT_PACKS.map((pack) => {
               const isPackBusy = busyPackId === pack.id;
@@ -175,7 +208,7 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
                 <button
                   key={pack.id}
                   type="button"
-                  disabled={isBusy}
+                  disabled={isDemoMode || isBusy}
                   onClick={() => handleSelectPack(pack.id, pack.amount)}
                   className={`text-left p-5 rounded-[var(--sys-radius-md)] border transition-colors flex flex-col justify-between gap-4 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                     pack.featured
@@ -229,7 +262,7 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
             </span>
             <button
               type="button"
-              disabled={isBusy}
+              disabled={isDemoMode || isBusy}
               onClick={handleOpenPortal}
               className="inline-flex items-center gap-1.5 text-[var(--sys-primary)] font-semibold hover:underline cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed self-start sm:self-auto"
             >
