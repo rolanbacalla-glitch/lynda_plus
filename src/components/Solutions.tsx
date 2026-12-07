@@ -129,7 +129,7 @@ const Solutions: React.FC = () => {
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
           <div className="max-w-xl">
             <p className="text-xs font-medium text-[var(--sys-primary)] mb-3">
-              04. Regulated Workflows
+              05. Regulated Workflows
             </p>
             <h2 className="text-3xl md:text-4xl font-bold text-[var(--sys-on-surface)] leading-tight">
               Purpose-built for UK & EU fintech, health, and enterprise squads.

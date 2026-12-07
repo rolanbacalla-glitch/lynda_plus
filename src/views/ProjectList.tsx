@@ -43,9 +43,12 @@ const ProjectList: React.FC = () => {
   }, [projects, statusFilter, query]);
 
   const activeCount = projects.filter((p) => p.status === 'Live').length;
+  const completedCount = projects.filter((p) => p.status === 'Completed').length;
+  const draftCount = projects.filter((p) => p.status === 'Draft').length;
+  const totalStudies = Math.max(projects.length, 1);
   const openTasks = tasks.filter((t) => !t.completed);
   const avgNeutrality = Math.round(
-    projects.reduce((acc, item) => acc + item.neutralityScore, 0) / Math.max(projects.length, 1)
+    projects.reduce((acc, item) => acc + item.neutralityScore, 0) / totalStudies
   );
 
   return (
@@ -136,6 +139,41 @@ const ProjectList: React.FC = () => {
           <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-1">
             Linked to verified insights
           </p>
+        </div>
+      </div>
+
+      {/* Portfolio Lifecycle Distribution */}
+      <div className="rounded-[var(--sys-radius-md)] sys-surface-lowest px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 tabular-nums">
+        <div className="flex flex-wrap items-center gap-4 text-xs">
+          <span className="font-semibold text-[var(--sys-on-surface)]">Study Pipeline</span>
+          <span className="inline-flex items-center gap-1.5 text-[var(--sys-on-surface-secondary)]">
+            <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--sys-success-fg)' }} />
+            <span>{activeCount} Live</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-[var(--sys-on-surface-secondary)]">
+            <span className="w-2 h-2 rounded-full bg-[var(--sys-primary)]" />
+            <span>{completedCount} Completed</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-[var(--sys-on-surface-secondary)]">
+            <span className="w-2 h-2 rounded-full bg-[var(--sys-on-surface-quaternary)]" />
+            <span>{draftCount} Draft</span>
+          </span>
+        </div>
+        <div className="flex h-2 w-full sm:w-56 rounded-full overflow-hidden bg-[var(--sys-surface-container)]">
+          <div
+            style={{
+              width: `${(activeCount / totalStudies) * 100}%`,
+              backgroundColor: 'var(--sys-success-fg)',
+            }}
+          />
+          <div
+            className="bg-[var(--sys-primary)]"
+            style={{ width: `${(completedCount / totalStudies) * 100}%` }}
+          />
+          <div
+            className="bg-[var(--sys-on-surface-quaternary)]"
+            style={{ width: `${(draftCount / totalStudies) * 100}%` }}
+          />
         </div>
       </div>
 
@@ -246,10 +284,43 @@ const ProjectList: React.FC = () => {
                     )}
                   </td>
                   <td className="py-3.5 px-4 text-right font-mono text-xs text-[var(--sys-on-surface)]">
-                    {project.participants} / {project.targetParticipants}
+                    <div className="inline-flex flex-col items-end gap-1">
+                      <span>
+                        {project.participants} / {project.targetParticipants}
+                      </span>
+                      <div className="w-16 h-1.5 rounded-full bg-[var(--sys-surface-container)] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[var(--sys-primary)]"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.round(
+                                (project.participants / Math.max(project.targetParticipants, 1)) * 100
+                              )
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
                   </td>
                   <td className="py-3.5 px-4 text-right font-mono text-xs text-[var(--sys-on-surface)]">
-                    {project.neutralityScore}%
+                    <div className="inline-flex flex-col items-end gap-1">
+                      <span>{project.neutralityScore}%</span>
+                      <div className="w-14 h-1.5 rounded-full bg-[var(--sys-surface-container)] overflow-hidden">
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${Math.min(100, Math.max(0, project.neutralityScore))}%`,
+                            backgroundColor:
+                              project.neutralityScore >= 85
+                                ? 'var(--sys-success-fg)'
+                                : project.neutralityScore >= 70
+                                ? 'var(--sys-warning-fg)'
+                                : 'var(--sys-danger-fg)',
+                          }}
+                        />
+                      </div>
+                    </div>
                   </td>
                   <td className="py-3.5 px-5 text-right">
                     <div className="inline-flex items-center gap-2">

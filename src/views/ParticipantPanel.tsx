@@ -1,14 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Search, X } from 'lucide-react';
+import { AlertTriangle, Plus, Search, ShieldCheck, X } from 'lucide-react';
 import ParticipantCard from '../components/ParticipantCard';
 import { useResearch } from '../contexts/ResearchContext';
 import type { Participant } from '../data/mockData';
+import { evaluateParticipantCooldown } from '../utils/panelCooldown';
 
 const ParticipantPanel: React.FC = () => {
-  const { participants, toggleParticipantShortlist, addParticipant } = useResearch();
+  const { participants, sessions, toggleParticipantShortlist, addParticipant } = useResearch();
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'All' | 'Active' | 'Shortlisted'>('All');
+  const [statusFilter, setStatusFilter] = useState<'All' | 'Ready' | 'Active' | 'Shortlisted'>('All');
   const [selected, setSelected] = useState<Participant | null>(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
 
@@ -27,13 +28,15 @@ const ParticipantPanel: React.FC = () => {
         p.role.toLowerCase().includes(q) ||
         p.company.toLowerCase().includes(q) ||
         p.tags.some((t) => t.toLowerCase().includes(q));
+      const cooldown = evaluateParticipantCooldown(p, sessions);
       const matchesStatus =
         statusFilter === 'All' ||
+        (statusFilter === 'Ready' && cooldown.canInviteSafely) ||
         (statusFilter === 'Active' && p.status === 'Active') ||
         (statusFilter === 'Shortlisted' && p.shortlisted);
       return matchesSearch && matchesStatus;
     });
-  }, [participants, searchTerm, statusFilter]);
+  }, [participants, sessions, searchTerm, statusFilter]);
 
   const handleAddParticipant = (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,7 +112,7 @@ const ParticipantPanel: React.FC = () => {
           aria-label="Filter participants"
           className="inline-flex items-center gap-1 p-1 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-container)] border border-[var(--sys-outline-variant)] self-start md:self-auto"
         >
-          {(['All', 'Active', 'Shortlisted'] as const).map((tab) => (
+          {(['All', 'Ready', 'Active', 'Shortlisted'] as const).map((tab) => (
             <button
               key={tab}
               type="button"
@@ -135,6 +138,7 @@ const ParticipantPanel: React.FC = () => {
             <ParticipantCard
               key={participant.id}
               participant={participant}
+              cooldown={evaluateParticipantCooldown(participant, sessions)}
               onInspect={setSelected}
               onToggleShortlist={toggleParticipantShortlist}
             />
@@ -233,6 +237,33 @@ const ParticipantPanel: React.FC = () => {
                 </p>
                 <p className="text-[var(--sys-on-surface)]">{selected.tags.join(' · ')}</p>
               </div>
+
+              {(() => {
+                const info = evaluateParticipantCooldown(selected, sessions);
+                return (
+                  <div
+                    className="p-3.5 rounded-[var(--sys-radius-md)] border border-[var(--sys-outline-variant)] text-xs space-y-1"
+                    style={{
+                      backgroundColor: info.canInviteSafely
+                        ? 'var(--sys-success-bg)'
+                        : 'var(--sys-warning-bg)',
+                      color: info.canInviteSafely
+                        ? 'var(--sys-success-fg)'
+                        : 'var(--sys-warning-fg)',
+                    }}
+                  >
+                    <p className="font-semibold inline-flex items-center gap-1.5">
+                      {info.canInviteSafely ? (
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                      ) : (
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                      )}
+                      <span>{info.label}</span>
+                    </p>
+                    <p className="opacity-90">{info.detail}</p>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="pt-4 border-t border-[var(--sys-outline-variant)] flex gap-2.5">

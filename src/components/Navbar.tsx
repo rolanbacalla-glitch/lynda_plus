@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
+import BrandMark from './BrandMark';
 
 const NAV_LINKS = [
   { name: 'Bias Audit', href: '#bias-audit' },
@@ -33,12 +34,9 @@ const Navbar: React.FC = () => {
   return (
     <header className="sticky top-0 z-50 h-16 border-b border-[var(--sys-outline-variant)] bg-[var(--sys-surface-canvas)]/90 backdrop-blur-md">
       <div className="max-w-7xl mx-auto h-full px-6 md:px-10 flex items-center justify-between gap-8">
-        {/* Zone 1: Single-element brand wordmark */}
-        <Link
-          to="/"
-          className="text-lg font-bold tracking-tight text-[var(--sys-on-surface)] whitespace-nowrap shrink-0 no-underline"
-        >
-          LyndaPlus
+        {/* Zone 1: Geometric logomark + wordmark */}
+        <Link to="/" className="shrink-0 no-underline">
+          <BrandMark />
         </Link>
 
         {/* Zone 2: 5 concise single-line navigation links in exact page order */}

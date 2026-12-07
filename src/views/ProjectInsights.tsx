@@ -6,11 +6,14 @@ import {
   CheckSquare,
   Crosshair,
   ExternalLink,
+  GitCompare,
   HardDrive,
   Link2,
+  MousePointerClick,
   Pause,
   Play,
   Plus,
+  ShieldCheck,
   Video,
   Volume2,
   VolumeX,
@@ -62,6 +65,79 @@ const CLICK_HOTSPOTS = [
   { id: 'h3', x: 61, y: 42, pct: '17%', label: 'Order Summary Total' },
 ];
 
+interface TimelineMarker {
+  id: string;
+  pct: number;
+  time: string;
+  startSeconds: number;
+  kind: 'hesitation' | 'redaction' | 'chapter';
+  label: string;
+  detail: string;
+  chapterId: string;
+}
+
+const UNIFIED_TIMELINE_MARKERS: TimelineMarker[] = [
+  {
+    id: 'tm-1',
+    pct: 12,
+    time: '04:12',
+    startSeconds: 0,
+    kind: 'hesitation',
+    label: '4.2s Rage-Click Spike',
+    detail: 'Participants clicked disabled postcode suggestion 3× before finding manual entry.',
+    chapterId: 'ch1',
+  },
+  {
+    id: 'tm-2',
+    pct: 36,
+    time: '07:18',
+    startSeconds: 4,
+    kind: 'redaction',
+    label: 'In-Buffer IBAN Masking',
+    detail: 'Privacy Shield scrubbed 2 live sort codes and 1 card PAN in browser memory.',
+    chapterId: 'ch2',
+  },
+  {
+    id: 'tm-3',
+    pct: 58,
+    time: '09:40',
+    startSeconds: 6,
+    kind: 'chapter',
+    label: 'Order Summary Clarity',
+    detail: 'Tax line item adjacent to Confirm reduced final-step hesitation.',
+    chapterId: 'ch2',
+  },
+  {
+    id: 'tm-4',
+    pct: 84,
+    time: '14:05',
+    startSeconds: 24,
+    kind: 'hesitation',
+    label: 'Role Permission Hover Loop',
+    detail: 'PMs hovered seat permission badges for 6.1s to verify Viewer vs. Editor scope.',
+    chapterId: 'ch3',
+  },
+];
+
+const SEGMENT_SPLITS = [
+  {
+    id: 'split-1',
+    topic: 'SSO & Workspace Permission Gates',
+    segmentA: { name: 'Enterprise Legal & Security', stance: 'Mandates SAML SSO before sharing clip URLs', share: '4/4 accounts' },
+    segmentB: { name: 'Self-Serve Product Squads', stance: 'Abandoned onboarding when SSO blocked 1-click invite', share: '3/4 squads' },
+    impact: 'High churn risk on self-serve activation · Keep guest viewer links token-scoped',
+    chapterId: 'ch3',
+  },
+  {
+    id: 'split-2',
+    topic: 'Address Lookup vs. Manual Override',
+    segmentA: { name: 'UK Retail Buyers', stance: 'Preferred automatic postcode autocomplete', share: '5/6 users' },
+    segmentB: { name: 'EU / Corporate Treasury', stance: 'Needed immediate manual multi-line input', share: '4/4 users' },
+    impact: '£18k/mo estimated checkout drop-off · Surface manual fallback link upfront',
+    chapterId: 'ch1',
+  },
+];
+
 const ProjectInsights: React.FC = () => {
   const { projectId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -81,6 +157,7 @@ const ProjectInsights: React.FC = () => {
   const [figmaPrototypeUrl, setFigmaPrototypeUrl] = useState('');
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [showHotspots, setShowHotspots] = useState(true);
+  const [selectedTimelineId, setSelectedTimelineId] = useState<string>(UNIFIED_TIMELINE_MARKERS[0].id);
   const [showNewForm, setShowNewForm] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newDescription, setNewDescription] = useState('');
@@ -120,12 +197,24 @@ const ProjectInsights: React.FC = () => {
     }
   };
 
+  const allProjectInsights = useMemo(
+    () => insights.filter((i) => i.projectId === project.id),
+    [insights, project.id]
+  );
+
+  const severityCounts = useMemo(() => {
+    const critical = allProjectInsights.filter((i) => i.severity === 'Critical').length;
+    const opportunity = allProjectInsights.filter((i) => i.severity === 'Opportunity').length;
+    const positive = allProjectInsights.filter((i) => i.severity === 'Positive').length;
+    const total = Math.max(allProjectInsights.length, 1);
+    return { critical, opportunity, positive, total };
+  }, [allProjectInsights]);
+
   const studyInsights = useMemo(() => {
-    const matched = insights.filter((i) => i.projectId === project.id);
     return severityFilter === 'All'
-      ? matched
-      : matched.filter((item) => item.severity === severityFilter);
-  }, [insights, project.id, severityFilter]);
+      ? allProjectInsights
+      : allProjectInsights.filter((item) => item.severity === severityFilter);
+  }, [allProjectInsights, severityFilter]);
 
   const activeChapter =
     VIDEO_CHAPTERS.find((c) => c.id === activeChapterId) || VIDEO_CHAPTERS[0];
@@ -298,6 +387,41 @@ const ProjectInsights: React.FC = () => {
                     {sev}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            {/* Severity Distribution Bar */}
+            <div className="px-5 py-3 bg-[var(--sys-surface-low)]/60 border-b border-[var(--sys-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 tabular-nums">
+              <div className="flex flex-wrap items-center gap-4 text-xs">
+                <span style={{ color: 'var(--sys-danger-fg)' }} className="font-semibold">
+                  {severityCounts.critical} Critical
+                </span>
+                <span style={{ color: 'var(--sys-warning-fg)' }} className="font-semibold">
+                  {severityCounts.opportunity} Opportunity
+                </span>
+                <span style={{ color: 'var(--sys-success-fg)' }} className="font-semibold">
+                  {severityCounts.positive} Positive
+                </span>
+              </div>
+              <div className="flex h-2 w-full sm:w-48 rounded-full overflow-hidden bg-[var(--sys-surface-container)]">
+                <div
+                  style={{
+                    width: `${(severityCounts.critical / severityCounts.total) * 100}%`,
+                    backgroundColor: 'var(--sys-danger-fg)',
+                  }}
+                />
+                <div
+                  style={{
+                    width: `${(severityCounts.opportunity / severityCounts.total) * 100}%`,
+                    backgroundColor: 'var(--sys-warning-fg)',
+                  }}
+                />
+                <div
+                  style={{
+                    width: `${(severityCounts.positive / severityCounts.total) * 100}%`,
+                    backgroundColor: 'var(--sys-success-fg)',
+                  }}
+                />
               </div>
             </div>
 
@@ -589,6 +713,155 @@ const ProjectInsights: React.FC = () => {
                   </button>
                 );
               })}
+            </div>
+
+            {/* Unified Behavioral & Video Event Timeline */}
+            <div className="pt-4 border-t border-[var(--sys-outline-variant)] space-y-3 tabular-nums">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[var(--sys-on-surface)]">
+                  Synchronized Behavioral &amp; Privacy Timeline
+                </span>
+                <div className="flex items-center gap-4 text-[11px] text-[var(--sys-on-surface-tertiary)]">
+                  <span className="inline-flex items-center gap-1">
+                    <MousePointerClick className="w-3 h-3 text-[var(--sys-danger-fg)]" />
+                    Hesitation Spike
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <ShieldCheck className="w-3 h-3 text-[var(--sys-primary)]" />
+                    PII Redaction
+                  </span>
+                </div>
+              </div>
+
+              <div className="relative h-8 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] px-3 flex items-center">
+                <div className="w-full h-1 rounded-full bg-[var(--sys-outline-variant)] relative">
+                  <div
+                    className="h-full rounded-full bg-[var(--sys-primary)] transition-all duration-150"
+                    style={{ width: `${videoProgress}%` }}
+                  />
+                  {UNIFIED_TIMELINE_MARKERS.map((marker) => {
+                    const isSelected = marker.id === selectedTimelineId;
+                    return (
+                      <button
+                        key={marker.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedTimelineId(marker.id);
+                          setActiveChapterId(marker.chapterId);
+                          setSearchParams({ chapter: marker.chapterId }, { replace: true });
+                          const video = videoRef.current;
+                          if (video) {
+                            video.currentTime = marker.startSeconds;
+                            void video.play();
+                          }
+                        }}
+                        style={{ left: `${marker.pct}%` }}
+                        title={`${marker.time} · ${marker.label}`}
+                        className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full border-2 border-[var(--sys-surface-lowest)] transition-transform cursor-pointer hover:scale-125 ${
+                          isSelected ? 'scale-125 ring-2 ring-[var(--sys-primary)]/40' : ''
+                        }`}
+                      >
+                        <span
+                          className="block w-full h-full rounded-full"
+                          style={{
+                            backgroundColor:
+                              marker.kind === 'hesitation'
+                                ? 'var(--sys-danger-fg)'
+                                : marker.kind === 'redaction'
+                                ? 'var(--sys-primary)'
+                                : 'var(--sys-success-fg)',
+                          }}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {(() => {
+                const selectedMarker =
+                  UNIFIED_TIMELINE_MARKERS.find((m) => m.id === selectedTimelineId) ||
+                  UNIFIED_TIMELINE_MARKERS[0];
+                return (
+                  <div className="p-3.5 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div className="space-y-0.5">
+                      <p className="font-semibold text-[var(--sys-on-surface)]">
+                        <span className="font-mono text-[var(--sys-primary)] mr-2">
+                          {selectedMarker.time}
+                        </span>
+                        {selectedMarker.label}
+                      </p>
+                      <p className="text-[var(--sys-on-surface-secondary)]">
+                        {selectedMarker.detail}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          </section>
+
+          {/* Segment Splits & Contradiction Detector */}
+          <section className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-base font-bold text-[var(--sys-on-surface)] inline-flex items-center gap-2">
+                  <GitCompare className="w-4 h-4 text-[var(--sys-primary)]" />
+                  <span>Segment Splits &amp; Conflicting Evidence</span>
+                </h2>
+                <p className="text-xs text-[var(--sys-on-surface-tertiary)] mt-1">
+                  Opposing participant signals surfaced across segments so teams don’t average away critical trade-offs.
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {SEGMENT_SPLITS.map((split) => (
+                <div
+                  key={split.id}
+                  className="p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-[var(--sys-on-surface)]">{split.topic}</h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveChapterId(split.chapterId);
+                        setSearchParams({ chapter: split.chapterId }, { replace: true });
+                        const ch = VIDEO_CHAPTERS.find((c) => c.id === split.chapterId);
+                        if (ch && videoRef.current) {
+                          videoRef.current.currentTime = ch.startSeconds;
+                          void videoRef.current.play();
+                        }
+                      }}
+                      className="text-xs font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
+                    >
+                      Jump to clip →
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                    <div className="p-3 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)] space-y-1">
+                      <p className="font-semibold text-[var(--sys-on-surface)]">
+                        {split.segmentA.name} ·{' '}
+                        <span className="font-mono text-[var(--sys-primary)]">{split.segmentA.share}</span>
+                      </p>
+                      <p className="text-[var(--sys-on-surface-secondary)]">{split.segmentA.stance}</p>
+                    </div>
+                    <div className="p-3 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)] space-y-1">
+                      <p className="font-semibold text-[var(--sys-on-surface)]">
+                        {split.segmentB.name} ·{' '}
+                        <span className="font-mono text-[var(--sys-warning-fg)]">{split.segmentB.share}</span>
+                      </p>
+                      <p className="text-[var(--sys-on-surface-secondary)]">{split.segmentB.stance}</p>
+                    </div>
+                  </div>
+
+                  <p className="text-xs font-medium text-[var(--sys-on-surface-tertiary)]">
+                    Business Impact: <span className="text-[var(--sys-on-surface)]">{split.impact}</span>
+                  </p>
+                </div>
+              ))}
             </div>
           </section>
         </div>

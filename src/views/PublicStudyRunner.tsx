@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, Copy, RotateCcw, ShieldCheck } from 'lucide-react';
 import { useResearch } from '../contexts/ResearchContext';
 import { PUBLIC_SAMPLES } from '../data/publicSamples';
+import BrandMark from '../components/BrandMark';
 
 const PublicStudyRunner: React.FC = () => {
   const { studyId } = useParams<{ studyId: string }>();
@@ -73,9 +74,9 @@ const PublicStudyRunner: React.FC = () => {
             <Link
               to="/"
               aria-label="Return to LyndaPlus home"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--sys-primary)] text-white text-sm font-bold hover:opacity-90 transition-opacity"
+              className="inline-flex items-center hover:opacity-90 transition-opacity no-underline"
             >
-              L+
+              <BrandMark size="sm" showWordmark={false} />
             </Link>
             <div>
               <p className="text-sm font-semibold leading-tight">{studyTitle}</p>

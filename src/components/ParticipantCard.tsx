@@ -1,15 +1,18 @@
 import React from 'react';
 import { Bookmark, BookmarkCheck, ArrowUpRight } from 'lucide-react';
 import type { Participant } from '../data/mockData';
+import type { ParticipantCooldownInfo } from '../utils/panelCooldown';
 
 interface ParticipantCardProps {
   participant: Participant;
+  cooldown?: ParticipantCooldownInfo;
   onInspect: (participant: Participant) => void;
   onToggleShortlist: (id: string) => void;
 }
 
 const ParticipantCard: React.FC<ParticipantCardProps> = ({
   participant,
+  cooldown,
   onInspect,
   onToggleShortlist,
 }) => {
@@ -65,6 +68,21 @@ const ParticipantCard: React.FC<ParticipantCardProps> = ({
           >
             {participant.status}
           </span>
+          {cooldown && (
+            <>
+              <span aria-hidden="true"> · </span>
+              <span
+                className="font-semibold"
+                style={{
+                  color: cooldown.canInviteSafely
+                    ? 'var(--sys-primary)'
+                    : 'var(--sys-warning-fg)',
+                }}
+              >
+                {cooldown.label}
+              </span>
+            </>
+          )}
         </p>
 
         <p className="text-xs text-[var(--sys-on-surface-secondary)] leading-relaxed line-clamp-2">

@@ -1,8 +1,23 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Plus, ShieldCheck, Video, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Download,
+  FileCheck2,
+  Plus,
+  ShieldCheck,
+  Video,
+  X,
+} from 'lucide-react';
 import { useResearch } from '../contexts/ResearchContext';
 import type { ResearchSession } from '../data/mockData';
+import { evaluateParticipantCooldown } from '../utils/panelCooldown';
+import {
+  downloadRedactionCertificate,
+  generateRedactionCertificate,
+  type RedactionCertificate,
+} from '../utils/redactionReceipt';
 
 const getDefaultDateTimeLocal = (): string => {
   const date = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -35,6 +50,26 @@ const Sessions: React.FC = () => {
   const [scheduledAt, setScheduledAt] = useState(getDefaultDateTimeLocal);
   const [duration, setDuration] = useState('45 min');
   const [privacyShield, setPrivacyShield] = useState(true);
+  const [activeCertificate, setActiveCertificate] = useState<RedactionCertificate | null>(null);
+
+  const selectedParticipantCooldown = useMemo(() => {
+    const participant = participants.find((p) => p.name === participantName);
+    if (!participant) return null;
+    return evaluateParticipantCooldown(participant, sessions);
+  }, [participants, participantName, sessions]);
+
+  const handleOpenCertificate = async (session: ResearchSession) => {
+    const cert = await generateRedactionCertificate({
+      studyName: session.studyName,
+      sessionId: session.id,
+      rules: {
+        biometricFaceBlur: session.privacyShield,
+        financialDomMask: session.privacyShield,
+        identityDomScrub: session.privacyShield,
+      },
+    });
+    setActiveCertificate(cert);
+  };
 
   const filtered = useMemo(
     () => (filter === 'All' ? sessions : sessions.filter((s) => s.status === filter)),
@@ -156,7 +191,17 @@ const Sessions: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {session.privacyShield && (
+                <button
+                  type="button"
+                  onClick={() => void handleOpenCertificate(session)}
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-xs sys-btn-secondary whitespace-nowrap cursor-pointer"
+                >
+                  <FileCheck2 className="w-3.5 h-3.5 text-[var(--sys-primary)]" />
+                  <span>Receipt</span>
+                </button>
+              )}
               <Link
                 to={`/dashboard/projects/${session.projectId}/record`}
                 className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-xs sys-btn-secondary whitespace-nowrap no-underline"
@@ -251,12 +296,27 @@ const Sessions: React.FC = () => {
                   onChange={(e) => setParticipantName(e.target.value)}
                   className="w-full h-10 px-3 text-sm sys-input"
                 >
-                  {participants.map((p) => (
-                    <option key={p.id} value={p.name}>
-                      {p.name} ({p.role})
-                    </option>
-                  ))}
+                  {participants.map((p) => {
+                    const cooldown = evaluateParticipantCooldown(p, sessions);
+                    return (
+                      <option key={p.id} value={p.name}>
+                        {p.name} ({p.role}) {cooldown.canInviteSafely ? '' : `· ${cooldown.label}`}
+                      </option>
+                    );
+                  })}
                 </select>
+                {selectedParticipantCooldown && !selectedParticipantCooldown.canInviteSafely && (
+                  <p
+                    className="mt-1.5 flex items-start gap-1.5 rounded-[var(--sys-radius-sm)] px-2.5 py-2 text-[11px] font-medium"
+                    style={{
+                      backgroundColor: 'var(--sys-warning-bg)',
+                      color: 'var(--sys-warning-fg)',
+                    }}
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{selectedParticipantCooldown.detail}</span>
+                  </p>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -325,6 +385,98 @@ const Sessions: React.FC = () => {
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* Redaction Audit Certificate Modal */}
+      {activeCertificate && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="redaction-cert-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+        >
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+            onClick={() => setActiveCertificate(null)}
+            aria-hidden="true"
+          />
+          <div className="relative z-10 w-full max-w-lg rounded-[var(--sys-radius-lg)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline)] p-6 space-y-4 shadow-xl tabular-nums">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-mono text-[var(--sys-primary)] font-semibold">
+                  {activeCertificate.certificateId}
+                </p>
+                <h2 id="redaction-cert-title" className="text-lg font-bold text-[var(--sys-on-surface)] mt-0.5">
+                  Pre-Ingestion Redaction Certificate
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveCertificate(null)}
+                aria-label="Close certificate"
+                className="w-8 h-8 rounded-[var(--sys-radius-sm)] flex items-center justify-center text-[var(--sys-on-surface-secondary)] hover:bg-[var(--sys-surface-container)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-2 text-xs">
+              <div className="flex justify-between gap-4">
+                <span className="text-[var(--sys-on-surface-tertiary)]">Study</span>
+                <span className="font-semibold text-[var(--sys-on-surface)] text-right">
+                  {activeCertificate.studyName}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-[var(--sys-on-surface-tertiary)]">Region</span>
+                <span className="font-mono text-[var(--sys-on-surface)]">
+                  {activeCertificate.storageRegion}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-[var(--sys-on-surface-tertiary)]">Issued</span>
+                <span className="font-mono text-[var(--sys-on-surface)]">
+                  {activeCertificate.issuedAt}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              <p className="font-semibold text-[var(--sys-on-surface-secondary)]">
+                Masked Selectors &amp; Streams
+              </p>
+              <ul className="space-y-1 font-mono text-[11px] text-[var(--sys-on-surface)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] rounded-[var(--sys-radius-md)] p-3">
+                {activeCertificate.maskedSelectors.map((sel) => (
+                  <li key={sel}>{sel}</li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="space-y-1 text-xs">
+              <p className="font-semibold text-[var(--sys-on-surface-secondary)]">SHA-256 Digest</p>
+              <p className="font-mono text-[11px] break-all p-3 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] text-[var(--sys-on-surface)]">
+                {activeCertificate.sha256Digest}
+              </p>
+            </div>
+
+            <div className="pt-2 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveCertificate(null)}
+                className="px-4 py-2 text-xs sys-btn-secondary cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadRedactionCertificate(activeCertificate)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sys-btn-primary cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download JSON</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

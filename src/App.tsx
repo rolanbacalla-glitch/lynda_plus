@@ -8,6 +8,7 @@ import SampleGallery from './components/SampleGallery';
 import Comparison from './components/Comparison';
 import Solutions from './components/Solutions';
 import Pricing from './components/Pricing';
+import BrandMark from './components/BrandMark';
 import { useTheme } from './contexts/ThemeContext';
 
 function App() {
@@ -28,10 +29,8 @@ function App() {
 
       <footer className="py-12 border-t border-[var(--sys-outline-variant)] bg-[var(--sys-surface-canvas)]">
         <div className="max-w-7xl mx-auto px-6 md:px-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-          <div className="space-y-1">
-            <span className="text-base font-bold text-[var(--sys-on-surface)] tracking-tight">
-              LyndaPlus
-            </span>
+          <div className="space-y-1.5">
+            <BrandMark size="sm" />
             <p className="text-xs text-[var(--sys-on-surface-tertiary)]">
               © 2026 LyndaPlus Research Systems · Sovereign UK/EU (europe-west2)
             </p>

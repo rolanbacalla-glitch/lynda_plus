@@ -94,6 +94,9 @@ const PRICING_TIERS: PricingTier[] = [
 
 const Pricing: React.FC = () => {
   const [billing, setBilling] = useState<'annual' | 'monthly'>('annual');
+  const [calcCreators, setCalcCreators] = useState(4);
+  const [calcViewers, setCalcViewers] = useState(18);
+  const [calcStudiesPerMonth, setCalcStudiesPerMonth] = useState(8);
   const [demoModalOpen, setDemoModalOpen] = useState(false);
   const [demoEmail, setDemoEmail] = useState('');
   const [demoOrg, setDemoOrg] = useState('');
@@ -102,6 +105,24 @@ const Pricing: React.FC = () => {
   const [demoSubmitted, setDemoSubmitted] = useState(false);
   const { currentUser } = useAuth();
   const navigate = useNavigate();
+
+  const recommendedPlan =
+    calcCreators <= 1 && calcStudiesPerMonth <= 2
+      ? PRICING_TIERS[0]
+      : calcCreators <= 3 && calcStudiesPerMonth <= 10
+      ? PRICING_TIERS[1]
+      : calcCreators <= 10
+      ? PRICING_TIERS[2]
+      : PRICING_TIERS[3];
+
+  const lyndaMonthly =
+    billing === 'annual'
+      ? (recommendedPlan.annualPrice ?? 1490)
+      : (recommendedPlan.monthlyPrice ?? 1850);
+  const lyndaAnnual = lyndaMonthly * 12;
+  const incumbentAnnual =
+    (calcCreators * 240 + calcViewers * 39 + calcStudiesPerMonth * 85) * 12;
+  const annualSavingsEstimate = Math.max(0, incumbentAnnual - lyndaAnnual);
 
   useEffect(() => {
     if (!demoModalOpen) return;
@@ -177,13 +198,13 @@ const Pricing: React.FC = () => {
     >
       <div className="max-w-7xl mx-auto px-6 md:px-10">
         {/* Centered Header + Segmented Billing Switch */}
-        <div className="text-center max-w-xl mx-auto mb-14 space-y-5">
+        <div className="text-center max-w-xl mx-auto mb-12 space-y-5">
           <div className="space-y-2">
             <p className="text-xs font-medium text-[var(--sys-primary)]">
-              05. Plans & Pricing
+              06. Plans &amp; Pricing
             </p>
             <h2 className="text-3xl md:text-4xl font-bold text-[var(--sys-on-surface)] tracking-tight">
-              Plans & Pricing
+              Plans &amp; Pricing
             </h2>
           </div>
 
@@ -223,6 +244,97 @@ const Pricing: React.FC = () => {
                 ? 'Saving 20% with yearly billing · Zero viewer seat fees'
                 : 'Save 20% with yearly billing · Zero viewer seat fees'}
             </p>
+          </div>
+        </div>
+
+        {/* Interactive Seat Tax & Markup Savings Calculator */}
+        <div className="mb-10 rounded-[var(--sys-radius-xl)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] p-6 md:p-7 tabular-nums">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+            <div className="lg:col-span-7 space-y-4">
+              <div>
+                <h3 className="text-base font-bold text-[var(--sys-on-surface)]">
+                  Viewer Seat &amp; Panel Markup Calculator
+                </h3>
+                <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-0.5">
+                  Estimate annual savings by removing per-viewer seat taxes and marketplace panel markups.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <label className="space-y-1.5 text-xs">
+                  <span className="flex items-center justify-between font-medium text-[var(--sys-on-surface)]">
+                    <span>Creators</span>
+                    <span className="font-mono font-bold text-[var(--sys-primary)]">{calcCreators}</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={1}
+                    max={15}
+                    value={calcCreators}
+                    onChange={(e) => setCalcCreators(Number(e.target.value))}
+                    className="w-full accent-[var(--sys-primary)] cursor-pointer"
+                  />
+                </label>
+
+                <label className="space-y-1.5 text-xs">
+                  <span className="flex items-center justify-between font-medium text-[var(--sys-on-surface)]">
+                    <span>Stakeholder Viewers</span>
+                    <span className="font-mono font-bold text-[var(--sys-primary)]">{calcViewers}</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={50}
+                    value={calcViewers}
+                    onChange={(e) => setCalcViewers(Number(e.target.value))}
+                    className="w-full accent-[var(--sys-primary)] cursor-pointer"
+                  />
+                </label>
+
+                <label className="space-y-1.5 text-xs">
+                  <span className="flex items-center justify-between font-medium text-[var(--sys-on-surface)]">
+                    <span>Studies / month</span>
+                    <span className="font-mono font-bold text-[var(--sys-primary)]">{calcStudiesPerMonth}</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={1}
+                    max={25}
+                    value={calcStudiesPerMonth}
+                    onChange={(e) => setCalcStudiesPerMonth(Number(e.target.value))}
+                    className="w-full accent-[var(--sys-primary)] cursor-pointer"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 grid grid-cols-2 gap-3 pt-4 lg:pt-0 lg:pl-6 border-t lg:border-t-0 lg:border-l border-[var(--sys-outline-variant)]">
+              <div className="p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)]">
+                <p className="text-[11px] font-medium text-[var(--sys-on-surface-tertiary)]">
+                  Recommended: {recommendedPlan.name}
+                </p>
+                <p className="text-xl font-bold font-mono text-[var(--sys-on-surface)] mt-1">
+                  £{lyndaAnnual.toLocaleString()}/yr
+                </p>
+                <p className="text-[11px] text-[var(--sys-on-surface-secondary)] mt-0.5">
+                  £0 for {calcViewers} viewers
+                </p>
+              </div>
+              <div className="p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)]">
+                <p className="text-[11px] font-medium text-[var(--sys-on-surface-tertiary)]">
+                  Est. Annual Savings
+                </p>
+                <p
+                  className="text-xl font-bold font-mono mt-1"
+                  style={{ color: 'var(--sys-success-fg)' }}
+                >
+                  £{annualSavingsEstimate.toLocaleString()}
+                </p>
+                <p className="text-[11px] text-[var(--sys-on-surface-secondary)] mt-0.5">
+                  vs. £{incumbentAnnual.toLocaleString()}/yr stack
+                </p>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -344,11 +456,9 @@ const Pricing: React.FC = () => {
             <ShieldCheck className="w-4 h-4 text-[var(--sys-primary)] shrink-0" />
             <span>Zero-AI-Training &amp; Zero-Data-Retention Pledge: your research transcripts are never used to train foundation models.</span>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <span className="px-2.5 py-1 rounded-full bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)] font-medium">UK-GDPR DPA</span>
-            <span className="px-2.5 py-1 rounded-full bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)] font-medium">London (europe-west2)</span>
-            <span className="px-2.5 py-1 rounded-full bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)] font-medium">Zero Viewer Seat Tax</span>
-          </div>
+          <p className="font-medium text-[var(--sys-on-surface-secondary)] shrink-0">
+            UK-GDPR DPA · London (europe-west2) · Zero Viewer Seat Tax
+          </p>
         </div>
       </div>
 

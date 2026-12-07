@@ -24,6 +24,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import BuyCreditsModal from '../components/BuyCreditsModal';
+import BrandMark from '../components/BrandMark';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../contexts/ThemeContext';
 import { useResearch } from '../contexts/ResearchContext';
@@ -148,11 +149,8 @@ const DashboardLayout: React.FC = () => {
   const navContent = (
     <div className="flex flex-col h-full">
       <div className="h-16 px-5 flex items-center justify-between border-b border-[var(--sys-outline-variant)]">
-        <Link
-          to="/"
-          className="text-base font-bold tracking-tight text-[var(--sys-on-surface)] no-underline whitespace-nowrap"
-        >
-          LyndaPlus
+        <Link to="/" className="no-underline">
+          <BrandMark size="sm" />
         </Link>
         <button
           type="button"

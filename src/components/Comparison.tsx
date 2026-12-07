@@ -1,4 +1,6 @@
 import React from 'react';
+import { CheckCircle2, Minus } from 'lucide-react';
+import { ASSETS } from '../data/mockData';
 
 const COMPETITOR_ROWS = [
   {
@@ -35,6 +37,7 @@ const TESTIMONIALS = [
     author: 'Hannah Lindqvist',
     role: 'Staff Product Designer, Finway Payments',
     outcome: '0 PII incidents across 120 live billing sessions',
+    avatar: ASSETS.avatarSarah,
   },
   {
     quote:
@@ -42,6 +45,7 @@ const TESTIMONIALS = [
     author: 'David Okafor',
     role: 'Head of Research Ops, CareBridge Health',
     outcome: '78% faster synthesis with Drive & Linear handoff',
+    avatar: ASSETS.avatarMarcus,
   },
 ];
 
@@ -54,7 +58,7 @@ const Comparison: React.FC = () => {
       <div className="max-w-7xl mx-auto px-6 md:px-10 space-y-12">
         <div className="max-w-2xl">
           <p className="text-xs font-medium text-[var(--sys-primary)] mb-3">
-            03. Competitive Positioning
+            04. Competitive Positioning
           </p>
           <h2 className="text-3xl md:text-4xl font-bold text-[var(--sys-on-surface)] leading-tight mb-4">
             Built for what prototype tools and post-hoc repositories miss.
@@ -91,10 +95,20 @@ const Comparison: React.FC = () => {
                       {row.dimension}
                     </td>
                     <td className="py-4 px-6 text-[var(--sys-on-surface-tertiary)] align-top">
-                      {row.incumbents}
+                      <span className="inline-flex items-start gap-2">
+                        <Minus className="w-4 h-4 shrink-0 mt-0.5 text-[var(--sys-on-surface-quaternary)]" aria-hidden="true" />
+                        <span>{row.incumbents}</span>
+                      </span>
                     </td>
                     <td className="py-4 px-6 font-medium text-[var(--sys-on-surface)] align-top">
-                      {row.lynda}
+                      <span className="inline-flex items-start gap-2">
+                        <CheckCircle2
+                          className="w-4 h-4 shrink-0 mt-0.5"
+                          style={{ color: 'var(--sys-success-fg)' }}
+                          aria-hidden="true"
+                        />
+                        <span>{row.lynda}</span>
+                      </span>
                     </td>
                   </tr>
                 ))}
@@ -113,10 +127,18 @@ const Comparison: React.FC = () => {
               <blockquote className="text-base text-[var(--sys-on-surface)] leading-relaxed">
                 “{item.quote}”
               </blockquote>
-              <figcaption className="pt-4 border-t border-[var(--sys-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <p className="text-sm font-semibold text-[var(--sys-on-surface)]">{item.author}</p>
-                  <p className="text-xs text-[var(--sys-on-surface-secondary)]">{item.role}</p>
+              <figcaption className="pt-4 border-t border-[var(--sys-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={item.avatar}
+                    alt={item.author}
+                    referrerPolicy="no-referrer"
+                    className="w-10 h-10 rounded-[var(--sys-radius-sm)] object-cover border border-[var(--sys-outline-variant)] shrink-0"
+                  />
+                  <div>
+                    <p className="text-sm font-semibold text-[var(--sys-on-surface)]">{item.author}</p>
+                    <p className="text-xs text-[var(--sys-on-surface-secondary)]">{item.role}</p>
+                  </div>
                 </div>
                 <span className="text-xs font-mono font-medium text-[var(--sys-primary)] tabular-nums">
                   {item.outcome}

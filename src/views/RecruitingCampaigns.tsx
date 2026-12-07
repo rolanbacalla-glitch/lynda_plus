@@ -1,12 +1,27 @@
-import React, { useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { RefreshCw, ShieldCheck } from 'lucide-react';
 import RecruitmentEngine from '../components/RecruitmentEngine';
 import { useResearch } from '../contexts/ResearchContext';
+import { evaluateParticipantCooldown } from '../utils/panelCooldown';
 
 const RecruitingCampaigns: React.FC = () => {
-  const { campaigns } = useResearch();
+  const { campaigns, participants, sessions } = useResearch();
   const [reliabilityThreshold, setReliabilityThreshold] = useState(94);
+  const [enforceCooldown, setEnforceCooldown] = useState(true);
   const [recalibrated, setRecalibrated] = useState(false);
+
+  const cooldownStats = useMemo(() => {
+    let ready = 0;
+    let resting = 0;
+    for (const p of participants) {
+      if (evaluateParticipantCooldown(p, sessions).canInviteSafely) {
+        ready += 1;
+      } else {
+        resting += 1;
+      }
+    }
+    return { ready, resting };
+  }, [participants, sessions]);
 
   const handleRecalibrate = () => {
     setReliabilityThreshold((prev) => (prev >= 98 ? 90 : prev + 2));
@@ -129,6 +144,27 @@ const RecruitingCampaigns: React.FC = () => {
           <p className="text-xs text-[var(--sys-on-surface-tertiary)] leading-relaxed">
             Automatically filters duplicate respondents, speeders, and low-attendance profiles before slot confirmation.
           </p>
+
+          <div className="pt-4 border-t border-[var(--sys-outline-variant)] space-y-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-[var(--sys-on-surface)] inline-flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-[var(--sys-primary)]" />
+                30-Day Cooldown Guard
+              </span>
+              <span className="font-mono text-[var(--sys-on-surface-secondary)]">
+                {cooldownStats.ready} ready · {cooldownStats.resting} resting
+              </span>
+            </div>
+            <label className="flex items-center justify-between gap-3 text-xs text-[var(--sys-on-surface-secondary)] cursor-pointer">
+              <span>Suppress recently interviewed users</span>
+              <input
+                type="checkbox"
+                checked={enforceCooldown}
+                onChange={(e) => setEnforceCooldown(e.target.checked)}
+                className="w-4 h-4 accent-[var(--sys-primary)]"
+              />
+            </label>
+          </div>
 
           <button
             type="button"

@@ -1,12 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, CameraOff, EyeOff, Lock, ShieldCheck } from 'lucide-react';
+import { Camera, CameraOff, Download, EyeOff, FileCheck2, Lock, ShieldCheck } from 'lucide-react';
 import { ASSETS } from '../data/mockData';
+import {
+  downloadRedactionCertificate,
+  generateRedactionCertificate,
+  type RedactionCertificate,
+} from '../utils/redactionReceipt';
 
 const PrivacyShieldDemo: React.FC = () => {
   const [mode, setMode] = useState<'simulator' | 'webcam'>('simulator');
   const [maskFace, setMaskFace] = useState(true);
   const [maskFinancial, setMaskFinancial] = useState(true);
   const [maskIdentity, setMaskIdentity] = useState(true);
+  const [receipt, setReceipt] = useState<RedactionCertificate | null>(null);
+  const [generatingReceipt, setGeneratingReceipt] = useState(false);
 
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -106,6 +113,24 @@ const PrivacyShieldDemo: React.FC = () => {
   };
 
   const activeProtectionsCount = [maskFace, maskFinancial, maskIdentity].filter(Boolean).length;
+
+  const handleGenerateReceipt = async () => {
+    setGeneratingReceipt(true);
+    try {
+      const cert = await generateRedactionCertificate({
+        studyName: 'Treasury Settlement Preview',
+        sessionId: mode === 'webcam' ? 'local-webcam-check' : 'finway-payout-sim',
+        rules: {
+          biometricFaceBlur: maskFace,
+          financialDomMask: maskFinancial,
+          identityDomScrub: maskIdentity,
+        },
+      });
+      setReceipt(cert);
+    } finally {
+      setGeneratingReceipt(false);
+    }
+  };
 
   return (
     <section
@@ -227,7 +252,7 @@ const PrivacyShieldDemo: React.FC = () => {
               </div>
             </div>
 
-            <div className="p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-2 text-xs tabular-nums">
+            <div className="p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-3 text-xs tabular-nums">
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--sys-on-surface)]">
                   <ShieldCheck className="w-4 h-4 text-[var(--sys-primary)]" />
@@ -242,6 +267,39 @@ const PrivacyShieldDemo: React.FC = () => {
                   ? '0 raw PII fields exposed to storage · Ready for FCA, GDPR & HIPAA compliance sign-off.'
                   : `${3 - activeProtectionsCount} sensitive field group(s) currently unmasked in preview.`}
               </p>
+
+              <div className="pt-2 border-t border-[var(--sys-outline-variant)] space-y-2">
+                <button
+                  type="button"
+                  disabled={generatingReceipt}
+                  onClick={() => void handleGenerateReceipt()}
+                  className="w-full min-h-[36px] px-3 py-1.5 text-xs sys-btn-secondary inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <FileCheck2 className="w-3.5 h-3.5 text-[var(--sys-primary)]" />
+                  <span>{generatingReceipt ? 'Signing Manifest...' : 'Generate Audit Receipt'}</span>
+                </button>
+
+                {receipt && (
+                  <div className="p-2.5 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)] space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-semibold text-[var(--sys-on-surface)]">
+                        {receipt.certificateId}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => downloadRedactionCertificate(receipt)}
+                        className="inline-flex items-center gap-1 font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>JSON</span>
+                      </button>
+                    </div>
+                    <p className="font-mono text-[10px] text-[var(--sys-on-surface-tertiary)] truncate">
+                      SHA-256: {receipt.sha256Digest}
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
