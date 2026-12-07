@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Moon, ShieldCheck, Sun, UserCheck } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../contexts/ThemeContext';
@@ -11,6 +11,8 @@ const Login: React.FC = () => {
   const auth = useAuth();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const selectedPlan = searchParams.get('plan');
 
   const getFriendlyErrorMessage = (message: string) => {
     if (message.includes('auth/popup-closed-by-user')) {
@@ -20,8 +22,7 @@ const Login: React.FC = () => {
       return 'Your browser blocked the Google sign-in popup. Allow popups for this site and try again.';
     }
     if (message.includes('auth/unauthorized-domain')) {
-      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
-      return `“${host}” is not yet in Firebase Authorised Domains. Use Preview Demo Workspace below (100% local & free) or add this domain in Firebase Auth Settings.`;
+      return 'Google sign-in is not enabled on this preview domain yet. Please use Demo Workspace below or contact support@lyndaplus.co.uk.';
     }
     return message || 'Unable to sign in. Please try again or enter Demo Workspace.';
   };
@@ -81,6 +82,11 @@ const Login: React.FC = () => {
             <h1 className="text-3xl font-bold text-[var(--sys-on-surface)]">
               Sign in to LyndaPlus
             </h1>
+            {selectedPlan && (
+              <p className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] text-xs font-medium text-[var(--sys-primary)] capitalize">
+                Selected plan: {selectedPlan}
+              </p>
+            )}
             <p className="text-sm text-[var(--sys-on-surface-secondary)] leading-relaxed">
               Connect with Google to sync studies to sovereign UK/EU Firestore storage and access your Google Drive research vault.
             </p>

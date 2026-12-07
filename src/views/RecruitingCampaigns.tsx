@@ -9,7 +9,7 @@ const RecruitingCampaigns: React.FC = () => {
   const [recalibrated, setRecalibrated] = useState(false);
 
   const handleRecalibrate = () => {
-    setReliabilityThreshold(96);
+    setReliabilityThreshold((prev) => (prev >= 98 ? 90 : prev + 2));
     setRecalibrated(true);
     window.setTimeout(() => setRecalibrated(false), 2500);
   };

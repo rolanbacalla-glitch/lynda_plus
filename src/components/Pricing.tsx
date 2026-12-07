@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check } from 'lucide-react';
+import { Check, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 
 interface PricingTier {
@@ -93,11 +93,35 @@ const PRICING_TIERS: PricingTier[] = [
 
 const Pricing: React.FC = () => {
   const [billing, setBilling] = useState<'annual' | 'monthly'>('annual');
+  const [demoModalOpen, setDemoModalOpen] = useState(false);
+  const [demoEmail, setDemoEmail] = useState('');
+  const [demoOrg, setDemoOrg] = useState('');
+  const [demoSubmitted, setDemoSubmitted] = useState(false);
   const { currentUser } = useAuth();
   const navigate = useNavigate();
 
-  const handleSelectPlan = () => {
-    navigate(currentUser ? '/dashboard' : '/login');
+  useEffect(() => {
+    if (!demoModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDemoModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [demoModalOpen]);
+
+  const handleSelectPlan = (tierId: string) => {
+    if (tierId === 'regulated') {
+      setDemoSubmitted(false);
+      setDemoModalOpen(true);
+      return;
+    }
+    navigate(currentUser ? '/dashboard' : `/login?plan=${encodeURIComponent(tierId)}`);
+  };
+
+  const handleDemoSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!demoEmail.trim() || !demoOrg.trim()) return;
+    setDemoSubmitted(true);
   };
 
   return (
@@ -217,7 +241,7 @@ const Pricing: React.FC = () => {
 
                 <button
                   type="button"
-                  onClick={handleSelectPlan}
+                  onClick={() => handleSelectPlan(tier.id)}
                   className={`w-full min-h-[44px] px-5 py-2.5 rounded-full text-sm font-semibold transition-all whitespace-nowrap cursor-pointer active:scale-[0.985] ${
                     tier.featured
                       ? 'bg-[var(--sys-primary)] text-[var(--sys-on-primary)] hover:opacity-92'
@@ -268,7 +292,109 @@ const Pricing: React.FC = () => {
             );
           })}
         </div>
+        {/* Zero-AI-Training & Compliance Pledge */}
+        <div className="mt-10 rounded-[var(--sys-radius-lg)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-low)] px-6 py-4 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-[var(--sys-on-surface-secondary)]">
+          <div className="flex items-center gap-2.5 text-[var(--sys-on-surface)] font-medium">
+            <ShieldCheck className="w-4 h-4 text-[var(--sys-primary)] shrink-0" />
+            <span>Zero-AI-Training &amp; Zero-Data-Retention Pledge: your research transcripts are never used to train foundation models.</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className="px-2.5 py-1 rounded-full bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)] font-medium">UK-GDPR DPA</span>
+            <span className="px-2.5 py-1 rounded-full bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)] font-medium">London (europe-west2)</span>
+            <span className="px-2.5 py-1 rounded-full bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)] font-medium">Zero Viewer Seat Tax</span>
+          </div>
+        </div>
       </div>
+
+      {/* Compliance Demo Request Modal */}
+      {demoModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="compliance-demo-title"
+          onClick={() => setDemoModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-[var(--sys-radius-xl)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)] p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 mb-4">
+              <div>
+                <h3 id="compliance-demo-title" className="text-lg font-bold text-[var(--sys-on-surface)]">
+                  Book a Compliance Demo
+                </h3>
+                <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-1">
+                  Review UK/EU data residency, DPA/BAA terms, and SAML SSO with our team.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDemoModalOpen(false)}
+                aria-label="Close modal"
+                className="p-1.5 rounded-lg text-[var(--sys-on-surface-secondary)] hover:bg-[var(--sys-surface-low)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {demoSubmitted ? (
+              <div className="py-4 text-center space-y-3">
+                <p className="text-sm font-semibold text-[var(--sys-on-surface)]">
+                  Demo request received for {demoOrg}
+                </p>
+                <p className="text-xs text-[var(--sys-on-surface-secondary)]">
+                  We will email <span className="font-medium text-[var(--sys-on-surface)]">{demoEmail}</span> within 1 working day with proposed slots and our security pack.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setDemoModalOpen(false)}
+                  className="mt-2 px-5 py-2 rounded-full bg-[var(--sys-on-surface)] text-[var(--sys-surface-lowest)] text-xs font-semibold cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleDemoSubmit} className="space-y-4">
+                <div>
+                  <label htmlFor="demo-work-email" className="block text-xs font-medium text-[var(--sys-on-surface)] mb-1">
+                    Work email
+                  </label>
+                  <input
+                    id="demo-work-email"
+                    type="email"
+                    required
+                    value={demoEmail}
+                    onChange={(e) => setDemoEmail(e.target.value)}
+                    placeholder="name@company.co.uk"
+                    className="w-full rounded-[var(--sys-radius-md)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-canvas)] px-3 py-2 text-sm text-[var(--sys-on-surface)]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="demo-org-name" className="block text-xs font-medium text-[var(--sys-on-surface)] mb-1">
+                    Organisation
+                  </label>
+                  <input
+                    id="demo-org-name"
+                    type="text"
+                    required
+                    value={demoOrg}
+                    onChange={(e) => setDemoOrg(e.target.value)}
+                    placeholder="Acme Financial Ltd"
+                    className="w-full rounded-[var(--sys-radius-md)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-canvas)] px-3 py-2 text-sm text-[var(--sys-on-surface)]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="w-full min-h-[42px] rounded-full bg-[var(--sys-primary)] text-[var(--sys-on-primary)] text-sm font-semibold cursor-pointer"
+                >
+                  Request Compliance Demo
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </section>
   );
 };

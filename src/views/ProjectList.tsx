@@ -108,7 +108,9 @@ const ProjectList: React.FC = () => {
             {participants.length}
           </p>
           <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-1">
-            94% average reliability
+            {participants.length > 0
+              ? `${Math.round(participants.reduce((sum, p) => sum + (p.reliability || 94), 0) / participants.length)}% average reliability`
+              : 'No panellists yet'}
           </p>
         </div>
 

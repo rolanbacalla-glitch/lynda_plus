@@ -20,6 +20,8 @@ import {
   ChevronRight,
   Cloud,
   Shield,
+  Mail,
+  UserPlus,
 } from 'lucide-react';
 import BuyCreditsModal from '../components/BuyCreditsModal';
 import { useAuth } from '../hooks/useAuth';
@@ -180,7 +182,19 @@ const DashboardLayout: React.FC = () => {
             <SidebarItem
               to="/dashboard/panel"
               icon={<Users className="w-4 h-4" />}
-              label="Customer Panel"
+              label="Participant Panel"
+              onNavigate={closeMobileNav}
+            />
+            <SidebarItem
+              to="/dashboard/recruitment"
+              icon={<UserPlus className="w-4 h-4" />}
+              label="Recruiting"
+              onNavigate={closeMobileNav}
+            />
+            <SidebarItem
+              to="/dashboard/inbox"
+              icon={<Mail className="w-4 h-4" />}
+              label="Messages"
               onNavigate={closeMobileNav}
             />
           </nav>

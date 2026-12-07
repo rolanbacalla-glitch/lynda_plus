@@ -181,7 +181,11 @@ const TeamSettings: React.FC = () => {
                       </select>
                       <button
                         type="button"
-                        onClick={() => removeTeamMember(member.id)}
+                        onClick={() => {
+                          if (window.confirm(`Remove ${member.name} from this workspace?`)) {
+                            removeTeamMember(member.id);
+                          }
+                        }}
                         aria-label={`Remove ${member.name}`}
                         title={`Remove ${member.name}`}
                         className="w-9 h-9 rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)] inline-flex items-center justify-center text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-bg)] transition-colors cursor-pointer"
