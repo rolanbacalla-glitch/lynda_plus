@@ -7,6 +7,7 @@ export interface IntegrationConfig {
   jiraEmail: string;
   jiraApiToken: string;
   jiraProjectKey: string;
+  slackWebhookUrl: string;
 }
 
 const STORAGE_KEY = 'lynda_integrations_v1';
@@ -18,6 +19,7 @@ const DEFAULT_CONFIG: IntegrationConfig = {
   jiraEmail: '',
   jiraApiToken: '',
   jiraProjectKey: '',
+  slackWebhookUrl: '',
 };
 
 export function getIntegrationConfig(): IntegrationConfig {
@@ -262,5 +264,98 @@ export async function exportInsightToJira(
     issueKey: payload.issueKey,
     issueUrl: payload.issueUrl,
     message: payload.message || 'Created Jira issue',
+  };
+}
+
+export async function testSlackWebhook(
+  config = getIntegrationConfig(),
+  isDemoMode = false
+): Promise<ConnectionTestResult> {
+  if (isDemoMode) {
+    return {
+      ok: false,
+      message: 'Demo Preview: Sign in with Google to verify Slack incoming webhooks.',
+    };
+  }
+  if (!config.slackWebhookUrl?.trim()) {
+    return {
+      ok: false,
+      message: 'Enter a Slack Incoming Webhook URL first.',
+    };
+  }
+
+  const res = await fetch('/api/integrations/slack', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'test',
+      webhookUrl: config.slackWebhookUrl.trim(),
+    }),
+  });
+  const payload = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    message?: string;
+    error?: string;
+  };
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      message: payload.error || `Slack connection failed (${res.status}).`,
+    };
+  }
+
+  return {
+    ok: Boolean(payload.ok),
+    message: payload.message || 'Slack webhook verified.',
+  };
+}
+
+export async function notifySlackInsight(
+  insight: InsightItem,
+  studyName: string,
+  clipUrl: string,
+  config = getIntegrationConfig(),
+  isDemoMode = false
+): Promise<ExportResult> {
+  if (isDemoMode) {
+    return {
+      ok: false,
+      message: 'Demo Preview: Sign in with Google and connect Slack in Team Settings to post alerts.',
+    };
+  }
+  if (!config.slackWebhookUrl?.trim()) {
+    return {
+      ok: false,
+      message: 'Configure your Slack Incoming Webhook URL in Team Settings to post alerts.',
+    };
+  }
+
+  const res = await fetch('/api/integrations/slack', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'notify',
+      webhookUrl: config.slackWebhookUrl.trim(),
+      title: insight.title,
+      description: insight.description,
+      severity: insight.severity,
+      studyName,
+      clipUrl,
+    }),
+  });
+  const payload = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    message?: string;
+    error?: string;
+  };
+
+  if (!res.ok) {
+    throw new Error(payload.error || `Slack error (${res.status})`);
+  }
+
+  return {
+    ok: Boolean(payload.ok),
+    message: payload.message || 'Posted insight to Slack',
   };
 }

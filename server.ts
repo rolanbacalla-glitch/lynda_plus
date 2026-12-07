@@ -1260,6 +1260,277 @@ async function startServer() {
     }
   });
 
+  app.post('/api/integrations/slack', aiRateLimiter, async (req, res) => {
+    const body = (req.body || {}) as {
+      action?: unknown;
+      webhookUrl?: unknown;
+      title?: unknown;
+      description?: unknown;
+      severity?: unknown;
+      studyName?: unknown;
+      clipUrl?: unknown;
+    };
+
+    const action = body.action === 'notify' ? 'notify' : body.action === 'test' ? 'test' : null;
+    if (!action) {
+      res.status(400).json({ error: 'Field "action" must be either "test" or "notify".' });
+      return;
+    }
+
+    const rawWebhook = typeof body.webhookUrl === 'string' ? body.webhookUrl.trim() : '';
+    let validatedWebhookUrl: string;
+    try {
+      const parsed = new URL(rawWebhook);
+      if (
+        parsed.protocol !== 'https:' ||
+        parsed.hostname.toLowerCase() !== 'hooks.slack.com' ||
+        !parsed.pathname.startsWith('/services/') ||
+        parsed.username ||
+        parsed.password ||
+        parsed.port ||
+        parsed.search ||
+        parsed.hash
+      ) {
+        res.status(400).json({
+          error: 'Slack webhook URL must start with https://hooks.slack.com/services/...',
+        });
+        return;
+      }
+      validatedWebhookUrl = parsed.toString();
+    } catch {
+      res.status(400).json({ error: 'Enter a valid Slack incoming webhook URL.' });
+      return;
+    }
+
+    try {
+      const text =
+        action === 'test'
+          ? 'LyndaPlus connected: Research alerts and verified UX insights are ready to post to this channel.'
+          : [
+              `*${typeof body.severity === 'string' ? `[${body.severity.slice(0, 24)}] ` : ''}${
+                typeof body.title === 'string' && body.title.trim()
+                  ? body.title.trim().slice(0, 200)
+                  : 'New UX Research Insight'
+              }*`,
+              typeof body.studyName === 'string' && body.studyName.trim()
+                ? `_Study: ${body.studyName.trim().slice(0, 140)}_`
+                : '',
+              typeof body.description === 'string' && body.description.trim()
+                ? scrubPiiText(body.description.trim().slice(0, 1200)).scrubbed
+                : '',
+              typeof body.clipUrl === 'string' && body.clipUrl.startsWith('https://')
+                ? `Evidence Clip: ${body.clipUrl.slice(0, 500)}`
+                : '',
+            ]
+              .filter(Boolean)
+              .join('\n');
+
+      const slackRes = await fetch(validatedWebhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+
+      if (!slackRes.ok) {
+        res.status(502).json({
+          error: `Slack webhook returned HTTP ${slackRes.status}. Verify the channel webhook is active.`,
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        message:
+          action === 'test'
+            ? 'Verified Slack webhook and posted a test message to your channel.'
+            : 'Posted research insight to Slack.',
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to reach Slack webhook at this time.';
+      res.status(502).json({ error: message });
+    }
+  });
+
+  const STRIPE_PACK_CATALOG: Record<
+    string,
+    { label: string; hours: number; amountPence: number }
+  > = {
+    quick: { label: 'Single Study Pack (+5 hrs)', hours: 5, amountPence: 1900 },
+    team: { label: 'Sprint Research Pack (+20 hrs)', hours: 20, amountPence: 6900 },
+    scale: { label: 'Quarterly Scale Pack (+100 hrs)', hours: 100, amountPence: 29900 },
+  };
+
+  function resolveSafeBillingOrigin(req: Request): string {
+    const configured = process.env.ALLOWED_ORIGIN?.trim();
+    if (configured) {
+      try {
+        const parsed = new URL(configured);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          return parsed.origin;
+        }
+      } catch {
+        // Fall through to request host
+      }
+    }
+    const host = req.get('host');
+    if (host) {
+      const proto = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
+      return `${proto}://${host}`;
+    }
+    return `http://localhost:${PORT}`;
+  }
+
+  app.post('/api/stripe/checkout', aiRateLimiter, async (req, res) => {
+    const body = (req.body || {}) as { packId?: unknown; userEmail?: unknown };
+    const packId = typeof body.packId === 'string' ? body.packId.trim() : '';
+    const pack = STRIPE_PACK_CATALOG[packId];
+
+    if (!pack) {
+      res.status(400).json({ error: 'Unknown credit pack selected.' });
+      return;
+    }
+
+    if (!STRIPE_SECRET_KEY) {
+      res.status(503).json({
+        error: 'STRIPE_SECRET_KEY is not configured. Add it in environment secrets to enable live checkout.',
+      });
+      return;
+    }
+
+    const origin = resolveSafeBillingOrigin(req);
+    const params = new URLSearchParams({
+      mode: 'payment',
+      success_url: `${origin}/dashboard/settings?billing=success&pack=${encodeURIComponent(packId)}`,
+      cancel_url: `${origin}/dashboard/settings?billing=cancelled`,
+      'line_items[0][price_data][currency]': 'gbp',
+      'line_items[0][price_data][unit_amount]': String(pack.amountPence),
+      'line_items[0][price_data][product_data][name]': `LyndaPlus ${pack.label}`,
+      'line_items[0][quantity]': '1',
+      'metadata[packId]': packId,
+      'metadata[synthesisHours]': String(pack.hours),
+    });
+
+    if (typeof body.userEmail === 'string' && body.userEmail.includes('@')) {
+      params.set('customer_email', body.userEmail.trim().slice(0, 160));
+    }
+
+    try {
+      const stripeRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${STRIPE_SECRET_KEY}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: params.toString(),
+      });
+
+      const json = (await stripeRes.json().catch(() => ({}))) as {
+        id?: string;
+        url?: string;
+        error?: { message?: string };
+      };
+
+      if (!stripeRes.ok || !json.url) {
+        res.status(502).json({
+          error: json.error?.message || `Stripe Checkout failed (${stripeRes.status}).`,
+        });
+        return;
+      }
+
+      res.json({
+        sessionId: json.id,
+        url: json.url,
+        hours: pack.hours,
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to reach Stripe Checkout at this time.';
+      res.status(502).json({ error: message });
+    }
+  });
+
+  app.post('/api/stripe/portal', aiRateLimiter, async (req, res) => {
+    const body = (req.body || {}) as { userEmail?: unknown };
+    const email =
+      typeof body.userEmail === 'string' && body.userEmail.includes('@')
+        ? body.userEmail.trim().slice(0, 160)
+        : '';
+
+    if (!email) {
+      res.status(400).json({ error: 'A valid billing email address is required.' });
+      return;
+    }
+
+    if (!STRIPE_SECRET_KEY) {
+      res.status(503).json({
+        error: 'STRIPE_SECRET_KEY is not configured. Add it in environment secrets to open the billing portal.',
+      });
+      return;
+    }
+
+    try {
+      const searchRes = await fetch(
+        `https://api.stripe.com/v1/customers?email=${encodeURIComponent(email)}&limit=1`,
+        {
+          headers: { Authorization: `Bearer ${STRIPE_SECRET_KEY}` },
+        }
+      );
+      const searchJson = (await searchRes.json().catch(() => ({}))) as {
+        data?: Array<{ id: string }>;
+        error?: { message?: string };
+      };
+
+      if (!searchRes.ok) {
+        res.status(502).json({
+          error: searchJson.error?.message || 'Unable to look up Stripe customer.',
+        });
+        return;
+      }
+
+      const customerId = searchJson.data?.[0]?.id;
+      if (!customerId) {
+        res.status(404).json({
+          error: 'No Stripe billing profile found for this email yet. Complete a credit pack purchase first.',
+        });
+        return;
+      }
+
+      const origin = resolveSafeBillingOrigin(req);
+      const portalParams = new URLSearchParams({
+        customer: customerId,
+        return_url: `${origin}/dashboard/settings`,
+      });
+
+      const portalRes = await fetch('https://api.stripe.com/v1/billing_portal/sessions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${STRIPE_SECRET_KEY}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: portalParams.toString(),
+      });
+
+      const portalJson = (await portalRes.json().catch(() => ({}))) as {
+        url?: string;
+        error?: { message?: string };
+      };
+
+      if (!portalRes.ok || !portalJson.url) {
+        res.status(502).json({
+          error: portalJson.error?.message || `Stripe Billing Portal failed (${portalRes.status}).`,
+        });
+        return;
+      }
+
+      res.json({ url: portalJson.url });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to reach Stripe Billing Portal at this time.';
+      res.status(502).json({ error: message });
+    }
+  });
+
   // Error handler for unexpected Express errors on /api/*
   app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     void _next;

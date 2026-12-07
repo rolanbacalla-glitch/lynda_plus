@@ -21,6 +21,7 @@ import {
   saveIntegrationConfig,
   testJiraConnection,
   testLinearConnection,
+  testSlackWebhook,
   type IntegrationConfig,
 } from '../services/integrationService';
 
@@ -66,6 +67,8 @@ const TeamSettings: React.FC = () => {
   } | null>(null);
   const [testingJira, setTestingJira] = useState(false);
   const [jiraStatus, setJiraStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [testingSlack, setTestingSlack] = useState(false);
+  const [slackStatus, setSlackStatus] = useState<{ ok: boolean; message: string } | null>(null);
 
   const handleInvite = (e: React.FormEvent) => {
     e.preventDefault();
@@ -683,6 +686,72 @@ const TeamSettings: React.FC = () => {
               </div>
             )}
           </div>
+        </div>
+
+        <div className={`space-y-3 p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] ${isDemoMode ? 'opacity-60' : ''}`}>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--sys-on-surface-secondary)]">
+                Slack Channel Alerts
+              </h3>
+              <p className="text-[11px] text-[var(--sys-on-surface-tertiary)] mt-0.5">
+                Post verified research insights and critical clip timestamps directly to a Slack channel.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isDemoMode || testingSlack || !integrationConfig.slackWebhookUrl.trim()}
+              onClick={async () => {
+                setTestingSlack(true);
+                setSlackStatus(null);
+                try {
+                  const res = await testSlackWebhook(integrationConfig, isDemoMode);
+                  setSlackStatus(res);
+                } catch (err) {
+                  setSlackStatus({
+                    ok: false,
+                    message: err instanceof Error ? err.message : 'Unable to verify Slack webhook.',
+                  });
+                } finally {
+                  setTestingSlack(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold sys-btn-secondary cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+            >
+              {testingSlack && <Loader2 className="w-3 h-3 animate-spin" />}
+              <span>{testingSlack ? 'Testing...' : 'Test Slack'}</span>
+            </button>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[var(--sys-on-surface-secondary)] mb-1">
+              Incoming Webhook URL
+            </label>
+            <input
+              type="url"
+              disabled={isDemoMode}
+              value={integrationConfig.slackWebhookUrl}
+              onChange={(e) =>
+                setIntegrationConfig((c) => ({ ...c, slackWebhookUrl: e.target.value }))
+              }
+              placeholder="https://hooks.slack.com/services/T0000/B0000/XXXX"
+              className="w-full h-9 px-3 text-xs sys-input disabled:cursor-not-allowed"
+            />
+          </div>
+          {slackStatus && (
+            <div
+              role="status"
+              className="p-2.5 rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)] text-xs"
+              style={{
+                backgroundColor: slackStatus.ok ? 'var(--sys-success-bg)' : 'var(--sys-danger-bg)',
+                color: slackStatus.ok ? 'var(--sys-success-fg)' : 'var(--sys-danger-fg)',
+              }}
+            >
+              <p className="inline-flex items-center gap-1.5 font-medium">
+                {slackStatus.ok && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                <span>{slackStatus.message}</span>
+              </p>
+            </div>
+          )}
         </div>
       </section>
     </div>

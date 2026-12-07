@@ -31,6 +31,7 @@ import { exportStudyBriefToDrive } from '../services/googleDriveService';
 import {
   exportInsightToJira,
   exportInsightToLinear,
+  notifySlackInsight,
 } from '../services/integrationService';
 import {
   importFigmaFrames,
@@ -296,6 +297,107 @@ const ProjectInsights: React.FC = () => {
 
   const activeChapter =
     displayChapters.find((c) => c.id === activeChapterId) || displayChapters[0];
+
+  const displayTimelineMarkers = useMemo<TimelineMarker[]>(() => {
+    if (!activeAnalysis && allProjectInsights.length === 0 && projectResponses.length === 0) {
+      return UNIFIED_TIMELINE_MARKERS;
+    }
+
+    const totalPiiRedacted = projectResponses.reduce((sum, r) => sum + (r.piiRedactedCount || 0), 0);
+    const derived: TimelineMarker[] = displayChapters.slice(0, 4).map((ch, idx) => {
+      const pct = Math.min(92, Math.max(10, Math.round(((idx + 1) / (displayChapters.length + 1)) * 100)));
+      const matchingInsight = allProjectInsights[idx];
+      const kind: TimelineMarker['kind'] =
+        matchingInsight?.severity === 'Critical'
+          ? 'hesitation'
+          : idx === 1 && totalPiiRedacted > 0
+          ? 'redaction'
+          : 'chapter';
+      return {
+        id: `live-tm-${ch.id}`,
+        pct,
+        time: ch.time,
+        startSeconds: ch.startSeconds,
+        kind,
+        label: ch.label,
+        detail: ch.quote,
+        chapterId: ch.id,
+      };
+    });
+
+    if (totalPiiRedacted > 0 && !derived.some((m) => m.kind === 'redaction')) {
+      derived.push({
+        id: 'live-tm-pii',
+        pct: 68,
+        time: displayChapters[0]?.time || '00:00',
+        startSeconds: displayChapters[0]?.startSeconds || 0,
+        kind: 'redaction',
+        label: `${totalPiiRedacted} PII Item${totalPiiRedacted === 1 ? '' : 's'} Scrubbed`,
+        detail: 'Sensitive identifiers redacted in browser memory before Firestore persistence.',
+        chapterId: displayChapters[0]?.id || activeChapter.id,
+      });
+    }
+
+    return derived.length > 0 ? derived : UNIFIED_TIMELINE_MARKERS;
+  }, [activeAnalysis, allProjectInsights, projectResponses, displayChapters, activeChapter]);
+
+  const displaySegmentSplits = useMemo(() => {
+    const criticalInsights = allProjectInsights.filter((i) => i.severity === 'Critical');
+    const positiveOrOpp = allProjectInsights.filter(
+      (i) => i.severity === 'Positive' || i.severity === 'Opportunity'
+    );
+    const confidentResp = projectResponses.filter((r) => r.confidence >= 4);
+    const hesitantResp = projectResponses.filter((r) => r.confidence <= 2);
+
+    if (
+      !activeAnalysis &&
+      allProjectInsights.length === 0 &&
+      projectResponses.length === 0
+    ) {
+      return SEGMENT_SPLITS;
+    }
+
+    const splits: typeof SEGMENT_SPLITS = [];
+    if (criticalInsights[0] && positiveOrOpp[0]) {
+      splits.push({
+        id: `live-split-insights-${project?.id || 'study'}`,
+        topic: `${project?.name || 'Study'}: Critical Friction vs. Clear Path`,
+        segmentA: {
+          name: `Blocked Cohort (${criticalInsights[0].participantName})`,
+          stance: criticalInsights[0].title,
+          share: `${criticalInsights[0].mentions} mention${criticalInsights[0].mentions === 1 ? '' : 's'}`,
+        },
+        segmentB: {
+          name: `Aligned Cohort (${positiveOrOpp[0].participantName})`,
+          stance: positiveOrOpp[0].title,
+          share: `${positiveOrOpp[0].mentions} mention${positiveOrOpp[0].mentions === 1 ? '' : 's'}`,
+        },
+        impact: criticalInsights[0].description,
+        chapterId: displayChapters[0]?.id || activeChapter.id,
+      });
+    }
+
+    if (confidentResp.length > 0 && hesitantResp.length > 0) {
+      splits.push({
+        id: `live-split-responses-${project?.id || 'study'}`,
+        topic: 'Unmoderated Confidence Split (/s/ Runner)',
+        segmentA: {
+          name: `High Confidence (${confidentResp[0].source})`,
+          stance: confidentResp[0].responseText,
+          share: `${confidentResp.length}/${projectResponses.length} responses`,
+        },
+        segmentB: {
+          name: `Low Confidence (${hesitantResp[0].source})`,
+          stance: hesitantResp[0].responseText,
+          share: `${hesitantResp.length}/${projectResponses.length} responses`,
+        },
+        impact: 'Compare click-coordinate scatter against low-confidence verbatims before shipping.',
+        chapterId: displayChapters[Math.min(1, displayChapters.length - 1)]?.id || activeChapter.id,
+      });
+    }
+
+    return splits.length > 0 ? splits : SEGMENT_SPLITS;
+  }, [activeAnalysis, allProjectInsights, projectResponses, project, displayChapters, activeChapter]);
 
   const handleLogInsight = (e: React.FormEvent) => {
     e.preventDefault();
@@ -700,6 +802,40 @@ const ProjectInsights: React.FC = () => {
                       >
                         Jira
                       </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const url = new URL(window.location.href);
+                          url.searchParams.set('chapter', activeChapter.id);
+                          try {
+                            const res = await notifySlackInsight(
+                              insight,
+                              project.name,
+                              url.toString(),
+                              undefined,
+                              isDemoMode
+                            );
+                            setExportStatusByInsight((prev) => ({
+                              ...prev,
+                              [insight.id]: {
+                                text: res.message,
+                                isError: !res.ok,
+                              },
+                            }));
+                          } catch (err) {
+                            setExportStatusByInsight((prev) => ({
+                              ...prev,
+                              [insight.id]: {
+                                text: err instanceof Error ? err.message : 'Slack alert failed',
+                                isError: true,
+                              },
+                            }));
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)] text-[var(--sys-on-surface)] hover:bg-[var(--sys-surface-low)] cursor-pointer"
+                      >
+                        Slack
+                      </button>
                       {exportStatusByInsight[insight.id] && (
                         exportStatusByInsight[insight.id].url ? (
                           <a
@@ -1028,7 +1164,7 @@ const ProjectInsights: React.FC = () => {
                     className="h-full rounded-full bg-[var(--sys-primary)] transition-all duration-150"
                     style={{ width: `${videoProgress}%` }}
                   />
-                  {UNIFIED_TIMELINE_MARKERS.map((marker) => {
+                  {displayTimelineMarkers.map((marker) => {
                     const isSelected = marker.id === selectedTimelineId;
                     return (
                       <button
@@ -1069,8 +1205,8 @@ const ProjectInsights: React.FC = () => {
 
               {(() => {
                 const selectedMarker =
-                  UNIFIED_TIMELINE_MARKERS.find((m) => m.id === selectedTimelineId) ||
-                  UNIFIED_TIMELINE_MARKERS[0];
+                  displayTimelineMarkers.find((m) => m.id === selectedTimelineId) ||
+                  displayTimelineMarkers[0];
                 return (
                   <div className="p-3.5 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                     <div className="space-y-0.5">
@@ -1105,7 +1241,7 @@ const ProjectInsights: React.FC = () => {
             </div>
 
             <div className="space-y-3">
-              {SEGMENT_SPLITS.map((split) => (
+              {displaySegmentSplits.map((split) => (
                 <div
                   key={split.id}
                   className="p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-3"
@@ -1117,7 +1253,7 @@ const ProjectInsights: React.FC = () => {
                       onClick={() => {
                         setActiveChapterId(split.chapterId);
                         setSearchParams({ chapter: split.chapterId }, { replace: true });
-                        const ch = VIDEO_CHAPTERS.find((c) => c.id === split.chapterId);
+                        const ch = displayChapters.find((c) => c.id === split.chapterId);
                         if (ch && videoRef.current) {
                           videoRef.current.currentTime = ch.startSeconds;
                           void videoRef.current.play();

@@ -8,6 +8,7 @@ import {
   Circle,
   Download,
   Loader2,
+  Mic,
   Monitor,
   ShieldCheck,
   Sparkles,
@@ -144,6 +145,7 @@ const ParticipantRecording: React.FC = () => {
   const [isRecording, setIsRecording] = useState(false);
   const [elapsedTime, setElapsedTime] = useState(0);
   const [shieldActive, setShieldActive] = useState(true);
+  const [voiceAnonymise, setVoiceAnonymise] = useState(false);
   const [captureMode, setCaptureMode] = useState<CaptureMode>('idle');
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
@@ -156,15 +158,21 @@ const ParticipantRecording: React.FC = () => {
   const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const studioImgRef = useRef<HTMLImageElement | null>(null);
   const streamRefs = useRef<MediaStream[]>([]);
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const rafRef = useRef<number | null>(null);
   const shieldActiveRef = useRef(shieldActive);
+  const voiceAnonymiseRef = useRef(voiceAnonymise);
   const isSimulatedCanvasRef = useRef(false);
 
   useEffect(() => {
     shieldActiveRef.current = shieldActive;
   }, [shieldActive]);
+
+  useEffect(() => {
+    voiceAnonymiseRef.current = voiceAnonymise;
+  }, [voiceAnonymise]);
 
   useEffect(() => {
     const img = new Image();
@@ -186,6 +194,10 @@ const ParticipantRecording: React.FC = () => {
 
   const stopMediaTracks = useCallback(() => {
     stopRenderLoop();
+    if (audioCtxRef.current) {
+      void audioCtxRef.current.close().catch(() => undefined);
+      audioCtxRef.current = null;
+    }
     for (const stream of streamRefs.current) {
       stream.getTracks().forEach((track) => track.stop());
     }
@@ -264,9 +276,56 @@ const ParticipantRecording: React.FC = () => {
 
       const canvasStream = canvas.captureStream(30);
       streamRefs.current.push(canvasStream);
+
+      let outputAudioTracks = audioTracks;
+      if (voiceAnonymiseRef.current && audioTracks.length > 0 && typeof AudioContext !== 'undefined') {
+        try {
+          const ctx = new AudioContext();
+          audioCtxRef.current = ctx;
+          const dest = ctx.createMediaStreamDestination();
+
+          const lowpass = ctx.createBiquadFilter();
+          lowpass.type = 'lowpass';
+          lowpass.frequency.value = 2200;
+
+          const formantDip = ctx.createBiquadFilter();
+          formantDip.type = 'peaking';
+          formantDip.frequency.value = 480;
+          formantDip.Q.value = 1.4;
+          formantDip.gain.value = -6;
+
+          const delay = ctx.createDelay(0.1);
+          delay.delayTime.value = 0.018;
+
+          const lfo = ctx.createOscillator();
+          lfo.frequency.value = 14;
+          const lfoGain = ctx.createGain();
+          lfoGain.gain.value = 0.0025;
+          lfo.connect(lfoGain);
+          lfoGain.connect(delay.delayTime);
+          lfo.start();
+
+          const compressor = ctx.createDynamicsCompressor();
+          lowpass.connect(formantDip);
+          formantDip.connect(delay);
+          delay.connect(compressor);
+          compressor.connect(dest);
+
+          for (const track of audioTracks) {
+            const src = ctx.createMediaStreamSource(new MediaStream([track]));
+            src.connect(lowpass);
+          }
+
+          streamRefs.current.push(dest.stream);
+          outputAudioTracks = dest.stream.getAudioTracks();
+        } catch {
+          outputAudioTracks = audioTracks;
+        }
+      }
+
       const combined = new MediaStream([
         ...canvasStream.getVideoTracks(),
-        ...audioTracks,
+        ...outputAudioTracks,
       ]);
 
       const preferredMime = [
@@ -564,7 +623,9 @@ const ParticipantRecording: React.FC = () => {
               {isRecording
                 ? `REC ${formatTime(elapsedTime)} · ${
                     captureMode === 'live' ? 'Canvas Live WebM' : 'Canvas Simulated WebM'
-                  }${shieldActive ? ' · Shield Burn-In ON' : ''}`
+                  }${shieldActive ? ' · Shield Burn-In ON' : ''}${
+                    voiceAnonymise ? ' · Voice Mask ON' : ''
+                  }`
                 : recordedUrl
                   ? `Recorded ${formatTime(elapsedTime)} · Burned-in WebM Ready`
                   : `Standby · ${captureSource === 'screen' ? 'Screen + Mic' : 'Camera + Mic'} Ready`}
@@ -642,6 +703,16 @@ const ParticipantRecording: React.FC = () => {
 
             <button
               type="button"
+              disabled={isRecording}
+              onClick={() => setVoiceAnonymise((v) => !v)}
+              className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2 text-xs sys-btn-secondary cursor-pointer disabled:opacity-50"
+            >
+              <Mic className="w-3.5 h-3.5" />
+              <span>{voiceAnonymise ? 'Voice Mask: On' : 'Voice Mask: Off'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => {
                 handleStopRecording();
                 navigate('/dashboard/sessions');
@@ -698,6 +769,7 @@ const ParticipantRecording: React.FC = () => {
             <ul className="space-y-3 text-sm text-[var(--sys-on-surface-secondary)]">
               {[
                 '1280×720 Canvas burn-in Privacy Shield pixelation',
+                'Optional Web Audio vocal formant & pitch masking',
                 'Camera + Mic or Screen Share + Mic WebM capture',
                 'Direct Gemini transcription & chapter synthesis',
                 'Client-side PII scrubbing before storage',

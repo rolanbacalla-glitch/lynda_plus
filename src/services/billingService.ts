@@ -5,9 +5,9 @@ export interface BillingSessionResult {
   message: string;
 }
 
-const getApiBaseUrl = (): string | null => {
+const getApiBaseUrl = (): string => {
   const raw = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
-  if (!raw) return null;
+  if (!raw) return '';
   return raw.replace(/\/+$/, '');
 };
 
@@ -16,13 +16,6 @@ export async function createCheckoutSession(
   userEmail?: string
 ): Promise<BillingSessionResult> {
   const apiBase = getApiBaseUrl();
-
-  if (!apiBase) {
-    return {
-      mode: 'demo',
-      message: 'Demo mode active: synthesis hours applied locally without charging a payment method.',
-    };
-  }
 
   const response = await fetch(`${apiBase}/api/stripe/checkout`, {
     method: 'POST',
@@ -55,13 +48,6 @@ export async function createCheckoutSession(
 
 export async function openBillingPortal(userEmail?: string): Promise<BillingSessionResult> {
   const apiBase = getApiBaseUrl();
-
-  if (!apiBase) {
-    return {
-      mode: 'demo',
-      message: 'Demo mode active: Stripe Billing Portal requires a configured billing API endpoint.',
-    };
-  }
 
   const response = await fetch(`${apiBase}/api/stripe/portal`, {
     method: 'POST',
