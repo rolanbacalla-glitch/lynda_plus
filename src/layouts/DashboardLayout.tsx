@@ -149,7 +149,6 @@ const DashboardLayout: React.FC = () => {
 
   const handlePurchase = (amount: number) => {
     addCredits(amount);
-    setIsModalOpen(false);
   };
 
   const handleResetDemo = () => {

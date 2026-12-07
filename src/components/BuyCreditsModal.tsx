@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   Check,
@@ -88,7 +89,7 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
   currentHours = 0,
   userEmail,
 }) => {
-  const { isDemoMode, isRootAdmin, signInWithGoogle } = useAuth();
+  const { isDemoMode, isAdmin, isRootAdmin, signInWithGoogle } = useAuth();
   const [busyPackId, setBusyPackId] = useState<string | null>(null);
   const [isPortalLoading, setIsPortalLoading] = useState(false);
   const [isOwnerUpdating, setIsOwnerUpdating] = useState(false);
@@ -126,6 +127,11 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
   }, [isDemoMode, isRootAdmin]);
 
   const isBusy = busyPackId !== null || isPortalLoading || redeemingVoucher || isOwnerUpdating;
+  const stripeUnavailable = Boolean(billingStatus && !billingStatus.stripeConfigured);
+  const unavailableGuidance = isAdmin
+    ? billingStatus?.stripeMessage ||
+      'Live card checkout is unavailable until STRIPE_SECRET_KEY (sk_test_... or sk_live_...) is set in Environment Secrets.'
+    : 'Live card checkout is not enabled for this workspace yet. Redeem a voucher code below or ask a workspace administrator to allocate synthesis hours.';
 
   const applyOwnerPool = async (nextHours: number, summaryText: string) => {
     setIsOwnerUpdating(true);
@@ -218,11 +224,8 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
       );
       return;
     }
-    if (billingStatus && !billingStatus.stripeConfigured) {
-      setErrorMessage(
-        billingStatus.stripeMessage ||
-          'Live card checkout is unavailable until STRIPE_SECRET_KEY (sk_test_... or sk_live_...) is set in Environment Secrets.'
-      );
+    if (stripeUnavailable) {
+      setErrorMessage(unavailableGuidance);
       return;
     }
     setBusyPackId(packId);
@@ -258,6 +261,10 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
       setErrorMessage('Sign in with Google to manage workspace billing.');
       return;
     }
+    if (stripeUnavailable) {
+      setErrorMessage(unavailableGuidance);
+      return;
+    }
     setIsPortalLoading(true);
     setErrorMessage(null);
     setStatusMessage('Connecting to the billing portal…');
@@ -283,7 +290,7 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
     }
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -316,7 +323,7 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
               <p className="text-sm text-[var(--sys-on-surface-secondary)] mt-1">
                 {isRootAdmin && !isDemoMode
                   ? 'As Root Owner, payment is not required. Add or set workspace synthesis hours directly with zero Stripe checkout.'
-                  : 'Credits apply immediately to transcription, Privacy Shield redaction, and thematic synthesis.'}
+                  : `Credits apply immediately to transcription, Privacy Shield redaction, and thematic synthesis. Current balance: ${currentHours.toFixed(1)}h.`}
               </p>
             </div>
             <button
@@ -476,7 +483,7 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
                 </div>
               )}
 
-              {!isDemoMode && billingStatus && !billingStatus.stripeConfigured && (
+              {!isDemoMode && stripeUnavailable && (
                 <div
                   role="status"
                   className="rounded-[var(--sys-radius-md)] bg-[var(--sys-warning-bg)] border border-[var(--sys-warning-fg)]/40 px-4 py-3 text-xs text-[var(--sys-warning-fg)] flex items-start gap-2.5"
@@ -484,7 +491,7 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                   <div className="space-y-0.5">
                     <p className="font-semibold">Card Checkout Not Ready Yet</p>
-                    <p>{billingStatus.stripeMessage}</p>
+                    <p>{unavailableGuidance}</p>
                   </div>
                 </div>
               )}
@@ -496,7 +503,7 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
                     <button
                       key={pack.id}
                       type="button"
-                      disabled={isDemoMode || isBusy}
+                      disabled={isDemoMode || isBusy || stripeUnavailable}
                       onClick={() => void handleSelectPack(pack.id, pack.amount)}
                       className={`text-left p-5 rounded-[var(--sys-radius-md)] border transition-colors flex flex-col justify-between gap-4 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                         pack.featured
@@ -579,7 +586,7 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
               </span>
               <button
                 type="button"
-                disabled={isDemoMode || isBusy}
+                disabled={isDemoMode || isBusy || stripeUnavailable}
                 onClick={() => void handleOpenPortal()}
                 className="inline-flex items-center gap-1.5 text-[var(--sys-primary)] font-semibold hover:underline cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed self-start sm:self-auto"
               >
@@ -590,7 +597,8 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

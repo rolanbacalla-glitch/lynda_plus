@@ -692,7 +692,7 @@ export async function resetUserHoursQuotaByAdmin(
 }
 
 export async function resetAllActiveUsersQuotasByAdmin(
-  users: UserAccountRecord[],
+  users: Array<UserAccountRecord & { hasFirestoreDoc?: boolean }>,
   mode: 'plan_default' | 'zero'
 ): Promise<number> {
   const targets = users.filter((u) => u.status === 'Active');
@@ -709,25 +709,21 @@ export async function resetAllActiveUsersQuotasByAdmin(
           ? 0
           : getDefaultQuotaForPlan(user.plan, user.role, user.status);
       const ref = doc(db, 'userAccounts', user.uid);
-      if (user.emailVerified || user.provider !== 'firebase-auth') {
-        batch.set(
-          ref,
-          {
-            uid: user.uid,
-            email: clampStr(user.email, 160) || 'member@lyndaplus.app',
-            displayName: clampStr(user.displayName, 120) || 'Workspace Member',
-            role: user.role,
-            status: user.status,
-            plan: user.plan,
-            workgroupId: clampStr(user.workgroupId || '', 128),
-            provider: clampStr(user.provider || 'password', 40),
-            emailVerified: Boolean(user.emailVerified),
-            hoursQuota: nextQuota,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
+      if (user.hasFirestoreDoc === false) {
+        batch.set(ref, {
+          uid: user.uid,
+          email: clampStr(user.email, 160) || 'member@lyndaplus.app',
+          displayName: clampStr(user.displayName, 120) || 'Workspace Member',
+          role: user.role,
+          status: user.status,
+          plan: user.plan,
+          workgroupId: clampStr(user.workgroupId || '', 128),
+          provider: clampStr(user.provider || 'password', 40),
+          emailVerified: Boolean(user.emailVerified),
+          hoursQuota: nextQuota,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
       } else {
         batch.update(ref, {
           hoursQuota: nextQuota,
