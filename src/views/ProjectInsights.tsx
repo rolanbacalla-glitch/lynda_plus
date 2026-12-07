@@ -24,8 +24,7 @@ import {
 } from '../services/integrationService';
 import { ASSETS, mockThemes, type InsightItem } from '../data/mockData';
 
-const HIGHLIGHT_REEL_VIDEO_URL =
-  'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4';
+const HIGHLIGHT_REEL_VIDEO_URL = `${import.meta.env.BASE_URL}samples/highlight-reel.mp4`;
 
 const VIDEO_CHAPTERS = [
   {
@@ -40,7 +39,7 @@ const VIDEO_CHAPTERS = [
   {
     id: 'ch2',
     time: '09:40',
-    startSeconds: 12,
+    startSeconds: 2,
     label: 'Order summary clarity',
     speaker: 'Marcus Miller',
     quote:
@@ -491,6 +490,7 @@ const ProjectInsights: React.FC = () => {
                 ref={videoRef}
                 src={HIGHLIGHT_REEL_VIDEO_URL}
                 poster={ASSETS.heroStudio}
+                controls
                 muted={isMuted}
                 playsInline
                 preload="metadata"
