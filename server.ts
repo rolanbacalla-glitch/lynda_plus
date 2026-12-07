@@ -2432,7 +2432,7 @@ async function startServer() {
         }
 
         const rewardType =
-          data.rewardType === 'PercentOff' || data.rewardType === 'PlanUpgradeDays'
+          data.rewardType === 'PercentOff' || data.rewardType === 'PlanUpgrade'
             ? data.rewardType
             : 'Hours';
         const rewardValue = Math.max(0, Number(data.rewardValue ?? 0));
@@ -2502,24 +2502,31 @@ async function startServer() {
             }
           }
           serverCredited = true;
-
-          const billRef = adminDb
-            .collection('billingRecords')
-            .doc(`vch_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`);
-          tx.set(billRef, {
-            customerEmail: cleanEmail,
-            workgroupName: '',
-            packName: `Voucher ${code} (+${rewardValue}h)`.slice(0, 120),
-            kind: 'Voucher Redemption',
-            amountGbp: 0,
-            hoursGranted: rewardValue,
-            status: 'Comp',
-            reference: code,
-            createdBy: cleanEmail,
-            createdAt: FieldValue.serverTimestamp(),
-            updatedAt: FieldValue.serverTimestamp(),
-          });
         }
+
+        const ledgerLabel =
+          rewardType === 'Hours'
+            ? `Voucher ${code} (+${rewardValue}h)`
+            : rewardType === 'PercentOff'
+            ? `Voucher ${code} (${rewardValue}% off)`
+            : `Voucher ${code} (${rewardValue}-day upgrade)`;
+
+        const billRef = adminDb
+          .collection('billingRecords')
+          .doc(`vch_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`);
+        tx.set(billRef, {
+          customerEmail: cleanEmail,
+          workgroupName: '',
+          packName: ledgerLabel.slice(0, 120),
+          kind: 'Voucher Redemption',
+          amountGbp: 0,
+          hoursGranted: rewardType === 'Hours' ? rewardValue : 0,
+          status: 'Comp',
+          reference: code,
+          createdBy: cleanEmail,
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
 
         tx.update(voucherRef, {
           redemptionsUsed: used + 1,

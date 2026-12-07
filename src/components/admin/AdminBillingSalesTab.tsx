@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Copy,
@@ -6,16 +6,22 @@ import {
   Download,
   Plus,
   Receipt,
+  Search,
   ShieldCheck,
+  Shuffle,
+  Sparkles,
   Ticket,
   Trash2,
 } from 'lucide-react';
 import {
   createBillingRecord,
   createVoucher,
+  createVoucherBatch,
   deleteBillingRecord,
   deleteVoucher,
   exportBillingCsv,
+  exportVouchersCsv,
+  generateRandomVoucherCode,
   normalizeVoucherCode,
   toggleVoucherActive,
   updateBillingRecordStatus,
@@ -41,6 +47,12 @@ interface AdminBillingSalesTabProps {
   onNotice: (msg: string) => void;
   onError: (msg: string) => void;
   onRequestDelete: (req: PendingAdminDelete) => void;
+}
+
+function isVoucherExpired(expiresStr: string, nowMs: number): boolean {
+  if (!expiresStr) return false;
+  const expiryDate = new Date(`${expiresStr}T23:59:59Z`);
+  return !Number.isNaN(expiryDate.getTime()) && expiryDate.getTime() < nowMs;
 }
 
 const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
@@ -69,8 +81,12 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
   const [applyHoursToPool, setApplyHoursToPool] = useState(true);
   const [savingBill, setSavingBill] = useState(false);
 
-  // Voucher form
+  // Voucher form & generator
+  const [voucherMode, setVoucherMode] = useState<'single' | 'batch'>('single');
   const [voucherCode, setVoucherCode] = useState('');
+  const [batchPrefix, setBatchPrefix] = useState('LP');
+  const [batchCount, setBatchCount] = useState('10');
+  const [batchMaxRedemptions, setBatchMaxRedemptions] = useState('1');
   const [voucherDesc, setVoucherDesc] = useState('');
   const [rewardType, setRewardType] = useState<VoucherRewardType>('Hours');
   const [rewardValue, setRewardValue] = useState('25');
@@ -78,6 +94,16 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
   const [expiresAt, setExpiresAt] = useState('');
   const [savingVoucher, setSavingVoucher] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [lastGeneratedBatch, setLastGeneratedBatch] = useState<string[]>([]);
+  const [copiedBatch, setCopiedBatch] = useState(false);
+  const [voucherSearch, setVoucherSearch] = useState('');
+  const [voucherFilter, setVoucherFilter] = useState<'all' | 'active' | 'paused' | 'ended'>('all');
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 60000);
+    return () => window.clearInterval(id);
+  }, []);
 
   // Direct synthesis hours pool
   const [customPoolDraft, setCustomPoolDraft] = useState<string | null>(null);
@@ -154,6 +180,13 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
     }
   };
 
+  const handleGenerateSingleCode = () => {
+    const trimmed = voucherCode.trim();
+    const customPrefix =
+      trimmed.length >= 2 && trimmed.length <= 12 && !trimmed.includes('-') ? trimmed : 'LP';
+    setVoucherCode(generateRandomVoucherCode(customPrefix));
+  };
+
   const handleCreateVoucher = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isCloudSynced) {
@@ -162,24 +195,67 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
     }
     setSavingVoucher(true);
     try {
-      const code = await createVoucher({
-        code: voucherCode,
-        description: voucherDesc,
-        rewardType,
-        rewardValue: Number(rewardValue) || 10,
-        maxRedemptions: Number(maxRedemptions) || 25,
-        expiresAt,
-        createdBy: currentAdminEmail,
-      });
-      setVoucherCode('');
-      setVoucherDesc('');
-      onNotice(`Voucher code "${code}" is now live and redeemable.`);
+      if (voucherMode === 'batch') {
+        const countNum = Math.min(50, Math.max(1, Math.round(Number(batchCount) || 10)));
+        const created = await createVoucherBatch({
+          prefix: batchPrefix || 'LP',
+          count: countNum,
+          description: voucherDesc,
+          rewardType,
+          rewardValue: Number(rewardValue) || 10,
+          maxRedemptions: Number(batchMaxRedemptions) || 1,
+          expiresAt,
+          createdBy: currentAdminEmail,
+          existingCodes: vouchers.map((v) => v.code),
+        });
+        setLastGeneratedBatch(created);
+        setVoucherDesc('');
+        onNotice(`Generated ${created.length} unique voucher codes.`);
+      } else {
+        const code = await createVoucher({
+          code: voucherCode,
+          description: voucherDesc,
+          rewardType,
+          rewardValue: Number(rewardValue) || 10,
+          maxRedemptions: Number(maxRedemptions) || 25,
+          expiresAt,
+          createdBy: currentAdminEmail,
+        });
+        setVoucherCode('');
+        setVoucherDesc('');
+        setLastGeneratedBatch([]);
+        onNotice(`Voucher code "${code}" is now live and redeemable.`);
+      }
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Unable to create voucher.');
     } finally {
       setSavingVoucher(false);
     }
   };
+
+  const handleCopyBatchCodes = (codes: string[]) => {
+    if (codes.length === 0) return;
+    navigator.clipboard.writeText(codes.join('\n')).catch(() => {});
+    setCopiedBatch(true);
+    window.setTimeout(() => setCopiedBatch(false), 1800);
+  };
+
+  const filteredVouchers = useMemo(() => {
+    const q = voucherSearch.trim().toLowerCase();
+    return vouchers.filter((v) => {
+      const expired = isVoucherExpired(v.expiresAt, nowMs);
+      const exhausted = v.redemptionsUsed >= v.maxRedemptions;
+      const ended = expired || exhausted;
+      if (voucherFilter === 'active' && (!v.active || ended)) return false;
+      if (voucherFilter === 'paused' && v.active) return false;
+      if (voucherFilter === 'ended' && !ended) return false;
+      if (!q) return true;
+      return (
+        v.code.toLowerCase().includes(q) ||
+        (v.description || '').toLowerCase().includes(q)
+      );
+    });
+  }, [vouchers, voucherSearch, voucherFilter, nowMs]);
 
   const handleCopyCode = (code: string) => {
     navigator.clipboard.writeText(code).catch(() => {});
@@ -637,37 +713,141 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
       </div>
 
       {/* Vouchers & Promo Codes */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <section className="lg:col-span-4 rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 space-y-4">
           <div className="space-y-1">
             <h2 className="text-base font-bold text-[var(--sys-on-surface)] flex items-center gap-2">
               <Ticket className="w-4 h-4 text-[var(--sys-primary)]" />
-              Create Voucher Code
+              Voucher Creation &amp; Generator
             </h2>
             <p className="text-xs text-[var(--sys-on-surface-secondary)]">
-              Issue redeemable synthesis hours, percentage discounts, or plan upgrade codes.
-              Verified users can redeem codes directly inside Add Synthesis Hours.
+              Create custom promo codes or batch-generate unique codes for synthesis hours,
+              discounts, or plan upgrades.
             </p>
           </div>
 
+          <div
+            role="tablist"
+            aria-label="Voucher creation mode"
+            className="grid grid-cols-2 gap-1 p-1 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)]"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={voucherMode === 'single'}
+              onClick={() => setVoucherMode('single')}
+              className={`px-3 py-1.5 text-xs rounded-[var(--sys-radius-sm)] transition-colors cursor-pointer ${
+                voucherMode === 'single'
+                  ? 'bg-[var(--sys-surface-lowest)] text-[var(--sys-on-surface)] font-semibold shadow-xs'
+                  : 'text-[var(--sys-on-surface-secondary)] hover:text-[var(--sys-on-surface)]'
+              }`}
+            >
+              Single Code
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={voucherMode === 'batch'}
+              onClick={() => setVoucherMode('batch')}
+              className={`px-3 py-1.5 text-xs rounded-[var(--sys-radius-sm)] transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                voucherMode === 'batch'
+                  ? 'bg-[var(--sys-surface-lowest)] text-[var(--sys-on-surface)] font-semibold shadow-xs'
+                  : 'text-[var(--sys-on-surface-secondary)] hover:text-[var(--sys-on-surface)]'
+              }`}
+            >
+              <Sparkles className="w-3 h-3" />
+              <span>Batch Generator</span>
+            </button>
+          </div>
+
           <form onSubmit={handleCreateVoucher} className="space-y-3">
-            <div className="space-y-1">
-              <label
-                htmlFor="voucher-code"
-                className="text-[11px] font-medium text-[var(--sys-on-surface-secondary)]"
-              >
-                Code (auto-uppercased)
-              </label>
-              <input
-                id="voucher-code"
-                type="text"
-                required
-                value={voucherCode}
-                onChange={(e) => setVoucherCode(normalizeVoucherCode(e.target.value))}
-                placeholder="e.g. LAUNCH25"
-                className="w-full px-3 py-2 text-xs font-mono tracking-wider sys-input"
-              />
-            </div>
+            {voucherMode === 'single' ? (
+              <div className="space-y-1">
+                <label
+                  htmlFor="voucher-code"
+                  className="text-[11px] font-medium text-[var(--sys-on-surface-secondary)]"
+                >
+                  Code (auto-uppercased or generated)
+                </label>
+                <div className="flex items-stretch gap-2">
+                  <input
+                    id="voucher-code"
+                    type="text"
+                    required
+                    value={voucherCode}
+                    onChange={(e) => setVoucherCode(normalizeVoucherCode(e.target.value))}
+                    placeholder="e.g. LAUNCH25"
+                    className="flex-1 min-w-0 px-3 py-2 text-xs font-mono tracking-wider sys-input"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleGenerateSingleCode}
+                    title="Generate random promo code"
+                    className="px-3 py-2 text-xs sys-btn-secondary inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    <Shuffle className="w-3.5 h-3.5" />
+                    <span>Generate</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="voucher-batch-prefix"
+                      className="text-[11px] font-medium text-[var(--sys-on-surface-secondary)]"
+                    >
+                      Code Prefix
+                    </label>
+                    <input
+                      id="voucher-batch-prefix"
+                      type="text"
+                      value={batchPrefix}
+                      onChange={(e) => setBatchPrefix(normalizeVoucherCode(e.target.value).slice(0, 14))}
+                      placeholder="LP"
+                      className="w-full px-3 py-2 text-xs font-mono tracking-wider sys-input"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="voucher-batch-count"
+                      className="text-[11px] font-medium text-[var(--sys-on-surface-secondary)]"
+                    >
+                      Quantity (1–50)
+                    </label>
+                    <input
+                      id="voucher-batch-count"
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={batchCount}
+                      onChange={(e) => setBatchCount(e.target.value)}
+                      className="w-full px-3 py-2 text-xs font-mono sys-input"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] text-[var(--sys-on-surface-tertiary)] mr-1">
+                    Quick count:
+                  </span>
+                  {(['5', '10', '25', '50'] as const).map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setBatchCount(preset)}
+                      className={`px-2 py-1 text-[11px] font-mono rounded-[var(--sys-radius-sm)] border cursor-pointer ${
+                        batchCount === preset
+                          ? 'bg-[var(--sys-primary-container)] border-[var(--sys-primary)] text-[var(--sys-on-primary-container)] font-semibold'
+                          : 'bg-[var(--sys-surface-low)] border-[var(--sys-outline-variant)] text-[var(--sys-on-surface-secondary)]'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <input
               type="text"
@@ -704,14 +884,18 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
             <div className="grid grid-cols-2 gap-2.5">
               <div className="space-y-1">
                 <label className="text-[11px] text-[var(--sys-on-surface-secondary)]">
-                  Max Uses
+                  {voucherMode === 'batch' ? 'Uses Per Code' : 'Max Uses'}
                 </label>
                 <input
                   type="number"
                   min={1}
                   max={100000}
-                  value={maxRedemptions}
-                  onChange={(e) => setMaxRedemptions(e.target.value)}
+                  value={voucherMode === 'batch' ? batchMaxRedemptions : maxRedemptions}
+                  onChange={(e) =>
+                    voucherMode === 'batch'
+                      ? setBatchMaxRedemptions(e.target.value)
+                      : setMaxRedemptions(e.target.value)
+                  }
                   className="w-full px-3 py-2 text-xs font-mono sys-input"
                 />
               </div>
@@ -730,37 +914,171 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
 
             <button
               type="submit"
-              disabled={savingVoucher || voucherCode.length < 3}
+              disabled={
+                savingVoucher ||
+                (voucherMode === 'single'
+                  ? voucherCode.length < 3
+                  : (Number(batchCount) || 0) < 1 || (Number(batchCount) || 0) > 50)
+              }
               className="w-full min-h-[38px] px-4 py-2 text-xs sys-btn-primary inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{savingVoucher ? 'Creating Voucher…' : 'Create Voucher'}</span>
+              {voucherMode === 'batch' ? (
+                <Sparkles className="w-3.5 h-3.5" />
+              ) : (
+                <Plus className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {savingVoucher
+                  ? voucherMode === 'batch'
+                    ? 'Generating Vouchers…'
+                    : 'Creating Voucher…'
+                  : voucherMode === 'batch'
+                  ? `Generate ${Math.min(50, Math.max(1, Math.round(Number(batchCount) || 10)))} Vouchers`
+                  : 'Create Voucher'}
+              </span>
             </button>
           </form>
+
+          {lastGeneratedBatch.length > 0 && (
+            <div className="rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[var(--sys-on-surface)]">
+                  Generated {lastGeneratedBatch.length} Codes
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleCopyBatchCodes(lastGeneratedBatch)}
+                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] sys-btn-secondary cursor-pointer"
+                  >
+                    {copiedBatch ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedBatch ? 'Copied' : 'Copy All'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLastGeneratedBatch([])}
+                    className="px-2 py-1 text-[11px] text-[var(--sys-on-surface-tertiary)] hover:text-[var(--sys-on-surface)] cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+              <div className="max-h-36 overflow-y-auto grid grid-cols-1 gap-1 text-[11px] font-mono text-[var(--sys-on-surface-secondary)]">
+                {lastGeneratedBatch.map((code) => (
+                  <div
+                    key={code}
+                    className="px-2 py-1 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)] flex items-center justify-between"
+                  >
+                    <span>{code}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyCode(code)}
+                      className="text-[10px] text-[var(--sys-primary)] hover:underline cursor-pointer"
+                    >
+                      {copiedCode === code ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
 
         <section className="lg:col-span-8 rounded-[var(--sys-radius-lg)] sys-surface-lowest overflow-hidden">
-          <div className="p-6 border-b border-[var(--sys-outline-variant)]">
-            <h2 className="text-base font-bold text-[var(--sys-on-surface)]">
-              Vouchers &amp; Promo Codes ({vouchers.length})
-            </h2>
-            <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-0.5">
-              Monitor live redemptions, pause campaigns immediately, or copy codes to share.
-            </p>
+          <div className="p-6 border-b border-[var(--sys-outline-variant)] space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-[var(--sys-on-surface)]">
+                  Vouchers &amp; Promo Codes ({vouchers.length})
+                </h2>
+                <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-0.5">
+                  Monitor live redemptions, pause campaigns immediately, or export codes to share.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={vouchers.length === 0}
+                  onClick={() => exportVouchersCsv(vouchers)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sys-btn-secondary cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export CSV</span>
+                </button>
+              </div>
+            </div>
+
+            {vouchers.length > 0 && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="relative flex-1 max-w-xs">
+                  <Search className="w-3.5 h-3.5 text-[var(--sys-on-surface-tertiary)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={voucherSearch}
+                    onChange={(e) => setVoucherSearch(e.target.value)}
+                    placeholder="Search code or note…"
+                    aria-label="Search vouchers"
+                    className="w-full pl-8 pr-3 py-1.5 text-xs sys-input"
+                  />
+                </div>
+                <div className="flex items-center gap-1 flex-wrap">
+                  {(
+                    [
+                      { id: 'all', label: 'All' },
+                      { id: 'active', label: 'Active' },
+                      { id: 'paused', label: 'Paused' },
+                      { id: 'ended', label: 'Ended' },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setVoucherFilter(tab.id)}
+                      className={`px-2.5 py-1 text-[11px] rounded-[var(--sys-radius-sm)] border cursor-pointer ${
+                        voucherFilter === tab.id
+                          ? 'bg-[var(--sys-primary-container)] border-[var(--sys-primary)] text-[var(--sys-on-primary-container)] font-semibold'
+                          : 'bg-[var(--sys-surface-low)] border-[var(--sys-outline-variant)] text-[var(--sys-on-surface-secondary)]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
           <div className="divide-y divide-[var(--sys-outline-variant)]">
             {vouchers.length === 0 ? (
               <div className="p-8 text-center text-xs text-[var(--sys-on-surface-secondary)]">
-                No voucher codes created yet. Generate a promo code on the left.
+                No voucher codes created yet. Use Single Code or Batch Generator on the left.
+              </div>
+            ) : filteredVouchers.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[var(--sys-on-surface-secondary)]">
+                No voucher codes match the current search or filter.
               </div>
             ) : (
-              vouchers.map((v) => {
+              filteredVouchers.map((v) => {
                 const rewardSummary =
                   v.rewardType === 'Hours'
                     ? `+${v.rewardValue} synthesis hours`
                     : v.rewardType === 'PercentOff'
                     ? `${v.rewardValue}% off`
                     : `${v.rewardValue}-day plan upgrade`;
+                const expired = isVoucherExpired(v.expiresAt, nowMs);
+                const exhausted = v.redemptionsUsed >= v.maxRedemptions;
+                const statusText = !v.active
+                  ? 'Paused'
+                  : expired
+                  ? 'Expired'
+                  : exhausted
+                  ? 'Maxed Out'
+                  : 'Active';
+                const statusColor =
+                  statusText === 'Active'
+                    ? 'text-[var(--sys-success-fg)]'
+                    : statusText === 'Paused'
+                    ? 'text-[var(--sys-on-surface-tertiary)]'
+                    : 'text-[var(--sys-warning-fg)]';
                 return (
                   <div
                     key={v.code}
@@ -774,14 +1092,8 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
                         <span className="text-xs font-medium text-[var(--sys-primary)]">
                           {rewardSummary}
                         </span>
-                        <span
-                          className={`text-[11px] font-semibold ${
-                            v.active
-                              ? 'text-[var(--sys-success-fg)]'
-                              : 'text-[var(--sys-on-surface-tertiary)]'
-                          }`}
-                        >
-                          · {v.active ? 'Active' : 'Paused'}
+                        <span className={`text-[11px] font-semibold ${statusColor}`}>
+                          · {statusText}
                         </span>
                       </div>
                       <p className="text-xs text-[var(--sys-on-surface-secondary)] tabular-nums">

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   Check,
@@ -7,7 +8,9 @@ import {
   CreditCard,
   ExternalLink,
   Loader2,
+  Plus,
   ShieldCheck,
+  Shuffle,
   Ticket,
   X,
 } from 'lucide-react';
@@ -18,7 +21,13 @@ import {
   openBillingPortal,
   type BillingStatusResult,
 } from '../services/billingService';
-import { normalizeVoucherCode, redeemVoucherCode } from '../services/adminService';
+import {
+  createVoucher,
+  generateRandomVoucherCode,
+  normalizeVoucherCode,
+  redeemVoucherCode,
+  type VoucherRewardType,
+} from '../services/adminService';
 
 interface BuyCreditsModalProps {
   isOpen: boolean;
@@ -97,6 +106,14 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
   const [pendingLowerPool, setPendingLowerPool] = useState<number | null>(null);
   const [voucherInput, setVoucherInput] = useState('');
   const [redeemingVoucher, setRedeemingVoucher] = useState(false);
+  const [showVoucherGenerator, setShowVoucherGenerator] = useState(false);
+  const [genCode, setGenCode] = useState('');
+  const [genRewardType, setGenRewardType] = useState<VoucherRewardType>('Hours');
+  const [genRewardValue, setGenRewardValue] = useState('25');
+  const [genMaxRedemptions, setGenMaxRedemptions] = useState('1');
+  const [genExpiresAt, setGenExpiresAt] = useState('');
+  const [genNote, setGenNote] = useState('');
+  const [creatingVoucher, setCreatingVoucher] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [billingStatus, setBillingStatus] = useState<BillingStatusResult | null>(null);
@@ -126,7 +143,12 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
     };
   }, [isDemoMode, isRootAdmin]);
 
-  const isBusy = busyPackId !== null || isPortalLoading || redeemingVoucher || isOwnerUpdating;
+  const isBusy =
+    busyPackId !== null ||
+    isPortalLoading ||
+    redeemingVoucher ||
+    isOwnerUpdating ||
+    creatingVoucher;
   const stripeUnavailable = Boolean(billingStatus && !billingStatus.stripeConfigured);
   const unavailableGuidance = isAdmin
     ? billingStatus?.stripeMessage ||
@@ -217,6 +239,49 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
     }
   };
 
+  const handleToggleVoucherGenerator = () => {
+    const next = !showVoucherGenerator;
+    setShowVoucherGenerator(next);
+    if (next && !genCode) {
+      setGenCode(generateRandomVoucherCode('LP'));
+    }
+  };
+
+  const handleQuickCreateVoucher = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin || isDemoMode) return;
+    const cleanCode = normalizeVoucherCode(genCode);
+    if (cleanCode.length < 3) {
+      setErrorMessage('Voucher code must be at least 3 characters.');
+      return;
+    }
+    setCreatingVoucher(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const created = await createVoucher({
+        code: cleanCode,
+        description: genNote,
+        rewardType: genRewardType,
+        rewardValue: Number(genRewardValue) || 10,
+        maxRedemptions: Number(genMaxRedemptions) || 1,
+        expiresAt: genExpiresAt,
+        createdBy: userEmail || 'admin@lyndaplus.app',
+      });
+      navigator.clipboard.writeText(created).catch(() => {});
+      setVoucherInput(created);
+      setGenCode(generateRandomVoucherCode('LP'));
+      setGenNote('');
+      setStatusMessage(
+        `Voucher ${created} created and copied to clipboard. You can share it or click Redeem above to test it.`
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to create voucher code.');
+    } finally {
+      setCreatingVoucher(false);
+    }
+  };
+
   const handleSelectPack = async (packId: string, amount: number) => {
     if (isDemoMode) {
       setErrorMessage(
@@ -303,7 +368,7 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
         aria-hidden="true"
       />
 
-      <div className="relative w-full max-w-2xl rounded-[var(--sys-radius-lg)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline)] shadow-xl overflow-hidden">
+      <div className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-[var(--sys-radius-lg)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline)] shadow-xl">
         <div className="p-6 md:p-8 space-y-6">
           <div className="flex items-start justify-between gap-4">
             <div>
@@ -533,31 +598,153 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
             </>
           )}
 
-          <form
-            onSubmit={handleRedeemVoucher}
-            className="rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] p-3.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
-          >
-            <div className="flex items-center gap-2 text-xs font-medium text-[var(--sys-on-surface-secondary)] shrink-0">
-              <Ticket className="w-4 h-4 text-[var(--sys-primary)]" aria-hidden="true" />
-              <span>{isRootAdmin && !isDemoMode ? 'Test Voucher Code' : 'Voucher Code'}</span>
-            </div>
-            <input
-              type="text"
-              value={voucherInput}
-              disabled={isDemoMode || isBusy}
-              onChange={(e) => setVoucherInput(normalizeVoucherCode(e.target.value))}
-              placeholder="Enter promo code (e.g. LAUNCH25)"
-              aria-label="Voucher code"
-              className="flex-1 px-3 py-1.5 text-xs font-mono tracking-wider sys-input disabled:opacity-60"
-            />
-            <button
-              type="submit"
-              disabled={isDemoMode || isBusy || voucherInput.length < 3}
-              className="px-3.5 py-1.5 text-xs sys-btn-secondary cursor-pointer disabled:opacity-50 whitespace-nowrap"
+          <div className="rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] p-3.5 space-y-3">
+            <form
+              onSubmit={handleRedeemVoucher}
+              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
             >
-              {redeemingVoucher ? 'Applying…' : 'Redeem'}
-            </button>
-          </form>
+              <div className="flex items-center gap-2 text-xs font-medium text-[var(--sys-on-surface-secondary)] shrink-0">
+                <Ticket className="w-4 h-4 text-[var(--sys-primary)]" aria-hidden="true" />
+                <span>{isRootAdmin && !isDemoMode ? 'Test Voucher Code' : 'Voucher Code'}</span>
+              </div>
+              <input
+                type="text"
+                value={voucherInput}
+                disabled={isDemoMode || isBusy}
+                onChange={(e) => setVoucherInput(normalizeVoucherCode(e.target.value))}
+                placeholder="Enter promo code (e.g. LAUNCH25)"
+                aria-label="Voucher code"
+                className="flex-1 px-3 py-1.5 text-xs font-mono tracking-wider sys-input disabled:opacity-60"
+              />
+              <button
+                type="submit"
+                disabled={isDemoMode || isBusy || voucherInput.length < 3}
+                className="px-3.5 py-1.5 text-xs sys-btn-secondary cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                {redeemingVoucher ? 'Applying…' : 'Redeem'}
+              </button>
+            </form>
+
+            {isAdmin && !isDemoMode && (
+              <div className="pt-2.5 border-t border-[var(--sys-outline-variant)] space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={handleToggleVoucherGenerator}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {showVoucherGenerator
+                        ? 'Hide Voucher Generator'
+                        : 'Create / Generate Voucher'}
+                    </span>
+                  </button>
+                  <Link
+                    to="/admin?tab=billing"
+                    onClick={onClose}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[var(--sys-on-surface-secondary)] hover:text-[var(--sys-on-surface)] no-underline"
+                  >
+                    <span>Batch Generator &amp; Manage All</span>
+                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                  </Link>
+                </div>
+
+                {showVoucherGenerator && (
+                  <form
+                    onSubmit={handleQuickCreateVoucher}
+                    className="rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)] p-3 space-y-2.5"
+                  >
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={genCode}
+                        disabled={isBusy}
+                        onChange={(e) => setGenCode(normalizeVoucherCode(e.target.value))}
+                        placeholder="LP-XXXX-XXXX"
+                        aria-label="New voucher code"
+                        className="flex-1 px-3 py-1.5 text-xs font-mono tracking-wider sys-input"
+                      />
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => setGenCode(generateRandomVoucherCode('LP'))}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs sys-btn-secondary cursor-pointer whitespace-nowrap"
+                      >
+                        <Shuffle className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Generate Code</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <select
+                        value={genRewardType}
+                        disabled={isBusy}
+                        onChange={(e) => setGenRewardType(e.target.value as VoucherRewardType)}
+                        aria-label="Reward type"
+                        className="px-2.5 py-1.5 text-xs sys-input"
+                      >
+                        <option value="Hours">Bonus Hours</option>
+                        <option value="PercentOff">% Discount</option>
+                        <option value="PlanUpgrade">Plan Upgrade (Days)</option>
+                      </select>
+                      <input
+                        type="number"
+                        min={1}
+                        max={1000000}
+                        disabled={isBusy}
+                        value={genRewardValue}
+                        onChange={(e) => setGenRewardValue(e.target.value)}
+                        placeholder="Value"
+                        aria-label="Reward value"
+                        className="px-2.5 py-1.5 text-xs font-mono sys-input"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        max={100000}
+                        disabled={isBusy}
+                        value={genMaxRedemptions}
+                        onChange={(e) => setGenMaxRedemptions(e.target.value)}
+                        placeholder="Max uses"
+                        aria-label="Max redemptions"
+                        className="px-2.5 py-1.5 text-xs font-mono sys-input"
+                      />
+                      <input
+                        type="date"
+                        disabled={isBusy}
+                        value={genExpiresAt}
+                        onChange={(e) => setGenExpiresAt(e.target.value)}
+                        aria-label="Expiry date"
+                        className="px-2.5 py-1.5 text-xs sys-input"
+                      />
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <input
+                        type="text"
+                        disabled={isBusy}
+                        value={genNote}
+                        onChange={(e) => setGenNote(e.target.value)}
+                        placeholder="Optional campaign or recipient note"
+                        aria-label="Campaign note"
+                        className="flex-1 px-3 py-1.5 text-xs sys-input"
+                      />
+                      <button
+                        type="submit"
+                        disabled={isBusy || genCode.length < 3}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs sys-btn-primary cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      >
+                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{creatingVoucher ? 'Creating…' : 'Create & Copy'}</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
+          </div>
 
           {statusMessage && (
             <div

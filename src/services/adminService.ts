@@ -183,6 +183,20 @@ export function normalizeVoucherCode(raw: string): string {
     .slice(0, 40);
 }
 
+const VOUCHER_CHARSET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+export function generateRandomVoucherCode(prefix = 'LP'): string {
+  const cleanPrefix = normalizeVoucherCode(prefix)
+    .replace(/-+$/g, '')
+    .slice(0, 14);
+  const bytes = new Uint8Array(8);
+  window.crypto.getRandomValues(bytes);
+  const chars = Array.from(bytes, (b) => VOUCHER_CHARSET[b % VOUCHER_CHARSET.length]);
+  const blockA = chars.slice(0, 4).join('');
+  const blockB = chars.slice(4, 8).join('');
+  return cleanPrefix ? `${cleanPrefix}-${blockA}-${blockB}` : `LP-${blockA}-${blockB}`;
+}
+
 export function isSafePublicHttpsUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl.trim());
@@ -1088,6 +1102,102 @@ export async function createVoucher(input: {
     updatedAt: serverTimestamp(),
   });
   return code;
+}
+
+export async function createVoucherBatch(input: {
+  prefix?: string;
+  count: number;
+  description: string;
+  rewardType: VoucherRewardType;
+  rewardValue: number;
+  maxRedemptions: number;
+  expiresAt: string;
+  createdBy: string;
+  existingCodes?: string[];
+}): Promise<string[]> {
+  const safeCount = Math.round(clampNum(input.count, 1, 50));
+  const usedSet = new Set((input.existingCodes || []).map((c) => normalizeVoucherCode(c)));
+  const generatedCodes: string[] = [];
+
+  let attempts = 0;
+  while (generatedCodes.length < safeCount && attempts < safeCount * 10) {
+    attempts += 1;
+    const candidate = generateRandomVoucherCode(input.prefix || 'LP');
+    if (candidate.length >= 3 && !usedSet.has(candidate)) {
+      usedSet.add(candidate);
+      generatedCodes.push(candidate);
+    }
+  }
+
+  if (generatedCodes.length === 0) {
+    throw new Error('Unable to generate unique voucher codes. Try a different prefix.');
+  }
+
+  const batch = writeBatch(db);
+  const safeDesc = clampStr(input.description, 240);
+  const safeRewardValue = clampNum(input.rewardValue, 1, 1000000);
+  const safeMaxRedemptions = Math.round(clampNum(input.maxRedemptions, 1, 100000));
+  const safeExpiresAt = clampStr(input.expiresAt, 32);
+  const safeCreatedBy = clampStr(input.createdBy, 160) || 'admin@lyndaplus.app';
+
+  for (const code of generatedCodes) {
+    const ref = doc(db, 'vouchers', code);
+    batch.set(ref, {
+      code,
+      description: safeDesc,
+      rewardType: input.rewardType,
+      rewardValue: safeRewardValue,
+      maxRedemptions: safeMaxRedemptions,
+      redemptionsUsed: 0,
+      expiresAt: safeExpiresAt,
+      active: true,
+      createdBy: safeCreatedBy,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  await batch.commit();
+  return generatedCodes;
+}
+
+export function exportVouchersCsv(vouchers: VoucherRecord[]): void {
+  const headers = [
+    'Code',
+    'Reward Type',
+    'Reward Value',
+    'Status',
+    'Redemptions Used',
+    'Max Redemptions',
+    'Expires At',
+    'Description',
+    'Created By',
+  ];
+  const rows = vouchers.map((v) =>
+    [
+      v.code,
+      v.rewardType,
+      String(v.rewardValue),
+      v.active ? 'Active' : 'Paused',
+      String(v.redemptionsUsed),
+      String(v.maxRedemptions),
+      v.expiresAt || 'No expiry',
+      v.description || '',
+      v.createdBy || '',
+    ]
+      .map(escapeCsvCell)
+      .join(',')
+  );
+  const csv = `\uFEFF${headers.map(escapeCsvCell).join(',')}\r\n${rows.join('\r\n')}`;
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `lyndaplus-vouchers-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  URL.revokeObjectURL(url);
 }
 
 export async function toggleVoucherActive(code: string, active: boolean): Promise<void> {

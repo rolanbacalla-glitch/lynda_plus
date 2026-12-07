@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -54,6 +54,16 @@ type AdminTab =
   | 'sessions'
   | 'panel';
 
+const VALID_ADMIN_TABS: AdminTab[] = [
+  'governance',
+  'users',
+  'billing',
+  'platform',
+  'studies',
+  'sessions',
+  'panel',
+];
+
 const DATA_RESIDENCY_OPTIONS: DataResidencyRegion[] = [
   'EU-West (London)',
   'EU-Central (Frankfurt)',
@@ -94,7 +104,18 @@ const AdminConsole: React.FC = () => {
     revokeAdminAccess,
   } = useResearch();
 
-  const [activeTab, setActiveTab] = useState<AdminTab>('governance');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab') as AdminTab | null;
+  const activeTab: AdminTab =
+    requestedTab && VALID_ADMIN_TABS.includes(requestedTab) ? requestedTab : 'governance';
+
+  const handleSelectTab = (tab: AdminTab) => {
+    if (tab === 'governance') {
+      if (searchParams.has('tab')) setSearchParams({}, { replace: true });
+    } else {
+      setSearchParams({ tab }, { replace: true });
+    }
+  };
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
   const [errorFeedback, setErrorFeedback] = useState<string | null>(null);
   const [savingPolicy, setSavingPolicy] = useState(false);
@@ -453,7 +474,7 @@ const AdminConsole: React.FC = () => {
               type="button"
               role="tab"
               aria-selected={active}
-              onClick={() => setActiveTab(id)}
+              onClick={() => handleSelectTab(id)}
               className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs rounded-[var(--sys-radius-sm)] transition-colors cursor-pointer whitespace-nowrap ${
                 active
                   ? 'bg-[var(--sys-surface-lowest)] text-[var(--sys-on-surface)] font-semibold shadow-xs'
