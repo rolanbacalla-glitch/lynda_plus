@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -80,6 +80,118 @@ const ProjectInsights: React.FC = () => {
   const [exportStatusByInsight, setExportStatusByInsight] = useState<Record<string, string>>({});
   const [figmaPrototypeUrl, setFigmaPrototypeUrl] = useState('');
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const video = videoRef.current;
+    if (!canvas || !video) return;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let animId = 0;
+    let tick = 0;
+
+    const drawFrame = () => {
+      tick += 1;
+      const w = canvas.width;
+      const h = canvas.height;
+
+      // Dark studio frame
+      ctx.fillStyle = '#0F172A';
+      ctx.fillRect(0, 0, w, h);
+
+      // Simulated browser window
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(60, 40, w - 120, h - 100);
+      ctx.fillStyle = '#F1F5F9';
+      ctx.fillRect(60, 40, w - 120, 34);
+
+      // Browser dots + URL bar
+      ['#EF4444', '#F59E0B', '#10B981'].forEach((c, i) => {
+        ctx.fillStyle = c;
+        ctx.beginPath();
+        ctx.arc(82 + i * 16, 57, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.fillStyle = '#E2E8F0';
+      ctx.fillRect(140, 48, 320, 18);
+
+      // Chapter-specific UI content
+      ctx.fillStyle = '#0F172A';
+      ctx.font = 'bold 16px sans-serif';
+      const title =
+        activeChapterId === 'ch1'
+          ? 'Checkout · Delivery Address'
+          : activeChapterId === 'ch2'
+          ? 'Checkout · Order Summary'
+          : 'Team Settings · Invite Member';
+      ctx.fillText(title, 90, 110);
+
+      // Input / card mockups
+      ctx.fillStyle = '#F8FAFC';
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(90, 130, 360, 42);
+      ctx.strokeRect(90, 130, 360, 42);
+
+      ctx.fillStyle = '#334155';
+      ctx.font = '13px monospace';
+      const typed =
+        activeChapterId === 'ch1'
+          ? '221B Baker St|'
+          : activeChapterId === 'ch2'
+          ? 'Subtotal £48.00 · VAT £9.60'
+          : 'pm@company.com (Viewer)';
+      ctx.fillText(typed, 104, 156);
+
+      // Primary CTA button
+      ctx.fillStyle = '#2563EB';
+      ctx.fillRect(90, 195, 160, 38);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillText(
+        activeChapterId === 'ch1' ? 'Find Address' : activeChapterId === 'ch2' ? 'Confirm & Pay' : 'Send Invite',
+        122,
+        219
+      );
+
+      // Animated participant cursor
+      const cx = 180 + Math.sin(tick * 0.04) * 90;
+      const cy = 165 + Math.cos(tick * 0.03) * 35;
+      ctx.fillStyle = 'rgba(37, 99, 235, 0.2)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 14 + (tick % 20) * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + 12, cy + 10);
+      ctx.lineTo(cx + 5, cy + 11);
+      ctx.lineTo(cx + 2, cy + 17);
+      ctx.closePath();
+      ctx.fill();
+
+      if (isPlaying) {
+        setVideoProgress(((tick % 360) / 360) * 100);
+      }
+
+      animId = requestAnimationFrame(drawFrame);
+    };
+
+    drawFrame();
+
+    if ('captureStream' in canvas) {
+      const stream = canvas.captureStream(30);
+      video.srcObject = stream;
+    }
+
+    return () => {
+      cancelAnimationFrame(animId);
+    };
+  }, [activeChapterId, isPlaying]);
   const [showHotspots, setShowHotspots] = useState(true);
   const [showNewForm, setShowNewForm] = useState(false);
   const [newTitle, setNewTitle] = useState('');
@@ -486,9 +598,9 @@ const ProjectInsights: React.FC = () => {
             </div>
 
             <div className="rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] relative aspect-video bg-[#0B0C10]">
+              <canvas ref={canvasRef} width={640} height={360} className="hidden" />
               <video
                 ref={videoRef}
-                src={HIGHLIGHT_REEL_VIDEO_URL}
                 poster={ASSETS.heroStudio}
                 controls
                 muted={isMuted}
