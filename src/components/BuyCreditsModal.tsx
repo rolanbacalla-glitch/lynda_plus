@@ -45,27 +45,34 @@ const BuyCreditsModal: React.FC<BuyCreditsModalProps> = ({
   onPurchase,
   userEmail,
 }) => {
+  if (!isOpen) return null;
+
+  return (
+    <BuyCreditsModalContent
+      onClose={onClose}
+      onPurchase={onPurchase}
+      userEmail={userEmail}
+    />
+  );
+};
+
+const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = ({
+  onClose,
+  onPurchase,
+  userEmail,
+}) => {
   const [busyPackId, setBusyPackId] = useState<string | null>(null);
   const [isPortalLoading, setIsPortalLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) {
-      setBusyPackId(null);
-      setIsPortalLoading(false);
-      setStatusMessage(null);
-      setErrorMessage(null);
-      return;
-    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
+  }, [onClose]);
 
   const isBusy = busyPackId !== null || isPortalLoading;
 
