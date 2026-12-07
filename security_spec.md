@@ -9,6 +9,7 @@
 6. **Immutable Audit Trail**: `/driveExports/{exportId}` records cannot be mutated after creation (`allow update: if false`); owners and verified administrators may delete stale audit logs.
 7. **Workspace Governance Isolation**: `/workspaceSettings/{settingId}` is readable by signed-in users (`get`) and writable (`create`/`update`) exclusively by verified administrators (`delete` forbidden).
 8. **Zero Self-Escalation on `/admins/{adminUid}`**: Non-admin users can never write to `/admins/{adminUid}` or list all admins; a user may only `get` their own `/admins/$(request.auth.uid)` record to verify delegated admin status.
+9. **Validated Prototype & Stimulus URLs**: Optional `stimulusImageUrl` and `figmaUrl` fields on `/projects` and `/publicStudies` strictly reject non-HTTPS schemes and restrict `figmaUrl` to `figma.com` hosts, preventing inline base64 blobs and unsafe URI schemes.
 
 ## 2. Adversarial Payloads (All Must Return PERMISSION_DENIED)
 1. **Identity Spoofing on Create**: `POST /projects/p1` with `ownerId: "victim-uid"` while signed in as a non-admin `"attacker-uid"`.

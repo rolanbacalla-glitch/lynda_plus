@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -7,12 +7,22 @@ import {
   Check,
   CheckCircle2,
   Eye,
+  ImagePlus,
+  Layers,
+  Loader2,
   ShieldCheck,
   Wand2,
 } from 'lucide-react';
 import { auditResearchQuestion } from '../data/biasAnalyzer';
 import { useResearch } from '../contexts/ResearchContext';
+import { useAuth } from '../hooks/useAuth';
 import { ASSETS, type StudyMethod } from '../data/mockData';
+import {
+  importFigmaFrames,
+  isSafeFigmaUrl,
+  isSafeHttpsUrl,
+  type FigmaImportedFrame,
+} from '../services/figmaService';
 import SpellCheckField from '../components/SpellCheckField';
 
 const METHODS: { value: StudyMethod; desc: string }[] = [
@@ -38,12 +48,82 @@ const ProjectCreationWizard: React.FC = () => {
   const [voiceAnonymise, setVoiceAnonymise] = useState(false);
   const [autoCorrect, setAutoCorrect] = useState(true);
 
+  const [figmaUrlInput, setFigmaUrlInput] = useState('');
+  const [figmaTokenInput, setFigmaTokenInput] = useState('');
+  const [figmaFrames, setFigmaFrames] = useState<FigmaImportedFrame[]>([]);
+  const [figmaFileName, setFigmaFileName] = useState('');
+  const [importingFigma, setImportingFigma] = useState(false);
+  const [figmaError, setFigmaError] = useState<string | null>(null);
+
+  const [stimulusUrlInput, setStimulusUrlInput] = useState('');
+  const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
+  const [selectedStimulusUrl, setSelectedStimulusUrl] = useState<string>('');
+  const localFileInputRef = useRef<HTMLInputElement | null>(null);
+
   const { addProject } = useResearch();
+  const { isDemoMode } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    return () => {
+      if (localPreviewUrl && localPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(localPreviewUrl);
+      }
+    };
+  }, [localPreviewUrl]);
 
   const audit = useMemo(() => auditResearchQuestion(question), [question]);
 
+  const activeStimulusPreview =
+    selectedStimulusUrl ||
+    localPreviewUrl ||
+    (isSafeHttpsUrl(stimulusUrlInput) ? stimulusUrlInput.trim() : '') ||
+    ASSETS.checkoutUi;
+
+  const handleImportFigma = async () => {
+    if (!isSafeFigmaUrl(figmaUrlInput)) {
+      setFigmaError('Enter a valid HTTPS link from figma.com or www.figma.com.');
+      return;
+    }
+    setImportingFigma(true);
+    setFigmaError(null);
+    try {
+      const result = await importFigmaFrames(figmaUrlInput, figmaTokenInput);
+      setFigmaFrames(result.frames);
+      setFigmaFileName(result.fileName);
+      if (result.frames[0]) {
+        setSelectedStimulusUrl(result.frames[0].imageUrl);
+        setStimulusUrlInput(result.frames[0].imageUrl);
+      }
+    } catch (err) {
+      setFigmaError(err instanceof Error ? err.message : 'Unable to import Figma frames.');
+    } finally {
+      setImportingFigma(false);
+    }
+  };
+
+  const handleLocalImagePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setFigmaError('Please choose a PNG, JPG, or WebP screenshot image.');
+      return;
+    }
+    if (localPreviewUrl && localPreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(localPreviewUrl);
+    }
+    const url = URL.createObjectURL(file);
+    setLocalPreviewUrl(url);
+    setSelectedStimulusUrl(url);
+    setFigmaError(null);
+  };
+
   const handlePublish = (launchPreview: boolean) => {
+    const resolvedStimulus =
+      selectedStimulusUrl ||
+      localPreviewUrl ||
+      (isSafeHttpsUrl(stimulusUrlInput) ? stimulusUrlInput.trim() : '');
+
     const created = addProject({
       name: name.trim() || 'Untitled Research Study',
       method,
@@ -55,9 +135,12 @@ const ProjectCreationWizard: React.FC = () => {
       completionRate: 0,
       objective: objective.trim(),
       primaryQuestion: question.trim(),
+      stimulusImageUrl: resolvedStimulus || undefined,
+      figmaUrl: isSafeFigmaUrl(figmaUrlInput) ? figmaUrlInput.trim() : undefined,
+      exposureSeconds,
     });
     if (launchPreview) {
-      navigate('/dashboard/preview');
+      navigate(`/dashboard/preview?study=${encodeURIComponent(created.id)}`);
     } else {
       navigate(`/dashboard/projects/${created.id}/insights`);
     }
@@ -332,21 +415,177 @@ const ProjectCreationWizard: React.FC = () => {
             </div>
           )}
 
-          {(method === 'First-Click Test' || method === 'Five-Second Test') && (
-            <div className="space-y-2">
-              <p className="text-xs font-semibold text-[var(--sys-on-surface-secondary)]">
-                Attached Prototype Stimulus
+          <div className="p-5 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold text-[var(--sys-on-surface)]">
+                <Layers className="w-4 h-4 text-[var(--sys-primary)]" />
+                <span>Prototype &amp; Visual Stimulus</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  ref={localFileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={handleLocalImagePick}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => localFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sys-btn-secondary cursor-pointer"
+                >
+                  <ImagePlus className="w-3.5 h-3.5" />
+                  <span>Upload Screen Image</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+              <input
+                type="url"
+                value={figmaUrlInput}
+                onChange={(e) => setFigmaUrlInput(e.target.value)}
+                placeholder="https://www.figma.com/design/... or /proto/..."
+                aria-label="Figma prototype or design URL"
+                className="md:col-span-6 h-10 px-3 text-xs sys-input"
+              />
+              <input
+                type="password"
+                value={figmaTokenInput}
+                onChange={(e) => setFigmaTokenInput(e.target.value)}
+                placeholder="Figma PAT (optional if configured on server)"
+                aria-label="Session-only Figma Personal Access Token"
+                className="md:col-span-4 h-10 px-3 text-xs sys-input"
+              />
+              <button
+                type="button"
+                disabled={importingFigma || !figmaUrlInput.trim()}
+                onClick={() => void handleImportFigma()}
+                className="md:col-span-2 inline-flex items-center justify-center gap-1.5 h-10 px-3 text-xs sys-btn-primary cursor-pointer disabled:opacity-40 whitespace-nowrap"
+              >
+                {importingFigma ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Layers className="w-3.5 h-3.5" />
+                )}
+                <span>{importingFigma ? 'Loading' : 'Import'}</span>
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="stimulus-https-url"
+                className="block text-[11px] font-semibold text-[var(--sys-on-surface-secondary)]"
+              >
+                Or paste an HTTPS prototype screenshot URL
+              </label>
+              <input
+                id="stimulus-https-url"
+                type="url"
+                value={stimulusUrlInput}
+                onChange={(e) => {
+                  setStimulusUrlInput(e.target.value);
+                  if (isSafeHttpsUrl(e.target.value)) {
+                    setSelectedStimulusUrl(e.target.value.trim());
+                  } else if (!e.target.value.trim()) {
+                    setSelectedStimulusUrl('');
+                  }
+                }}
+                placeholder="https://cdn.example.com/checkout-v2.png"
+                className="w-full h-9 px-3 text-xs sys-input"
+              />
+            </div>
+
+            {figmaError && (
+              <p
+                role="alert"
+                className="text-xs px-3 py-2 rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)]"
+                style={{ backgroundColor: 'var(--sys-danger-bg)', color: 'var(--sys-danger-fg)' }}
+              >
+                {figmaError}
               </p>
-              <div className="rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] aspect-[16/9] max-h-60 bg-[var(--sys-surface-low)]">
+            )}
+
+            {localPreviewUrl && !isDemoMode && (
+              <p className="text-[11px] text-[var(--sys-on-surface-tertiary)]">
+                Local screenshot files preview in this browser. Import a Figma frame or paste an HTTPS image URL to attach it to the public participant link.
+              </p>
+            )}
+
+            {figmaFrames.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-[var(--sys-on-surface)]">
+                  Imported from {figmaFileName || 'Figma'} ({figmaFrames.length} frames) — select stimulus:
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {figmaFrames.map((frame) => {
+                    const isSelected = selectedStimulusUrl === frame.imageUrl;
+                    return (
+                      <button
+                        key={frame.nodeId}
+                        type="button"
+                        onClick={() => {
+                          setSelectedStimulusUrl(frame.imageUrl);
+                          setStimulusUrlInput(frame.imageUrl);
+                        }}
+                        className={`text-left rounded-[var(--sys-radius-sm)] border overflow-hidden cursor-pointer transition-colors ${
+                          isSelected
+                            ? 'border-[var(--sys-primary)] ring-2 ring-[var(--sys-primary)]/30 bg-[var(--sys-primary-container)]'
+                            : 'border-[var(--sys-outline-variant)] bg-[var(--sys-surface-lowest)] hover:border-[var(--sys-outline)]'
+                        }`}
+                      >
+                        <div className="aspect-[16/10] bg-black/5">
+                          <img
+                            src={frame.imageUrl}
+                            alt={frame.name}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="p-2">
+                          <p className="text-[11px] font-semibold text-[var(--sys-on-surface)] truncate">
+                            {frame.name}
+                          </p>
+                          <p className="text-[10px] text-[var(--sys-on-surface-tertiary)] truncate">
+                            {frame.pageName}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[var(--sys-on-surface-secondary)]">
+                  Active Stimulus Preview
+                </span>
+                {(selectedStimulusUrl || localPreviewUrl) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedStimulusUrl('');
+                      setStimulusUrlInput('');
+                      setLocalPreviewUrl(null);
+                    }}
+                    className="text-[11px] font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
+                  >
+                    Reset to default screen
+                  </button>
+                )}
+              </div>
+              <div className="rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] aspect-[16/9] max-h-60 bg-[var(--sys-surface-lowest)]">
                 <img
-                  src={ASSETS.checkoutUi}
-                  alt="Checkout prototype attached to study"
+                  src={activeStimulusPreview}
+                  alt="Study prototype stimulus preview"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />
               </div>
             </div>
-          )}
+          </div>
 
           <div className="p-5 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-4">
             <div className="flex items-center gap-2 text-sm font-semibold text-[var(--sys-on-surface)]">
@@ -457,6 +696,16 @@ const ProjectCreationWizard: React.FC = () => {
               <span className="font-semibold text-[var(--sys-on-surface)]">
                 {privacyShield ? 'Enabled' : 'Disabled'}
                 {voiceAnonymise ? ' + Voice Masking' : ''}
+              </span>
+            </div>
+            <div className="p-4 flex justify-between gap-4">
+              <span className="text-[var(--sys-on-surface-tertiary)]">Attached Stimulus</span>
+              <span className="font-semibold text-[var(--sys-on-surface)] text-right">
+                {figmaFrames.length > 0
+                  ? `Figma (${figmaFileName || 'Imported frame'})`
+                  : selectedStimulusUrl
+                  ? 'Custom stimulus attached'
+                  : 'Built-in checkout screen'}
               </span>
             </div>
           </div>

@@ -15,6 +15,7 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { useAuth } from '../hooks/useAuth';
 import { clearIntegrationConfig } from '../services/integrationService';
+import { isSafeFigmaUrl, isSafeHttpsUrl } from '../services/figmaService';
 import {
   mockProjects,
   mockInsights,
@@ -116,6 +117,10 @@ interface ResearchContextValue {
   setSynthesisHoursPool: (hours: number) => Promise<void>;
   addProject: (project: Omit<Project, 'id' | 'lastUpdated'>) => Project;
   updateProjectStatus: (projectId: string, status: Project['status']) => void;
+  updateProjectStimulus: (
+    projectId: string,
+    patch: { stimulusImageUrl?: string; figmaUrl?: string; exposureSeconds?: number }
+  ) => Promise<void>;
   deleteProject: (projectId: string) => void;
   syncPublicStudy: (project: Project) => Promise<void>;
   recordLocalStudyResponse: (response: StudyResponse) => void;
@@ -524,6 +529,18 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               lastUpdated: String(data.lastUpdated || 'Just now'),
               objective: String(data.objective || ''),
               primaryQuestion: String(data.primaryQuestion || ''),
+              stimulusImageUrl:
+                typeof data.stimulusImageUrl === 'string' && isSafeHttpsUrl(data.stimulusImageUrl)
+                  ? data.stimulusImageUrl
+                  : undefined,
+              figmaUrl:
+                typeof data.figmaUrl === 'string' && isSafeFigmaUrl(data.figmaUrl)
+                  ? data.figmaUrl
+                  : undefined,
+              exposureSeconds:
+                typeof data.exposureSeconds === 'number'
+                  ? Math.min(60, Math.max(1, Math.round(data.exposureSeconds)))
+                  : undefined,
             };
           });
           setCloudError(null);
@@ -937,6 +954,14 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!activeUid) return;
     const ownerId = project.ownerId || activeUid;
     const publicPath = `publicStudies/${project.id}`;
+    const safeStimulus = isSafeHttpsUrl(project.stimulusImageUrl)
+      ? clampStr(project.stimulusImageUrl, 2048)
+      : '';
+    const safeFigma = isSafeFigmaUrl(project.figmaUrl) ? clampStr(project.figmaUrl, 1024) : '';
+    const safeExposure = Math.min(
+      60,
+      Math.max(1, Math.round(Number(project.exposureSeconds || 5)))
+    );
     try {
       await setDoc(doc(db, 'publicStudies', project.id), {
         ownerId,
@@ -947,7 +972,9 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         objective: clampStr(project.objective, 1000),
         primaryQuestion: clampStr(project.primaryQuestion, 1000),
         privacyShieldEnabled: Boolean(state.workspaceSettings.privacyShieldDefault),
-        exposureSeconds: 5,
+        exposureSeconds: safeExposure,
+        stimulusImageUrl: safeStimulus,
+        figmaUrl: safeFigma,
         updatedAt: serverTimestamp(),
       });
     } catch (err) {
@@ -957,12 +984,24 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const addProject = (project: Omit<Project, 'id' | 'lastUpdated'>): Project => {
     const id = sanitizeId('proj');
+    const safeExposure = Math.min(
+      60,
+      Math.max(1, Math.round(Number(project.exposureSeconds || 5)))
+    );
     const created: Project = {
       ...project,
       id,
       ownerId: activeUid ?? undefined,
+      exposureSeconds: safeExposure,
       lastUpdated: 'Just now',
     };
+
+    const cloudStimulus = isSafeHttpsUrl(project.stimulusImageUrl)
+      ? clampStr(project.stimulusImageUrl, 2048)
+      : '';
+    const cloudFigma = isSafeFigmaUrl(project.figmaUrl)
+      ? clampStr(project.figmaUrl, 1024)
+      : '';
 
     if (activeUid) {
       const path = `projects/${id}`;
@@ -982,11 +1021,18 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             objective: clampStr(project.objective, 1000),
             primaryQuestion: clampStr(project.primaryQuestion, 1000),
             privacyShieldEnabled: state.workspaceSettings.privacyShieldDefault,
+            stimulusImageUrl: cloudStimulus,
+            figmaUrl: cloudFigma,
+            exposureSeconds: safeExposure,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
           // Must follow projects/{id} creation so ownsProject(id) evaluates true
-          await syncPublicStudy(created);
+          await syncPublicStudy({
+            ...created,
+            stimulusImageUrl: cloudStimulus || undefined,
+            figmaUrl: cloudFigma || undefined,
+          });
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, path);
         }
@@ -1023,6 +1069,60 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ...prev,
         projects: prev.projects.map((p) =>
           p.id === projectId ? { ...p, status, lastUpdated: 'Just now' } : p
+        ),
+      }));
+    }
+  };
+
+  const updateProjectStimulus = async (
+    projectId: string,
+    patch: { stimulusImageUrl?: string; figmaUrl?: string; exposureSeconds?: number }
+  ): Promise<void> => {
+    const target = state.projects.find((p) => p.id === projectId);
+    const nextExposure =
+      patch.exposureSeconds !== undefined
+        ? Math.min(60, Math.max(1, Math.round(Number(patch.exposureSeconds) || 5)))
+        : target?.exposureSeconds ?? 5;
+    const nextStimulus =
+      patch.stimulusImageUrl !== undefined ? patch.stimulusImageUrl : target?.stimulusImageUrl;
+    const nextFigma = patch.figmaUrl !== undefined ? patch.figmaUrl : target?.figmaUrl;
+
+    if (activeUid) {
+      const cloudStimulus = isSafeHttpsUrl(nextStimulus) ? clampStr(nextStimulus, 2048) : '';
+      const cloudFigma = isSafeFigmaUrl(nextFigma) ? clampStr(nextFigma, 1024) : '';
+      try {
+        await updateDoc(doc(db, 'projects', projectId), {
+          stimulusImageUrl: cloudStimulus,
+          figmaUrl: cloudFigma,
+          exposureSeconds: nextExposure,
+          lastUpdated: 'Just now',
+          updatedAt: serverTimestamp(),
+        });
+        if (target) {
+          await syncPublicStudy({
+            ...target,
+            stimulusImageUrl: cloudStimulus || undefined,
+            figmaUrl: cloudFigma || undefined,
+            exposureSeconds: nextExposure,
+          });
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `projects/${projectId}`);
+        throw err;
+      }
+    } else {
+      setState((prev) => ({
+        ...prev,
+        projects: prev.projects.map((p) =>
+          p.id === projectId
+            ? {
+                ...p,
+                stimulusImageUrl: nextStimulus || undefined,
+                figmaUrl: nextFigma || undefined,
+                exposureSeconds: nextExposure,
+                lastUpdated: 'Just now',
+              }
+            : p
         ),
       }));
     }
@@ -1760,6 +1860,7 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setSynthesisHoursPool,
         addProject,
         updateProjectStatus,
+        updateProjectStimulus,
         deleteProject,
         syncPublicStudy,
         recordLocalStudyResponse,

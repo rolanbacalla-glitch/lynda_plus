@@ -48,6 +48,9 @@ export interface Project {
   lastUpdated: string;
   objective: string;
   primaryQuestion: string;
+  stimulusImageUrl?: string;
+  figmaUrl?: string;
+  exposureSeconds?: number;
 }
 
 export interface InsightItem {
@@ -170,6 +173,8 @@ export interface PublicStudyDoc {
   primaryQuestion: string;
   privacyShieldEnabled: boolean;
   exposureSeconds: number;
+  stimulusImageUrl?: string;
+  figmaUrl?: string;
 }
 
 export interface StudyResponse {

@@ -70,7 +70,9 @@ service cloud.firestore {
         data.keys().hasOnly([
           'ownerId', 'name', 'method', 'status', 'participants', 'targetParticipants',
           'timeToInsight', 'neutralityScore', 'completionRate', 'lastUpdated',
-          'objective', 'primaryQuestion', 'privacyShieldEnabled', 'createdAt', 'updatedAt'
+          'objective', 'primaryQuestion', 'privacyShieldEnabled',
+          'stimulusImageUrl', 'figmaUrl', 'exposureSeconds',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.ownerId) &&
         (data.ownerId == request.auth.uid || isAdmin()) &&
@@ -86,6 +88,9 @@ service cloud.firestore {
         isValidString(data.objective, 0, 1000) &&
         isValidString(data.primaryQuestion, 0, 1000) &&
         data.privacyShieldEnabled is bool &&
+        (!('stimulusImageUrl' in data) || (isValidString(data.stimulusImageUrl, 0, 2048) && (data.stimulusImageUrl == '' || data.stimulusImageUrl.matches('^https://.*')))) &&
+        (!('figmaUrl' in data) || (isValidString(data.figmaUrl, 0, 1024) && (data.figmaUrl == '' || data.figmaUrl.matches('^https://(www\\.)?figma\\.com/.*')))) &&
+        (!('exposureSeconds' in data) || (data.exposureSeconds is number && data.exposureSeconds >= 1 && data.exposureSeconds <= 60)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -261,7 +266,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'ownerId', 'studyId', 'name', 'method', 'status', 'objective',
-          'primaryQuestion', 'privacyShieldEnabled', 'exposureSeconds', 'updatedAt'
+          'primaryQuestion', 'privacyShieldEnabled', 'exposureSeconds',
+          'stimulusImageUrl', 'figmaUrl', 'updatedAt'
         ]) &&
         isValidId(data.ownerId) &&
         (data.ownerId == request.auth.uid || isAdmin()) &&
@@ -273,6 +279,8 @@ service cloud.firestore {
         isValidString(data.primaryQuestion, 0, 1000) &&
         data.privacyShieldEnabled is bool &&
         data.exposureSeconds is number && data.exposureSeconds >= 1 && data.exposureSeconds <= 60 &&
+        (!('stimulusImageUrl' in data) || (isValidString(data.stimulusImageUrl, 0, 2048) && (data.stimulusImageUrl == '' || data.stimulusImageUrl.matches('^https://.*')))) &&
+        (!('figmaUrl' in data) || (isValidString(data.figmaUrl, 0, 1024) && (data.figmaUrl == '' || data.figmaUrl.matches('^https://(www\\.)?figma\\.com/.*')))) &&
         data.updatedAt is timestamp;
     }
 
@@ -366,8 +374,8 @@ service cloud.firestore {
             (
               // Action: Update study lifecycle status
               incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastUpdated', 'updatedAt']) ||
-              // Action: Update study script or objective
-              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'objective', 'primaryQuestion', 'neutralityScore', 'privacyShieldEnabled', 'lastUpdated', 'updatedAt']) ||
+              // Action: Update study script, objective, or attached Figma/stimulus asset
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'objective', 'primaryQuestion', 'neutralityScore', 'privacyShieldEnabled', 'stimulusImageUrl', 'figmaUrl', 'exposureSeconds', 'lastUpdated', 'updatedAt']) ||
               // Action: Update progress metrics
               incoming().diff(existing()).affectedKeys().hasOnly(['participants', 'completionRate', 'timeToInsight', 'lastUpdated', 'updatedAt'])
             )

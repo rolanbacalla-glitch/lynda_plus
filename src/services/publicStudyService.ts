@@ -26,6 +26,14 @@ export async function fetchPublicStudy(studyId: string): Promise<PublicStudyDoc 
       primaryQuestion: String(data.primaryQuestion || ''),
       privacyShieldEnabled: Boolean(data.privacyShieldEnabled),
       exposureSeconds: Number(data.exposureSeconds || 5),
+      stimulusImageUrl:
+        typeof data.stimulusImageUrl === 'string' && data.stimulusImageUrl.startsWith('https://')
+          ? data.stimulusImageUrl
+          : undefined,
+      figmaUrl:
+        typeof data.figmaUrl === 'string' && data.figmaUrl.startsWith('https://')
+          ? data.figmaUrl
+          : undefined,
     };
   } catch (err) {
     // Non-existent or closed public studies reject unauthenticated reads cleanly via rules

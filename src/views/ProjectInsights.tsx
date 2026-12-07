@@ -31,6 +31,12 @@ import {
   exportInsightToJira,
   exportInsightToLinear,
 } from '../services/integrationService';
+import {
+  importFigmaFrames,
+  isSafeFigmaUrl,
+  isSafeHttpsUrl,
+  type FigmaImportedFrame,
+} from '../services/figmaService';
 import { ASSETS, mockThemes, type InsightItem } from '../data/mockData';
 
 const HIGHLIGHT_REEL_VIDEO_URL = `${import.meta.env.BASE_URL}samples/ux-highlight-reel.mp4`;
@@ -155,6 +161,7 @@ const ProjectInsights: React.FC = () => {
     mediaObjectUrls,
     addInsight,
     promoteInsightToTask,
+    updateProjectStimulus,
     logDriveExport,
   } = useResearch();
   const { driveAccessToken, connectGoogleDrive, isDemoMode } = useAuth();
@@ -171,7 +178,12 @@ const ProjectInsights: React.FC = () => {
   const [copiedClipLink, setCopiedClipLink] = useState(false);
   const [copiedTranscript, setCopiedTranscript] = useState(false);
   const [exportStatusByInsight, setExportStatusByInsight] = useState<Record<string, string>>({});
-  const [figmaPrototypeUrl, setFigmaPrototypeUrl] = useState('');
+  const [figmaDraft, setFigmaDraft] = useState<string | null>(null);
+  const [figmaTokenInput, setFigmaTokenInput] = useState('');
+  const [importedFrames, setImportedFrames] = useState<FigmaImportedFrame[]>([]);
+  const [importingFigma, setImportingFigma] = useState(false);
+  const [figmaError, setFigmaError] = useState<string | null>(null);
+  const figmaPrototypeUrl = figmaDraft ?? project?.figmaUrl ?? '';
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [showHotspots, setShowHotspots] = useState(true);
   const [selectedTimelineId, setSelectedTimelineId] = useState<string>(UNIFIED_TIMELINE_MARKERS[0].id);
@@ -1175,8 +1187,14 @@ const ProjectInsights: React.FC = () => {
 
             <div className="relative rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] aspect-[16/10] bg-[var(--sys-surface-low)]">
               <img
-                src={ASSETS.checkoutUi}
-                alt="Checkout UI click-density map"
+                src={
+                  (project.stimulusImageUrl &&
+                  (isSafeHttpsUrl(project.stimulusImageUrl) ||
+                    project.stimulusImageUrl.startsWith('blob:'))
+                    ? project.stimulusImageUrl
+                    : undefined) || ASSETS.checkoutUi
+                }
+                alt="Study prototype click-density map"
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
@@ -1235,29 +1253,116 @@ const ProjectInsights: React.FC = () => {
             </ul>
           </section>
 
-          {/* Figma Prototype Link */}
+          {/* Figma Prototype Link & Frame Importer */}
           <section className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 space-y-3">
             <h2 className="text-base font-bold text-[var(--sys-on-surface)]">Figma Prototype</h2>
             <p className="text-xs text-[var(--sys-on-surface-tertiary)]">
-              Link a Figma prototype URL to open the source frames alongside these hotspots.
+              Import rendered Figma frames directly onto your First-Click heatmap and live participant runner.
             </p>
             <input
               type="url"
               value={figmaPrototypeUrl}
-              onChange={(e) => setFigmaPrototypeUrl(e.target.value)}
-              placeholder="https://www.figma.com/proto/..."
+              onChange={(e) => setFigmaDraft(e.target.value)}
+              placeholder="https://www.figma.com/design/... or /proto/..."
               className="w-full h-9 px-3 text-xs sys-input"
             />
-            {figmaPrototypeUrl && (
-              <a
-                href={figmaPrototypeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sys-primary)] hover:underline"
+            <input
+              type="password"
+              value={figmaTokenInput}
+              onChange={(e) => setFigmaTokenInput(e.target.value)}
+              placeholder="Figma PAT (optional if configured on server)"
+              className="w-full h-9 px-3 text-xs sys-input"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={importingFigma || !figmaPrototypeUrl.trim()}
+                onClick={() => {
+                  if (!isSafeFigmaUrl(figmaPrototypeUrl)) {
+                    setFigmaError('Enter a valid HTTPS link from figma.com or www.figma.com.');
+                    return;
+                  }
+                  setImportingFigma(true);
+                  setFigmaError(null);
+                  void importFigmaFrames(figmaPrototypeUrl, figmaTokenInput)
+                    .then(async (res) => {
+                      setImportedFrames(res.frames);
+                      if (res.frames[0]) {
+                        await updateProjectStimulus(project.id, {
+                          stimulusImageUrl: res.frames[0].imageUrl,
+                          figmaUrl: res.normalizedUrl,
+                        });
+                      }
+                    })
+                    .catch((err) => {
+                      setFigmaError(
+                        err instanceof Error ? err.message : 'Unable to import Figma frames.'
+                      );
+                    })
+                    .finally(() => setImportingFigma(false));
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sys-btn-primary cursor-pointer disabled:opacity-40"
               >
-                <span>Open Figma Prototype</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
+                <span>{importingFigma ? 'Importing...' : 'Import Figma Frame'}</span>
+              </button>
+              {isSafeFigmaUrl(figmaPrototypeUrl) && (
+                <a
+                  href={figmaPrototypeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sys-primary)] hover:underline"
+                >
+                  <span>Open in Figma</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
+            </div>
+            {figmaError && (
+              <p
+                role="alert"
+                className="text-xs px-2.5 py-1.5 rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)]"
+                style={{ backgroundColor: 'var(--sys-danger-bg)', color: 'var(--sys-danger-fg)' }}
+              >
+                {figmaError}
+              </p>
+            )}
+            {importedFrames.length > 0 && (
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                {importedFrames.slice(0, 4).map((frame) => {
+                  const selected = project.stimulusImageUrl === frame.imageUrl;
+                  return (
+                    <button
+                      key={frame.nodeId}
+                      type="button"
+                      onClick={() => {
+                        void updateProjectStimulus(project.id, {
+                          stimulusImageUrl: frame.imageUrl,
+                          figmaUrl: isSafeFigmaUrl(figmaPrototypeUrl)
+                            ? figmaPrototypeUrl.trim()
+                            : undefined,
+                        });
+                      }}
+                      className={`text-left rounded-[var(--sys-radius-xs)] border overflow-hidden cursor-pointer ${
+                        selected
+                          ? 'border-[var(--sys-primary)] ring-1 ring-[var(--sys-primary)]'
+                          : 'border-[var(--sys-outline-variant)]'
+                      }`}
+                    >
+                      <div className="aspect-[16/10] bg-black/5">
+                        <img
+                          src={frame.imageUrl}
+                          alt={frame.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <p className="p-1.5 text-[10px] font-semibold truncate text-[var(--sys-on-surface)]">
+                        {frame.name}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </section>
         </div>

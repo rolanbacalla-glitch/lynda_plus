@@ -9,6 +9,7 @@ import {
   Clock,
   Copy,
   Crosshair,
+  ExternalLink,
   RotateCcw,
   ShieldCheck,
 } from 'lucide-react';
@@ -16,6 +17,7 @@ import { useResearch } from '../contexts/ResearchContext';
 import { PUBLIC_SAMPLES } from '../data/publicSamples';
 import { ASSETS, type PublicStudyDoc, type StudyMethod } from '../data/mockData';
 import { fetchPublicStudy, submitPublicStudyResponse } from '../services/publicStudyService';
+import { isSafeFigmaUrl, isSafeHttpsUrl } from '../services/figmaService';
 import BrandMark from '../components/BrandMark';
 
 const normalizeStudyMethod = (raw?: string): StudyMethod => {
@@ -95,7 +97,21 @@ const PublicStudyRunner: React.FC = () => {
   const studyMethod = normalizeStudyMethod(study?.method);
   const isFiveSecondTest = studyMethod === 'Five-Second Test';
   const isFirstClickTest = studyMethod === 'First-Click Test';
-  const exposureSeconds = cloudStudy?.exposureSeconds || 5;
+  const exposureSeconds = cloudStudy?.exposureSeconds || localProject?.exposureSeconds || 5;
+  const studyStimulusUrl =
+    (isSafeHttpsUrl(cloudStudy?.stimulusImageUrl) ? cloudStudy?.stimulusImageUrl : undefined) ||
+    (localProject?.stimulusImageUrl &&
+    (isSafeHttpsUrl(localProject.stimulusImageUrl) || localProject.stimulusImageUrl.startsWith('blob:'))
+      ? localProject.stimulusImageUrl
+      : undefined) ||
+    ASSETS.checkoutUi;
+  const hasCustomStimulus = Boolean(
+    (cloudStudy?.stimulusImageUrl && isSafeHttpsUrl(cloudStudy.stimulusImageUrl)) ||
+      localProject?.stimulusImageUrl
+  );
+  const studyFigmaUrl =
+    (isSafeFigmaUrl(cloudStudy?.figmaUrl) ? cloudStudy?.figmaUrl : undefined) ||
+    (isSafeFigmaUrl(localProject?.figmaUrl) ? localProject?.figmaUrl : undefined);
   const isStudyClosed =
     cloudStudy?.status === 'Closed' ||
     (!cloudStudy && localProject?.status === 'Completed' && source !== 'sample-gallery');
@@ -331,8 +347,9 @@ const PublicStudyRunner: React.FC = () => {
                       </div>
                       <div className="rounded-xl overflow-hidden border border-[var(--sys-outline)] aspect-[16/10] bg-[var(--sys-surface-canvas)]">
                         <img
-                          src={ASSETS.checkoutUi}
+                          src={studyStimulusUrl}
                           alt="Five-second test stimulus"
+                          referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
                         />
                       </div>
@@ -359,8 +376,9 @@ const PublicStudyRunner: React.FC = () => {
                         className="relative w-full rounded-xl overflow-hidden border border-[var(--sys-outline)] aspect-[16/10] bg-[var(--sys-surface-canvas)] cursor-crosshair block p-0 focus:outline-none focus:ring-2 focus:ring-[var(--sys-primary)]"
                       >
                         <img
-                          src={ASSETS.checkoutUi}
+                          src={studyStimulusUrl}
                           alt="First-click test stimulus"
+                          referrerPolicy="no-referrer"
                           className="w-full h-full object-cover pointer-events-none select-none"
                         />
                         {clickCoords && (
@@ -375,12 +393,58 @@ const PublicStudyRunner: React.FC = () => {
                     </div>
                   )}
 
+                  {/* Attached Prototype Reference for Usability / Moderated Tasks */}
+                  {!isFiveSecondTest && !isFirstClickTest && (hasCustomStimulus || studyFigmaUrl) && (
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-[var(--sys-on-surface)]">
+                          Attached Study Prototype
+                        </span>
+                        {studyFigmaUrl && (
+                          <a
+                            href={studyFigmaUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-semibold text-[var(--sys-primary)] hover:underline"
+                          >
+                            <span>Open Interactive Figma Prototype</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        )}
+                      </div>
+                      {hasCustomStimulus && (
+                        <div className="rounded-xl overflow-hidden border border-[var(--sys-outline)] aspect-[16/10] bg-[var(--sys-surface-canvas)]">
+                          <img
+                            src={studyStimulusUrl}
+                            alt="Study prototype stimulus"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {studyFigmaUrl && (isFiveSecondTest || isFirstClickTest) && (
+                    <div className="flex justify-end">
+                      <a
+                        href={studyFigmaUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--sys-primary)] hover:underline"
+                      >
+                        <span>Open Source Figma Prototype</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
+                  )}
+
                   {(!isFiveSecondTest || exposureLeft === 0) && (
                     <>
                       <div>
                         <label htmlFor="participant-response" className="block text-sm font-medium mb-2">
                           {isFiveSecondTest
-                            ? 'What stood out most in the 5 seconds you viewed?'
+                            ? `What stood out most in the ${exposureSeconds} seconds you viewed?`
                             : 'Your response'}
                         </label>
                         <textarea

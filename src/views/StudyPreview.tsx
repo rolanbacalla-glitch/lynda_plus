@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, RotateCcw, X } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ExternalLink, RotateCcw, X } from 'lucide-react';
 import { ASSETS } from '../data/mockData';
 import { useResearch } from '../contexts/ResearchContext';
+import { isSafeFigmaUrl } from '../services/figmaService';
 
 interface StudySection {
   id: string;
@@ -49,6 +50,8 @@ const StudyPreview: React.FC = () => {
 
   const sections = useMemo<StudySection[]>(() => {
     if (!activeStudy) return PREVIEW_SECTIONS;
+    const stimulusImg = activeStudy.stimulusImageUrl || ASSETS.checkoutUi;
+    const exposureDuration = activeStudy.exposureSeconds || 5;
     const isFirstClickOnly = activeStudy.method === 'First-Click Test';
     if (isFirstClickOnly) {
       return [
@@ -60,7 +63,7 @@ const StudyPreview: React.FC = () => {
             activeStudy.primaryQuestion ||
             activeStudy.objective ||
             'Click where you would proceed next in this workflow.',
-          image: ASSETS.checkoutUi,
+          image: stimulusImg,
         },
         {
           id: '2',
@@ -76,11 +79,11 @@ const StudyPreview: React.FC = () => {
         id: '1',
         type: 'five-second',
         title: `${activeStudy.name} (${activeStudy.method})`,
-        duration: 5,
+        duration: exposureDuration,
         prompt:
           activeStudy.primaryQuestion ||
           'What stood out most about the screen or concept you just viewed?',
-        image: ASSETS.checkoutUi,
+        image: stimulusImg,
       },
       {
         id: '2',
@@ -89,7 +92,7 @@ const StudyPreview: React.FC = () => {
         prompt:
           activeStudy.objective ||
           'Click where you would proceed next in this workflow.',
-        image: ASSETS.checkoutUi,
+        image: stimulusImg,
       },
       {
         id: '3',
@@ -102,10 +105,13 @@ const StudyPreview: React.FC = () => {
     ];
   }, [activeStudy]);
 
+  const figmaUrl = isSafeFigmaUrl(activeStudy?.figmaUrl) ? activeStudy?.figmaUrl : undefined;
+
   return (
     <StudyPreviewRunner
       key={studyId || 'default'}
       studyId={studyId}
+      figmaUrl={figmaUrl}
       sections={sections}
     />
   );
@@ -113,10 +119,15 @@ const StudyPreview: React.FC = () => {
 
 interface StudyPreviewRunnerProps {
   studyId: string | null;
+  figmaUrl?: string;
   sections: StudySection[];
 }
 
-const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({ studyId, sections }) => {
+const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({
+  studyId,
+  figmaUrl,
+  sections,
+}) => {
   const [sectionIdx, setSectionIdx] = useState(0);
   const [timeLeft, setTimeLeft] = useState(() =>
     sections[0]?.type === 'five-second' ? sections[0].duration || 5 : 0
@@ -210,14 +221,27 @@ const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({ studyId, sectio
           <h1 className="text-lg font-bold text-[var(--sys-on-surface)]">{current.title}</h1>
         </div>
 
-        <button
-          type="button"
-          onClick={() => navigate(studyId ? '/dashboard' : '/dashboard/create')}
-          className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-xs sys-btn-secondary cursor-pointer"
-        >
-          <X className="w-3.5 h-3.5" />
-          <span>Exit Preview</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {figmaUrl && (
+            <a
+              href={figmaUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-xs sys-btn-secondary no-underline"
+            >
+              <span>Open in Figma</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={() => navigate(studyId ? '/dashboard' : '/dashboard/create')}
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-xs sys-btn-secondary cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+            <span>Exit Preview</span>
+          </button>
+        </div>
       </div>
 
       {/* Five-Second Block */}
@@ -258,10 +282,10 @@ const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({ studyId, sectio
               <div className="flex items-center justify-between">
                 <button
                   type="button"
-                  onClick={() => setTimeLeft(5)}
+                  onClick={() => setTimeLeft(current.duration || 5)}
                   className="text-xs font-semibold text-[var(--sys-on-surface-secondary)] hover:text-[var(--sys-on-surface)] cursor-pointer"
                 >
-                  Replay 5s stimulus
+                  Replay {current.duration || 5}s stimulus
                 </button>
                 <button
                   type="button"

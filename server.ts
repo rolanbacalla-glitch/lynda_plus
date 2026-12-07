@@ -687,6 +687,188 @@ async function startServer() {
     }
   });
 
+  // Figma Prototype & Frame Importer Proxy (strictly figma.com HTTPS + server/header token)
+  app.post('/api/figma/import', aiRateLimiter, async (req: Request, res: Response) => {
+    const rawUrl = typeof req.body?.figmaUrl === 'string' ? req.body.figmaUrl.trim() : '';
+    if (!rawUrl || rawUrl.length > 1024) {
+      res.status(400).json({ error: 'Please provide a valid Figma prototype or design URL.' });
+      return;
+    }
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(rawUrl);
+    } catch {
+      res.status(400).json({ error: 'Invalid URL format. Expected https://www.figma.com/design/...' });
+      return;
+    }
+
+    const host = parsedUrl.hostname.toLowerCase();
+    if (parsedUrl.protocol !== 'https:' || (host !== 'figma.com' && host !== 'www.figma.com')) {
+      res.status(400).json({
+        error: 'Only HTTPS links hosted on figma.com or www.figma.com are supported.',
+      });
+      return;
+    }
+
+    const pathMatch = parsedUrl.pathname.match(
+      /^\/(?:file|design|proto)\/([a-zA-Z0-9]+)(?:\/branch\/([a-zA-Z0-9]+))?/
+    );
+    if (!pathMatch) {
+      res.status(400).json({
+        error: 'Could not extract a Figma file key. Expected a /file/, /design/, or /proto/ URL.',
+      });
+      return;
+    }
+
+    const fileKey = pathMatch[2] || pathMatch[1];
+    const requestedNodeRaw = parsedUrl.searchParams.get('node-id')?.trim() || '';
+    const requestedNodeId = requestedNodeRaw ? requestedNodeRaw.replace(/-/g, ':') : '';
+
+    const headerToken = req.header('x-figma-token')?.trim() || '';
+    const envToken = process.env.FIGMA_ACCESS_TOKEN?.trim() || '';
+    const figmaToken = headerToken || envToken;
+
+    if (!figmaToken) {
+      res.status(400).json({
+        error:
+          'Figma access token required. Paste a Personal Access Token (session-only) or configure FIGMA_ACCESS_TOKEN on the server.',
+      });
+      return;
+    }
+
+    try {
+      const fileResp = await fetch(
+        `https://api.figma.com/v1/files/${encodeURIComponent(fileKey)}?depth=2`,
+        {
+          headers: { 'X-Figma-Token': figmaToken },
+          signal: AbortSignal.timeout(15000),
+        }
+      );
+
+      if (!fileResp.ok) {
+        if (fileResp.status === 403) {
+          res.status(403).json({ error: 'Figma rejected the access token (403 Forbidden).' });
+          return;
+        }
+        if (fileResp.status === 404) {
+          res.status(404).json({ error: 'Figma file not found or not accessible with this token.' });
+          return;
+        }
+        res.status(502).json({ error: `Figma API returned HTTP ${fileResp.status}.` });
+        return;
+      }
+
+      interface FigmaNode {
+        id?: string;
+        name?: string;
+        type?: string;
+        children?: FigmaNode[];
+      }
+      const fileJson = (await fileResp.json()) as {
+        name?: string;
+        thumbnailUrl?: string;
+        document?: { children?: FigmaNode[] };
+      };
+
+      const candidates: Array<{ nodeId: string; name: string; pageName: string }> = [];
+      const seenIds = new Set<string>();
+
+      const pushCandidate = (nodeId: string, name: string, pageName: string) => {
+        if (!nodeId || seenIds.has(nodeId)) return;
+        seenIds.add(nodeId);
+        candidates.push({ nodeId, name: name || 'Untitled Frame', pageName: pageName || 'Page' });
+      };
+
+      const pages = Array.isArray(fileJson.document?.children) ? fileJson.document.children : [];
+      if (requestedNodeId) {
+        let matchedName = `Selected Frame (${requestedNodeId})`;
+        let matchedPage = 'Target Node';
+        for (const page of pages) {
+          const children = Array.isArray(page.children) ? page.children : [];
+          const hit = children.find((c) => c.id === requestedNodeId);
+          if (hit) {
+            matchedName = hit.name || matchedName;
+            matchedPage = page.name || matchedPage;
+            break;
+          }
+        }
+        pushCandidate(requestedNodeId, matchedName, matchedPage);
+      }
+
+      for (const page of pages) {
+        const pageName = page.name || 'Page';
+        const children = Array.isArray(page.children) ? page.children : [];
+        for (const child of children) {
+          if (
+            child.id &&
+            (child.type === 'FRAME' || child.type === 'COMPONENT' || child.type === 'SECTION')
+          ) {
+            pushCandidate(child.id, child.name || 'Frame', pageName);
+            if (candidates.length >= 8) break;
+          }
+        }
+        if (candidates.length >= 8) break;
+      }
+
+      let renderedImages: Record<string, string | null> = {};
+      if (candidates.length > 0) {
+        const idsParam = candidates.map((c) => c.nodeId).join(',');
+        const imgResp = await fetch(
+          `https://api.figma.com/v1/images/${encodeURIComponent(fileKey)}?ids=${encodeURIComponent(idsParam)}&format=png&scale=2`,
+          {
+            headers: { 'X-Figma-Token': figmaToken },
+            signal: AbortSignal.timeout(20000),
+          }
+        );
+        if (imgResp.ok) {
+          const imgJson = (await imgResp.json()) as { images?: Record<string, string | null> };
+          renderedImages = imgJson.images ?? {};
+        }
+      }
+
+      const frames = candidates
+        .map((c) => ({
+          nodeId: c.nodeId,
+          name: c.name,
+          pageName: c.pageName,
+          imageUrl: renderedImages[c.nodeId] || '',
+        }))
+        .filter((f) => typeof f.imageUrl === 'string' && f.imageUrl.startsWith('https://'));
+
+      if (frames.length === 0 && typeof fileJson.thumbnailUrl === 'string' && fileJson.thumbnailUrl.startsWith('https://')) {
+        frames.push({
+          nodeId: requestedNodeId || '0:1',
+          name: `${fileJson.name || 'Figma File'} Preview`,
+          pageName: 'Overview',
+          imageUrl: fileJson.thumbnailUrl,
+        });
+      }
+
+      if (frames.length === 0) {
+        res.status(422).json({
+          error: 'No top-level frames or renderable preview images were found in this Figma file.',
+        });
+        return;
+      }
+
+      res.json({
+        fileKey,
+        fileName: fileJson.name || 'Figma Prototype',
+        thumbnailUrl:
+          typeof fileJson.thumbnailUrl === 'string' && fileJson.thumbnailUrl.startsWith('https://')
+            ? fileJson.thumbnailUrl
+            : frames[0].imageUrl,
+        normalizedUrl: parsedUrl.toString(),
+        frames,
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to reach Figma API at this time.';
+      res.status(502).json({ error: message });
+    }
+  });
+
   // Error handler for unexpected Express errors on /api/*
   app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     void _next;

@@ -68,6 +68,20 @@
           "type": "boolean",
           "description": "Whether in-buffer client-side PII masking is enforced."
         },
+        "stimulusImageUrl": {
+          "type": "string",
+          "maxLength": 2048,
+          "description": "Optional HTTPS screenshot or rendered Figma frame URL used as study stimulus."
+        },
+        "figmaUrl": {
+          "type": "string",
+          "maxLength": 1024,
+          "description": "Optional HTTPS Figma design or prototype URL."
+        },
+        "exposureSeconds": {
+          "type": "number",
+          "description": "Optional Five-Second Test exposure duration in seconds (1-60)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -585,6 +599,14 @@
         },
         "exposureSeconds": {
           "type": "number"
+        },
+        "stimulusImageUrl": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "figmaUrl": {
+          "type": "string",
+          "maxLength": 1024
         },
         "updatedAt": {
           "type": "string",
