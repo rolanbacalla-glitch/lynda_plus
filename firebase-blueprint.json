@@ -1154,6 +1154,171 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SyntheticPersona": {
+      "title": "SyntheticPersona",
+      "description": "Customisable AI persona used exclusively for pre-launch Synthetic Dry-Runs (strictly segregated from human participants).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the researcher owning this AI persona."
+        },
+        "basePresetId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Built-in preset identifier if overriding a curated default persona, or empty string for a custom persona."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "age": {
+          "type": "integer",
+          "minimum": 18,
+          "maximum": 100
+        },
+        "techComfort": {
+          "type": "string",
+          "enum": ["Low", "Moderate", "High"]
+        },
+        "skepticism": {
+          "type": "string",
+          "enum": ["Low", "Medium", "High"]
+        },
+        "domainContext": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "goals": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "painPoints": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "accessibilityNeeds": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "customInstructions": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "isPreset": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "basePresetId",
+        "name",
+        "role",
+        "age",
+        "techComfort",
+        "skepticism",
+        "domainContext",
+        "goals",
+        "painPoints",
+        "accessibilityNeeds",
+        "customInstructions",
+        "isPreset",
+        "updatedAt"
+      ]
+    },
+    "SyntheticRun": {
+      "title": "SyntheticRun",
+      "description": "Immutable AI Dry-Run pre-test simulation report strictly segregated from human studyResponses and human insights.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string"
+        },
+        "projectId": {
+          "type": "string"
+        },
+        "studyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "method": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "provider": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "isSynthetic": {
+          "type": "boolean",
+          "description": "Must always be true to enforce hard human/synthetic separation."
+        },
+        "hoursMetered": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "overallReadinessScore": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "executiveSummary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "scriptWarnings": {
+          "type": "array",
+          "description": "Up to 6 pre-launch script warnings."
+        },
+        "personaReactions": {
+          "type": "array",
+          "description": "1 to 4 simulated AI persona reactions."
+        },
+        "predictedFrictions": {
+          "type": "array",
+          "description": "Up to 6 predicted UX/script hypotheses."
+        },
+        "personaNames": {
+          "type": "array",
+          "description": "1 to 4 persona display names included in this run."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "projectId",
+        "studyName",
+        "method",
+        "provider",
+        "isSynthetic",
+        "hoursMetered",
+        "overallReadinessScore",
+        "executiveSummary",
+        "scriptWarnings",
+        "personaReactions",
+        "predictedFrictions",
+        "personaNames",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -1224,6 +1389,14 @@
     "/mcpServers/{serverId}": {
       "schema": { "$ref": "#/entities/McpServer" },
       "description": "Model Context Protocol (MCP) server registry managed exclusively by verified administrators."
+    },
+    "/syntheticPersonas/{personaId}": {
+      "schema": { "$ref": "#/entities/SyntheticPersona" },
+      "description": "Owner-isolated custom AI personas and preset overrides used exclusively for pre-launch Synthetic Dry-Runs."
+    },
+    "/syntheticRuns/{runId}": {
+      "schema": { "$ref": "#/entities/SyntheticRun" },
+      "description": "Owner-isolated immutable Synthetic Dry-Run reports strictly separated from human participant evidence."
     }
   }
 }

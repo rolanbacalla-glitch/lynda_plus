@@ -913,7 +913,7 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ...state.workspaceSettings,
       ...patch,
       synthesisHoursPool: Math.min(
-        10000,
+        1000000,
         Math.max(
           0,
           Number(
@@ -951,7 +951,7 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const setSynthesisHoursPool = async (hours: number): Promise<void> => {
-    const cap = activeUid ? 10000 : DEMO_LIMITS.credits;
+    const cap = activeUid ? 1000000 : DEMO_LIMITS.credits;
     const safeHours = Math.min(cap, Math.max(0, Number(hours.toFixed(1))));
     if (activeUid && isAdmin) {
       await updateWorkspaceSettings({ synthesisHoursPool: safeHours });
@@ -976,7 +976,7 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       // Billing top-ups are disabled in unauthenticated demo previews to prevent credit inflation
       return;
     }
-    const nextTotal = Math.min(10000, Math.max(0, Number((state.credits + hours).toFixed(1))));
+    const nextTotal = Math.min(1000000, Math.max(0, Number((state.credits + hours).toFixed(1))));
     if (isAdmin) {
       void updateWorkspaceSettings({ synthesisHoursPool: nextTotal }).catch(() => {
         // Error handled inside updateWorkspaceSettings

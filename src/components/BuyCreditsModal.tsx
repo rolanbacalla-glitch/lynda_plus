@@ -1,5 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { X, Check, Cloud, CreditCard, ExternalLink, Loader2, Ticket } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  Cloud,
+  CreditCard,
+  ExternalLink,
+  Loader2,
+  ShieldCheck,
+  Ticket,
+  X,
+} from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { createCheckoutSession, openBillingPortal } from '../services/billingService';
 import { normalizeVoucherCode, redeemVoucherCode } from '../services/adminService';
@@ -8,6 +18,8 @@ interface BuyCreditsModalProps {
   isOpen: boolean;
   onClose: () => void;
   onPurchase: (amount: number) => void;
+  onSetPool?: (hours: number) => Promise<void>;
+  currentHours?: number;
   userEmail?: string;
 }
 
@@ -41,10 +53,14 @@ const CREDIT_PACKS = [
   },
 ];
 
+const OWNER_QUICK_GRANTS = [25, 100, 500, 1000, 10000] as const;
+
 const BuyCreditsModal: React.FC<BuyCreditsModalProps> = ({
   isOpen,
   onClose,
   onPurchase,
+  onSetPool,
+  currentHours,
   userEmail,
 }) => {
   if (!isOpen) return null;
@@ -53,6 +69,8 @@ const BuyCreditsModal: React.FC<BuyCreditsModalProps> = ({
     <BuyCreditsModalContent
       onClose={onClose}
       onPurchase={onPurchase}
+      onSetPool={onSetPool}
+      currentHours={currentHours}
       userEmail={userEmail}
     />
   );
@@ -61,15 +79,22 @@ const BuyCreditsModal: React.FC<BuyCreditsModalProps> = ({
 const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = ({
   onClose,
   onPurchase,
+  onSetPool,
+  currentHours = 0,
   userEmail,
 }) => {
-  const { isDemoMode, signInWithGoogle } = useAuth();
+  const { isDemoMode, isRootAdmin, signInWithGoogle } = useAuth();
   const [busyPackId, setBusyPackId] = useState<string | null>(null);
   const [isPortalLoading, setIsPortalLoading] = useState(false);
+  const [isOwnerUpdating, setIsOwnerUpdating] = useState(false);
+  const [ownerPoolDraft, setOwnerPoolDraft] = useState<string | null>(null);
+  const [pendingLowerPool, setPendingLowerPool] = useState<number | null>(null);
   const [voucherInput, setVoucherInput] = useState('');
   const [redeemingVoucher, setRedeemingVoucher] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const displayedOwnerPool = ownerPoolDraft ?? currentHours.toFixed(1);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -79,7 +104,52 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const isBusy = busyPackId !== null || isPortalLoading || redeemingVoucher;
+  const isBusy = busyPackId !== null || isPortalLoading || redeemingVoucher || isOwnerUpdating;
+
+  const applyOwnerPool = async (nextHours: number, summaryText: string) => {
+    setIsOwnerUpdating(true);
+    setErrorMessage(null);
+    setPendingLowerPool(null);
+    try {
+      if (onSetPool) {
+        await onSetPool(nextHours);
+      } else {
+        onPurchase(Math.max(0, nextHours - currentHours));
+      }
+      setOwnerPoolDraft(null);
+      setStatusMessage(summaryText);
+    } catch (err) {
+      setStatusMessage(null);
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to update workspace hours.');
+    } finally {
+      setIsOwnerUpdating(false);
+    }
+  };
+
+  const handleOwnerQuickGrant = async (delta: number) => {
+    const nextTotal = Math.min(1000000, Number((currentHours + delta).toFixed(1)));
+    await applyOwnerPool(
+      nextTotal,
+      `+${delta.toLocaleString('en-GB')}h granted directly (Owner override — no Stripe payment). Pool is now ${nextTotal.toLocaleString('en-GB')}h.`
+    );
+  };
+
+  const handleOwnerSetExact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = Number(displayedOwnerPool);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1000000) {
+      setErrorMessage('Enter a synthesis pool amount between 0 and 1,000,000 hours.');
+      return;
+    }
+    if (parsed < currentHours) {
+      setPendingLowerPool(parsed);
+      return;
+    }
+    await applyOwnerPool(
+      parsed,
+      `Workspace synthesis pool updated directly to ${parsed.toLocaleString('en-GB')}h.`
+    );
+  };
 
   const handleRedeemVoucher = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -101,7 +171,7 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
         );
       } else if (result.rewardType === 'PercentOff') {
         setStatusMessage(
-          `Voucher ${result.code} redeemed (${result.rewardValue}% discount recorded). Contact your workspace admin for invoice application.`
+          `Voucher ${result.code} redeemed (${result.rewardValue}% discount recorded).`
         );
       } else {
         setStatusMessage(
@@ -200,14 +270,23 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
         <div className="p-6 md:p-8 space-y-6">
           <div className="flex items-start justify-between gap-4">
             <div>
+              {isRootAdmin && !isDemoMode && (
+                <p className="text-[11px] font-mono uppercase tracking-wider text-[var(--sys-primary)] font-semibold mb-1">
+                  Root Admin (Owner) · Stripe Bypassed
+                </p>
+              )}
               <h2
                 id="credits-modal-title"
                 className="text-xl font-bold text-[var(--sys-on-surface)]"
               >
-                Add Synthesis Hours
+                {isRootAdmin && !isDemoMode
+                  ? 'Owner Synthesis Hours Allocation'
+                  : 'Add Synthesis Hours'}
               </h2>
               <p className="text-sm text-[var(--sys-on-surface-secondary)] mt-1">
-                Credits apply immediately to transcription, Privacy Shield redaction, and thematic synthesis.
+                {isRootAdmin && !isDemoMode
+                  ? 'As Root Owner, payment is not required. Add or set workspace synthesis hours directly with zero Stripe checkout.'
+                  : 'Credits apply immediately to transcription, Privacy Shield redaction, and thematic synthesis.'}
               </p>
             </div>
             <button
@@ -220,61 +299,189 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
             </button>
           </div>
 
-          {isDemoMode && (
-            <div className="rounded-[var(--sys-radius-md)] bg-[var(--sys-primary-container)]/50 border border-[var(--sys-primary)]/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-0.5 text-xs">
-                <p className="font-semibold text-[var(--sys-on-surface)]">
-                  Demo Sandbox Pool (12.4h)
-                </p>
-                <p className="text-[var(--sys-on-surface-secondary)]">
-                  Credit packs and billing checkout are disabled in Demo Preview and reset on exit.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => void signInWithGoogle().catch(() => undefined)}
-                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs sys-btn-primary whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Cloud className="w-3.5 h-3.5" />
-                <span>Sign in with Google</span>
-              </button>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 tabular-nums">
-            {CREDIT_PACKS.map((pack) => {
-              const isPackBusy = busyPackId === pack.id;
-              return (
-                <button
-                  key={pack.id}
-                  type="button"
-                  disabled={isDemoMode || isBusy}
-                  onClick={() => handleSelectPack(pack.id, pack.amount)}
-                  className={`text-left p-5 rounded-[var(--sys-radius-md)] border transition-colors flex flex-col justify-between gap-4 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
-                    pack.featured
-                      ? 'bg-[var(--sys-primary-container)] border-[var(--sys-primary)] text-[var(--sys-on-primary-container)]'
-                      : 'bg-[var(--sys-surface-low)] border-[var(--sys-outline-variant)] text-[var(--sys-on-surface)] hover:border-[var(--sys-outline)]'
-                  }`}
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold">{pack.label}</span>
-                      {isPackBusy ? (
-                        <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
-                      ) : (
-                        pack.featured && <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      )}
-                    </div>
-                    <p className="text-2xl font-bold font-mono">+{pack.amount} hrs</p>
-                    <p className="text-xs opacity-80">
-                      {pack.price} · {pack.rate}
+          {isRootAdmin && !isDemoMode ? (
+            <div className="space-y-5">
+              <div className="rounded-[var(--sys-radius-md)] bg-[var(--sys-primary-container)]/40 border border-[var(--sys-primary)]/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <ShieldCheck className="w-5 h-5 text-[var(--sys-primary)] shrink-0 mt-0.5" />
+                  <div className="text-xs space-y-0.5">
+                    <p className="font-semibold text-[var(--sys-on-surface)]">
+                      Current Workspace Synthesis Pool:{' '}
+                      <span className="font-mono text-[var(--sys-primary)]">
+                        {currentHours.toLocaleString('en-GB', {
+                          minimumFractionDigits: 1,
+                          maximumFractionDigits: 1,
+                        })}
+                        h
+                      </span>
+                    </p>
+                    <p className="text-[var(--sys-on-surface-secondary)]">
+                      Owner allocations sync immediately to Firestore with no billing or card charges.
                     </p>
                   </div>
-                  <p className="text-xs leading-relaxed opacity-85">{pack.desc}</p>
-                </button>
-              );
-            })}
-          </div>
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[var(--sys-on-surface-tertiary)]">
+                  Instant Unrestricted Top-Up
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 tabular-nums">
+                  {OWNER_QUICK_GRANTS.map((amount) => (
+                    <button
+                      key={amount}
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleOwnerQuickGrant(amount)}
+                      className="px-3 py-3 rounded-[var(--sys-radius-md)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-low)] hover:border-[var(--sys-primary)] text-center transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <span className="block text-sm font-bold font-mono text-[var(--sys-on-surface)]">
+                        +{amount.toLocaleString('en-GB')}h
+                      </span>
+                      <span className="block text-[10px] text-[var(--sys-on-surface-tertiary)] mt-0.5">
+                        Owner Comp
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <form onSubmit={handleOwnerSetExact} className="space-y-2.5">
+                <label
+                  htmlFor="owner-exact-hours"
+                  className="block text-xs font-semibold uppercase tracking-wider text-[var(--sys-on-surface-tertiary)]"
+                >
+                  Set Exact Workspace Pool (0 – 1,000,000h)
+                </label>
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                  <input
+                    id="owner-exact-hours"
+                    type="number"
+                    min={0}
+                    max={1000000}
+                    step="0.5"
+                    disabled={isBusy}
+                    value={displayedOwnerPool}
+                    onChange={(e) => {
+                      setOwnerPoolDraft(e.target.value);
+                      setPendingLowerPool(null);
+                    }}
+                    className="flex-1 px-3.5 py-2 text-sm font-mono sys-input"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isBusy}
+                    className="px-5 py-2 text-xs sys-btn-primary cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {isOwnerUpdating ? 'Updating…' : 'Apply Pool Balance'}
+                  </button>
+                </div>
+              </form>
+
+              {pendingLowerPool !== null && (
+                <div
+                  role="alert"
+                  className="rounded-[var(--sys-radius-md)] bg-[var(--sys-warning-bg)] border border-[var(--sys-warning-fg)]/40 p-4 space-y-3 text-xs text-[var(--sys-warning-fg)]"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <p className="font-bold">Warning: Reducing Workspace Synthesis Pool</p>
+                      <p>
+                        You are about to reduce the workspace pool from{' '}
+                        <span className="font-mono font-semibold">{currentHours.toFixed(1)}h</span>{' '}
+                        down to{' '}
+                        <span className="font-mono font-semibold">
+                          {pendingLowerPool.toFixed(1)}h
+                        </span>
+                        . Team members relying on shared hours will see the lower balance immediately.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPendingLowerPool(null)}
+                      className="px-3 py-1.5 rounded-[var(--sys-radius-sm)] border border-[var(--sys-warning-fg)]/30 font-medium cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void applyOwnerPool(
+                          pendingLowerPool,
+                          `Workspace synthesis pool reduced to ${pendingLowerPool.toLocaleString('en-GB')}h.`
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-[var(--sys-radius-sm)] font-semibold cursor-pointer"
+                      style={{ backgroundColor: 'var(--sys-warning-fg)', color: '#ffffff' }}
+                    >
+                      Confirm Pool Reduction
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              {isDemoMode && (
+                <div className="rounded-[var(--sys-radius-md)] bg-[var(--sys-primary-container)]/50 border border-[var(--sys-primary)]/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5 text-xs">
+                    <p className="font-semibold text-[var(--sys-on-surface)]">
+                      Demo Sandbox Pool (12.4h)
+                    </p>
+                    <p className="text-[var(--sys-on-surface-secondary)]">
+                      Credit packs and billing checkout are disabled in Demo Preview and reset on exit.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void signInWithGoogle().catch(() => undefined)}
+                    className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs sys-btn-primary whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Cloud className="w-3.5 h-3.5" />
+                    <span>Sign in with Google</span>
+                  </button>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 tabular-nums">
+                {CREDIT_PACKS.map((pack) => {
+                  const isPackBusy = busyPackId === pack.id;
+                  return (
+                    <button
+                      key={pack.id}
+                      type="button"
+                      disabled={isDemoMode || isBusy}
+                      onClick={() => void handleSelectPack(pack.id, pack.amount)}
+                      className={`text-left p-5 rounded-[var(--sys-radius-md)] border transition-colors flex flex-col justify-between gap-4 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                        pack.featured
+                          ? 'bg-[var(--sys-primary-container)] border-[var(--sys-primary)] text-[var(--sys-on-primary-container)]'
+                          : 'bg-[var(--sys-surface-low)] border-[var(--sys-outline-variant)] text-[var(--sys-on-surface)] hover:border-[var(--sys-outline)]'
+                      }`}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold">{pack.label}</span>
+                          {isPackBusy ? (
+                            <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+                          ) : (
+                            pack.featured && <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          )}
+                        </div>
+                        <p className="text-2xl font-bold font-mono">+{pack.amount} hrs</p>
+                        <p className="text-xs opacity-80">
+                          {pack.price} · {pack.rate}
+                        </p>
+                      </div>
+                      <p className="text-xs leading-relaxed opacity-85">{pack.desc}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
 
           <form
             onSubmit={handleRedeemVoucher}
@@ -282,7 +489,7 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
           >
             <div className="flex items-center gap-2 text-xs font-medium text-[var(--sys-on-surface-secondary)] shrink-0">
               <Ticket className="w-4 h-4 text-[var(--sys-primary)]" aria-hidden="true" />
-              <span>Voucher Code</span>
+              <span>{isRootAdmin && !isDemoMode ? 'Test Voucher Code' : 'Voucher Code'}</span>
             </div>
             <input
               type="text"
@@ -315,27 +522,29 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
           {errorMessage && (
             <div
               role="alert"
-              className="rounded-[var(--sys-radius-md)] bg-[var(--sys-danger-container,rgba(220,38,38,0.1))] border border-[var(--sys-danger-fg,#dc2626)] px-4 py-3 text-xs text-[var(--sys-danger-fg,#dc2626)]"
+              className="rounded-[var(--sys-radius-md)] bg-[var(--sys-danger-bg)] border border-[var(--sys-danger-fg)] px-4 py-3 text-xs text-[var(--sys-danger-fg)]"
             >
               {errorMessage}
             </div>
           )}
 
-          <div className="pt-4 border-t border-[var(--sys-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[var(--sys-on-surface-tertiary)]">
-            <span className="inline-flex items-center gap-2 text-[var(--sys-on-surface-secondary)] font-medium">
-              <CreditCard className="w-4 h-4" aria-hidden="true" />
-              Unused hours roll over across billing cycles
-            </span>
-            <button
-              type="button"
-              disabled={isDemoMode || isBusy}
-              onClick={handleOpenPortal}
-              className="inline-flex items-center gap-1.5 text-[var(--sys-primary)] font-semibold hover:underline cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed self-start sm:self-auto"
-            >
-              <span>Manage Billing</span>
-              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-          </div>
+          {!(isRootAdmin && !isDemoMode) && (
+            <div className="pt-4 border-t border-[var(--sys-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[var(--sys-on-surface-tertiary)]">
+              <span className="inline-flex items-center gap-2 text-[var(--sys-on-surface-secondary)] font-medium">
+                <CreditCard className="w-4 h-4" aria-hidden="true" />
+                Unused hours roll over across billing cycles
+              </span>
+              <button
+                type="button"
+                disabled={isDemoMode || isBusy}
+                onClick={() => void handleOpenPortal()}
+                className="inline-flex items-center gap-1.5 text-[var(--sys-primary)] font-semibold hover:underline cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed self-start sm:self-auto"
+              >
+                <span>Manage Billing</span>
+                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  Bot,
   Check,
   CheckSquare,
   Copy,
@@ -27,7 +28,9 @@ import {
 } from 'lucide-react';
 import { useResearch } from '../contexts/ResearchContext';
 import { useAuth } from '../hooks/useAuth';
+import { useSyntheticLab } from '../hooks/useSyntheticLab';
 import MediaUploadModal from '../components/MediaUploadModal';
+import { SyntheticDryRunStudio } from '../components/SyntheticDryRunStudio';
 import { exportStudyBriefToDrive } from '../services/googleDriveService';
 import {
   exportInsightToJira,
@@ -175,6 +178,8 @@ const ProjectInsights: React.FC = () => {
     logDriveExport,
   } = useResearch();
   const { driveAccessToken, connectGoogleDrive, isDemoMode } = useAuth();
+  const { runs: syntheticRuns } = useSyntheticLab();
+  const syntheticSectionRef = useRef<HTMLElement | null>(null);
 
   const project = projects.find((p) => p.id === projectId) || projects[0] || null;
   const [severityFilter, setSeverityFilter] = useState<'All' | InsightItem['severity']>('All');
@@ -222,7 +227,7 @@ const ProjectInsights: React.FC = () => {
         setDriveError('Google Drive authorisation is required to export this study brief.');
         return;
       }
-      const created = await exportStudyBriefToDrive(token, project, insights);
+      const created = await exportStudyBriefToDrive(token, project, insights, syntheticRuns);
       logDriveExport({
         driveFileId: created.id,
         fileName: created.name,
@@ -525,6 +530,16 @@ const ProjectInsights: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() =>
+              syntheticSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }
+            className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 text-xs sys-btn-secondary whitespace-nowrap cursor-pointer"
+          >
+            <Bot className="w-3.5 h-3.5 text-[var(--sys-primary)]" />
+            <span>AI Dry-Run</span>
+          </button>
           <button
             type="button"
             onClick={() => setShowUploadModal(true)}
@@ -1637,6 +1652,31 @@ const ProjectInsights: React.FC = () => {
           </section>
         </div>
       </div>
+
+      {/* Segregated Synthetic Pre-Test / AI Dry-Run Lab (never blended with human insights above) */}
+      <section
+        ref={syntheticSectionRef}
+        className="pt-8 border-t-2 border-dashed border-[var(--sys-outline-variant)] space-y-4 print:hidden"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-bold text-[var(--sys-on-surface)] flex items-center gap-2">
+              <Bot className="w-5 h-5 text-[var(--sys-primary)]" />
+              <span>Synthetic Pre-Test (AI Dry-Run)</span>
+            </h2>
+            <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-0.5">
+              Stress-test this study&apos;s script with customisable AI personas before or alongside human recruitment. Strictly isolated from human metrics above.
+            </p>
+          </div>
+          <Link
+            to="/dashboard/synthetic-lab"
+            className="text-xs font-semibold text-[var(--sys-primary)] hover:underline no-underline shrink-0"
+          >
+            Open Full AI Personas Lab →
+          </Link>
+        </div>
+        <SyntheticDryRunStudio study={project} compact />
+      </section>
 
       <MediaUploadModal
         isOpen={showUploadModal}

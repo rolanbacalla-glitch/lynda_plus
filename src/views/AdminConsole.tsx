@@ -169,7 +169,7 @@ const AdminConsole: React.FC = () => {
     );
   }
 
-  const handleToggleSetting = async (
+  const executeToggleSetting = async (
     key:
       | 'samlSsoEnforced'
       | 'privacyShieldDefault'
@@ -189,28 +189,64 @@ const AdminConsole: React.FC = () => {
     }
   };
 
-  const handleResidencyChange = async (region: DataResidencyRegion) => {
-    setSavingPolicy(true);
-    try {
-      await updateWorkspaceSettings({ dataResidency: region });
-      showNotice(`Primary data residency updated to ${region}.`);
-    } catch (err) {
-      showError(err instanceof Error ? err.message : 'Unable to update data residency.');
-    } finally {
-      setSavingPolicy(false);
-    }
-  };
-
-  const handleApplyHours = async (targetHours: number) => {
-    if (Number.isNaN(targetHours) || targetHours < 0 || targetHours > 10000) {
-      showError('Synthesis hours must be between 0 and 10,000.');
+  const handleToggleSetting = (
+    key:
+      | 'samlSsoEnforced'
+      | 'privacyShieldDefault'
+      | 'britishSpellingDefault'
+      | 'autoCorrectEnabledDefault',
+    nextVal: boolean,
+    label: string
+  ) => {
+    const isSecurityCritical = key === 'samlSsoEnforced' || key === 'privacyShieldDefault';
+    if (isSecurityCritical) {
+      setPendingDelete({
+        label: `${nextVal ? 'Enable' : 'Disable'} ${label}`,
+        description: !nextVal
+          ? `Disabling ${label} relaxes workspace-wide compliance safeguards for all researchers and newly created studies.`
+          : `Enabling ${label} enforces this security policy across the entire workspace immediately.`,
+        severity: !nextVal ? 'danger' : 'warning',
+        confirmLabel: `${nextVal ? 'Enable' : 'Disable'} Policy`,
+        impactDetails: [
+          `Policy: ${label}`,
+          `Setting: ${!nextVal ? 'Enabled' : 'Disabled'} → ${nextVal ? 'Enabled' : 'Disabled'}`,
+        ],
+        onConfirm: () => executeToggleSetting(key, nextVal, label),
+      });
       return;
     }
+    void executeToggleSetting(key, nextVal, label);
+  };
+
+  const handleResidencyChange = (region: DataResidencyRegion) => {
+    if (region === workspaceSettings.dataResidency) return;
+    setPendingDelete({
+      label: `Change Data Residency to ${region}`,
+      description:
+        'Updating the primary compliance data residency policy alters the regional governance standard shown to researchers and auditors.',
+      severity: 'warning',
+      confirmLabel: 'Confirm Residency Change',
+      impactDetails: [`Data Residency: ${workspaceSettings.dataResidency} → ${region}`],
+      onConfirm: async () => {
+        setSavingPolicy(true);
+        try {
+          await updateWorkspaceSettings({ dataResidency: region });
+          showNotice(`Primary data residency updated to ${region}.`);
+        } catch (err) {
+          showError(err instanceof Error ? err.message : 'Unable to update data residency.');
+        } finally {
+          setSavingPolicy(false);
+        }
+      },
+    });
+  };
+
+  const executeApplyHours = async (targetHours: number) => {
     setSavingPolicy(true);
     try {
       await setSynthesisHoursPool(targetHours);
       setCustomHoursDraft(null);
-      showNotice(`Workspace synthesis hours pool set to ${targetHours.toFixed(1)}h.`);
+      showNotice(`Workspace synthesis hours pool set to ${targetHours.toLocaleString('en-GB')}h.`);
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Unable to update synthesis hours pool.');
     } finally {
@@ -218,7 +254,25 @@ const AdminConsole: React.FC = () => {
     }
   };
 
-
+  const handleApplyHours = (targetHours: number) => {
+    if (Number.isNaN(targetHours) || targetHours < 0 || targetHours > 1000000) {
+      showError('Synthesis hours must be between 0 and 1,000,000.');
+      return;
+    }
+    if (targetHours < credits) {
+      setPendingDelete({
+        label: `Reduce Synthesis Pool to ${targetHours.toFixed(1)}h`,
+        description:
+          'You are reducing the shared workspace synthesis pool. Team members will immediately see the lower balance.',
+        severity: 'warning',
+        confirmLabel: 'Confirm Pool Reduction',
+        impactDetails: [`Workspace Pool: ${credits.toFixed(1)}h → ${targetHours.toFixed(1)}h`],
+        onConfirm: () => executeApplyHours(targetHours),
+      });
+      return;
+    }
+    void executeApplyHours(targetHours);
+  };
 
   const handleCopyUid = async () => {
     if (!currentUser?.uid) return;
@@ -231,13 +285,18 @@ const AdminConsole: React.FC = () => {
     }
   };
 
+  const cancelPendingAction = () => {
+    const action = pendingDelete;
+    setPendingDelete(null);
+    action?.onCancel?.();
+  };
+
   const confirmAndExecute = async () => {
     if (!pendingDelete) return;
     const action = pendingDelete;
     setPendingDelete(null);
     try {
       await action.onConfirm();
-      showNotice(`${action.label} completed.`);
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Action failed.');
     }
@@ -434,6 +493,7 @@ const AdminConsole: React.FC = () => {
           workgroups={workgroups}
           credits={credits}
           currentAdminEmail={currentUser?.email || 'admin@lyndaplus.app'}
+          isRootAdmin={isRootAdmin}
           isCloudSynced={isCloudSynced}
           onSetSynthesisPool={setSynthesisHoursPool}
           onAddCredits={addCredits}
@@ -572,15 +632,7 @@ const AdminConsole: React.FC = () => {
                 <button
                   type="button"
                   disabled={savingPolicy}
-                  onClick={() => void handleApplyHours(credits + 10)}
-                  className="px-3 py-1.5 text-xs font-semibold sys-btn-secondary cursor-pointer"
-                >
-                  +10h
-                </button>
-                <button
-                  type="button"
-                  disabled={savingPolicy}
-                  onClick={() => void handleApplyHours(credits + 50)}
+                  onClick={() => handleApplyHours(credits + 50)}
                   className="px-3 py-1.5 text-xs font-semibold sys-btn-secondary cursor-pointer"
                 >
                   +50h
@@ -588,25 +640,33 @@ const AdminConsole: React.FC = () => {
                 <button
                   type="button"
                   disabled={savingPolicy}
-                  onClick={() => void handleApplyHours(100)}
+                  onClick={() => handleApplyHours(credits + 100)}
                   className="px-3 py-1.5 text-xs font-semibold sys-btn-secondary cursor-pointer"
                 >
-                  Reset to 100h
+                  +100h
+                </button>
+                <button
+                  type="button"
+                  disabled={savingPolicy}
+                  onClick={() => handleApplyHours(credits + 1000)}
+                  className="px-3 py-1.5 text-xs font-semibold sys-btn-secondary cursor-pointer"
+                >
+                  +1,000h
                 </button>
               </div>
 
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void handleApplyHours(Number(displayedCustomHours));
+                  handleApplyHours(Number(displayedCustomHours));
                 }}
                 className="flex items-center gap-2"
               >
                 <input
                   type="number"
-                  step="0.1"
+                  step="0.5"
                   min="0"
-                  max="10000"
+                  max="1000000"
                   value={displayedCustomHours}
                   onChange={(e) => setCustomHoursDraft(e.target.value)}
                   aria-label="Custom synthesis hours quota"
@@ -685,8 +745,26 @@ const AdminConsole: React.FC = () => {
                         value={project.status}
                         onChange={(e) => {
                           const nextStatus = e.target.value as Project['status'];
-                          updateProjectStatus(project.id, nextStatus);
-                          showNotice(`Study "${project.name}" status changed to ${nextStatus}.`);
+                          if (nextStatus === project.status) return;
+                          const isSensitive =
+                            project.status === 'Completed' || project.status === 'Live';
+                          setPendingDelete({
+                            label: `Override status for "${project.name}"`,
+                            description:
+                              project.status === 'Completed'
+                                ? 'Reopening a Completed study unlocks its lifecycle state and alters audit history.'
+                                : 'Changing a study’s lifecycle status immediately affects participant access and reporting.',
+                            severity: isSensitive ? 'danger' : 'warning',
+                            confirmLabel: `Set Status to ${nextStatus}`,
+                            impactDetails: [
+                              `Study: ${project.name}`,
+                              `Lifecycle: ${project.status} → ${nextStatus}`,
+                            ],
+                            onConfirm: () => {
+                              updateProjectStatus(project.id, nextStatus);
+                              showNotice(`Study "${project.name}" status changed to ${nextStatus}.`);
+                            },
+                          });
                         }}
                         aria-label={`Change status for ${project.name}`}
                         className="h-8 px-2.5 text-xs font-semibold sys-input"
@@ -715,7 +793,16 @@ const AdminConsole: React.FC = () => {
                               label: `Delete study "${project.name}"`,
                               description:
                                 'This permanently removes the study document from Firestore. Associated insights or sessions will no longer reference an active study.',
-                              onConfirm: () => deleteProject(project.id),
+                              severity: 'danger',
+                              confirmLabel: 'Delete Study',
+                              impactDetails: [
+                                `Study: ${project.name} (${project.status})`,
+                                `Participants: ${project.participants}/${project.targetParticipants}`,
+                              ],
+                              onConfirm: () => {
+                                deleteProject(project.id);
+                                showNotice(`Study "${project.name}" deleted.`);
+                              },
                             })
                           }
                           aria-label={`Delete study ${project.name}`}
@@ -789,8 +876,22 @@ const AdminConsole: React.FC = () => {
                           value={session.status}
                           onChange={(e) => {
                             const nextStatus = e.target.value as ResearchSession['status'];
-                            updateSessionStatus(session.id, nextStatus);
-                            showNotice(`Session status updated to ${nextStatus}.`);
+                            if (nextStatus === session.status) return;
+                            setPendingDelete({
+                              label: `Override session status for ${session.participantName}`,
+                              description:
+                                'Changing a session’s recorded state immediately updates live booth and synthesis views.',
+                              severity: session.status === 'Completed' ? 'danger' : 'warning',
+                              confirmLabel: `Set Session to ${nextStatus}`,
+                              impactDetails: [
+                                `Study: ${session.studyName}`,
+                                `Status: ${session.status} → ${nextStatus}`,
+                              ],
+                              onConfirm: () => {
+                                updateSessionStatus(session.id, nextStatus);
+                                showNotice(`Session status updated to ${nextStatus}.`);
+                              },
+                            });
                           }}
                           aria-label={`Change status for ${session.studyName}`}
                           className="h-8 px-2.5 text-xs font-semibold sys-input"
@@ -807,8 +908,17 @@ const AdminConsole: React.FC = () => {
                             setPendingDelete({
                               label: `Delete session with ${session.participantName}`,
                               description:
-                                'This permanently deletes the session record from Firestore.',
-                              onConfirm: () => deleteSession(session.id),
+                                'This permanently deletes the session record from Firestore. This cannot be undone.',
+                              severity: 'danger',
+                              confirmLabel: 'Delete Session',
+                              impactDetails: [
+                                `Study: ${session.studyName}`,
+                                `Participant: ${session.participantName}`,
+                              ],
+                              onConfirm: () => {
+                                deleteSession(session.id);
+                                showNotice(`Deleted session with ${session.participantName}.`);
+                              },
                             })
                           }
                           aria-label={`Delete session ${session.id}`}
@@ -864,7 +974,12 @@ const AdminConsole: React.FC = () => {
                         label: `Delete insight "${ins.title}"`,
                         description:
                           'This permanently deletes this insight from the workspace repository.',
-                        onConfirm: () => deleteInsight(ins.id),
+                        severity: 'danger',
+                        confirmLabel: 'Delete Insight',
+                        onConfirm: () => {
+                          deleteInsight(ins.id);
+                          showNotice(`Deleted insight "${ins.title}".`);
+                        },
                       })
                     }
                     aria-label={`Delete insight ${ins.title}`}
@@ -917,7 +1032,12 @@ const AdminConsole: React.FC = () => {
                         label: `Remove panellist "${p.name}"`,
                         description:
                           'This permanently deletes the panellist record from Firestore (GDPR right to erasure).',
-                        onConfirm: () => deleteParticipant(p.id),
+                        severity: 'danger',
+                        confirmLabel: 'Erase Panellist',
+                        onConfirm: () => {
+                          deleteParticipant(p.id);
+                          showNotice(`Removed panellist "${p.name}".`);
+                        },
                       })
                     }
                     aria-label={`Remove panellist ${p.name}`}
@@ -981,7 +1101,12 @@ const AdminConsole: React.FC = () => {
                       setPendingDelete({
                         label: `Delete action item "${task.title}"`,
                         description: 'This permanently deletes the task from Firestore.',
-                        onConfirm: () => deleteTask(task.id),
+                        severity: 'danger',
+                        confirmLabel: 'Delete Task',
+                        onConfirm: () => {
+                          deleteTask(task.id);
+                          showNotice(`Deleted action item "${task.title}".`);
+                        },
                       })
                     }
                     aria-label={`Delete task ${task.title}`}
@@ -1032,8 +1157,13 @@ const AdminConsole: React.FC = () => {
                       setPendingDelete({
                         label: `Purge Drive audit log "${rec.fileName}"`,
                         description:
-                          'This permanently deletes the audit log entry from Firestore.',
-                        onConfirm: () => deleteDriveExport(rec.id),
+                          'This permanently deletes the audit log entry from Firestore. Compliance audit history cannot be recovered once purged.',
+                        severity: 'danger',
+                        confirmLabel: 'Purge Audit Log',
+                        onConfirm: () => {
+                          deleteDriveExport(rec.id);
+                          showNotice(`Purged Drive audit log "${rec.fileName}".`);
+                        },
                       })
                     }
                     aria-label={`Purge Drive log ${rec.fileName}`}
@@ -1053,66 +1183,94 @@ const AdminConsole: React.FC = () => {
         </div>
       )}
 
-      {/* Confirmation Modal */}
-      {pendingDelete && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="confirm-delete-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-        >
+      {/* Serious-Action Warning & Confirmation Modal */}
+      {pendingDelete && (() => {
+        const isDanger = (pendingDelete.severity ?? 'danger') === 'danger';
+        const accentBg = isDanger ? 'var(--sys-danger-bg)' : 'var(--sys-warning-bg)';
+        const accentFg = isDanger ? 'var(--sys-danger-fg)' : 'var(--sys-warning-fg)';
+        return (
           <div
-            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
-            onClick={() => setPendingDelete(null)}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 w-full max-w-md rounded-[var(--sys-radius-lg)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline)] p-6 space-y-4 shadow-xl">
-            <div className="flex items-start gap-3">
-              <div
-                className="w-10 h-10 rounded-[var(--sys-radius-sm)] flex items-center justify-center shrink-0"
-                style={{
-                  backgroundColor: 'var(--sys-danger-bg)',
-                  color: 'var(--sys-danger-fg)',
-                }}
-              >
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div className="space-y-1">
-                <h2
-                  id="confirm-delete-title"
-                  className="text-base font-bold text-[var(--sys-on-surface)]"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-delete-title"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          >
+            <div
+              className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+              onClick={cancelPendingAction}
+              aria-hidden="true"
+            />
+            <div className="relative z-10 w-full max-w-md rounded-[var(--sys-radius-lg)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline)] p-6 space-y-4 shadow-xl">
+              <div className="flex items-start gap-3">
+                <div
+                  className="w-10 h-10 rounded-[var(--sys-radius-sm)] flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: accentBg,
+                    color: accentFg,
+                  }}
                 >
-                  {pendingDelete.label}?
-                </h2>
-                <p className="text-xs text-[var(--sys-on-surface-secondary)] leading-relaxed">
-                  {pendingDelete.description}
-                </p>
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div className="space-y-1 min-w-0">
+                  <p
+                    className="text-[11px] font-mono uppercase tracking-wider font-semibold"
+                    style={{ color: accentFg }}
+                  >
+                    {isDanger ? 'Serious Action Warning' : 'Confirmation Warning'}
+                  </p>
+                  <h2
+                    id="confirm-delete-title"
+                    className="text-base font-bold text-[var(--sys-on-surface)]"
+                  >
+                    {pendingDelete.label}?
+                  </h2>
+                  <p className="text-xs text-[var(--sys-on-surface-secondary)] leading-relaxed">
+                    {pendingDelete.description}
+                  </p>
+                </div>
               </div>
-            </div>
 
-            <div className="pt-2 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setPendingDelete(null)}
-                className="px-4 py-2 text-xs sys-btn-secondary cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmAndExecute()}
-                className="px-4 py-2 text-xs font-semibold rounded-[var(--sys-radius-sm)] cursor-pointer transition-opacity hover:opacity-90"
-                style={{
-                  backgroundColor: 'var(--sys-danger-fg)',
-                  color: '#ffffff',
-                }}
-              >
-                Confirm Delete
-              </button>
+              {pendingDelete.impactDetails && pendingDelete.impactDetails.length > 0 && (
+                <div
+                  className="rounded-[var(--sys-radius-md)] border p-3 space-y-1 text-xs"
+                  style={{
+                    backgroundColor: accentBg,
+                    borderColor: accentFg,
+                    color: accentFg,
+                  }}
+                >
+                  {pendingDelete.impactDetails.map((detail) => (
+                    <p key={detail} className="font-mono text-[11px] leading-snug">
+                      • {detail}
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={cancelPendingAction}
+                  className="px-4 py-2 text-xs sys-btn-secondary cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void confirmAndExecute()}
+                  className="px-4 py-2 text-xs font-semibold rounded-[var(--sys-radius-sm)] cursor-pointer transition-opacity hover:opacity-90"
+                  style={{
+                    backgroundColor: accentFg,
+                    color: '#ffffff',
+                  }}
+                >
+                  {pendingDelete.confirmLabel || (isDanger ? 'Confirm Delete' : 'Confirm Update')}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

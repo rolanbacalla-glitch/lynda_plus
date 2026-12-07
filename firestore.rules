@@ -238,7 +238,7 @@ service cloud.firestore {
         data.autoCorrectEnabledDefault is bool &&
         data.synthesisHoursPool is number &&
         data.synthesisHoursPool >= 0 &&
-        data.synthesisHoursPool <= 10000 &&
+        data.synthesisHoursPool <= 1000000 &&
         isValidString(data.updatedBy, 1, 120) &&
         data.updatedAt is timestamp;
     }
@@ -372,7 +372,7 @@ service cloud.firestore {
         isValidString(data.workgroupId, 0, 128) &&
         isValidString(data.provider, 1, 40) &&
         data.emailVerified is bool &&
-        data.hoursQuota is number && data.hoursQuota >= 0 && data.hoursQuota <= 10000 &&
+        data.hoursQuota is number && data.hoursQuota >= 0 && data.hoursQuota <= 1000000 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -391,8 +391,8 @@ service cloud.firestore {
         isValidString(data.name, 1, 120) &&
         isValidString(data.slug, 1, 80) &&
         data.plan in ['Starter', 'Growth', 'Enterprise'] &&
-        data.seatLimit is number && data.seatLimit >= 1 && data.seatLimit <= 10000 &&
-        data.monthlyHoursQuota is number && data.monthlyHoursQuota >= 0 && data.monthlyHoursQuota <= 100000 &&
+        data.seatLimit is number && data.seatLimit >= 1 && data.seatLimit <= 1000000 &&
+        data.monthlyHoursQuota is number && data.monthlyHoursQuota >= 0 && data.monthlyHoursQuota <= 10000000 &&
         data.dataResidency in ['EU-West (London)', 'EU-Central (Frankfurt)', 'UK-South'] &&
         data.privacyShieldLocked is bool &&
         data.status in ['Active', 'Archived'] &&
@@ -416,7 +416,7 @@ service cloud.firestore {
         isValidString(data.packName, 1, 120) &&
         data.kind in ['Subscription', 'Credit Pack', 'Enterprise Invoice', 'Voucher Redemption', 'Admin Adjustment'] &&
         data.amountGbp is number && data.amountGbp >= 0 && data.amountGbp <= 1000000 &&
-        data.hoursGranted is number && data.hoursGranted >= 0 && data.hoursGranted <= 100000 &&
+        data.hoursGranted is number && data.hoursGranted >= 0 && data.hoursGranted <= 10000000 &&
         data.status in ['Paid', 'Pending', 'Refunded', 'Comp'] &&
         isValidString(data.reference, 0, 120) &&
         isValidString(data.createdBy, 3, 160) &&
@@ -437,7 +437,7 @@ service cloud.firestore {
         data.code.matches('^[A-Z0-9_\\-]+$') &&
         isValidString(data.description, 0, 240) &&
         data.rewardType in ['Hours', 'PercentOff', 'PlanUpgrade'] &&
-        data.rewardValue is number && data.rewardValue >= 1 && data.rewardValue <= 10000 &&
+        data.rewardValue is number && data.rewardValue >= 1 && data.rewardValue <= 1000000 &&
         data.maxRedemptions is number && data.maxRedemptions >= 1 && data.maxRedemptions <= 100000 &&
         data.redemptionsUsed is number && data.redemptionsUsed >= 0 && data.redemptionsUsed <= data.maxRedemptions &&
         isValidString(data.expiresAt, 0, 32) &&
@@ -486,6 +486,92 @@ service cloud.firestore {
         isValidString(data.createdBy, 3, 160) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidSyntheticPersona(data) {
+      return data.keys().hasAll([
+          'ownerId', 'basePresetId', 'name', 'role', 'age', 'techComfort', 'skepticism',
+          'domainContext', 'goals', 'painPoints', 'accessibilityNeeds',
+          'customInstructions', 'isPreset', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'basePresetId', 'name', 'role', 'age', 'techComfort', 'skepticism',
+          'domainContext', 'goals', 'painPoints', 'accessibilityNeeds',
+          'customInstructions', 'isPreset', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        (data.ownerId == request.auth.uid || isAdmin()) &&
+        isValidString(data.basePresetId, 0, 64) &&
+        isValidString(data.name, 1, 80) &&
+        isValidString(data.role, 1, 120) &&
+        data.age is number && data.age >= 18 && data.age <= 100 &&
+        data.techComfort in ['Low', 'Moderate', 'High'] &&
+        data.skepticism in ['Low', 'Medium', 'High'] &&
+        isValidString(data.domainContext, 0, 240) &&
+        isValidString(data.goals, 0, 320) &&
+        isValidString(data.painPoints, 0, 320) &&
+        isValidString(data.accessibilityNeeds, 0, 240) &&
+        isValidString(data.customInstructions, 0, 400) &&
+        data.isPreset is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSyntheticRun(data) {
+      return data.keys().hasAll([
+          'ownerId', 'projectId', 'studyName', 'method', 'provider', 'isSynthetic',
+          'hoursMetered', 'overallReadinessScore', 'executiveSummary', 'scriptWarnings',
+          'personaReactions', 'predictedFrictions', 'personaNames', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'projectId', 'studyName', 'method', 'provider', 'isSynthetic',
+          'hoursMetered', 'overallReadinessScore', 'executiveSummary', 'scriptWarnings',
+          'personaReactions', 'predictedFrictions', 'personaNames', 'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        (data.ownerId == request.auth.uid || isAdmin()) &&
+        isValidId(data.projectId) &&
+        isValidString(data.studyName, 1, 160) &&
+        isValidString(data.method, 1, 60) &&
+        isValidString(data.provider, 1, 60) &&
+        data.isSynthetic == true &&
+        data.hoursMetered is number && data.hoursMetered >= 0 && data.hoursMetered <= 5 &&
+        data.overallReadinessScore is number && data.overallReadinessScore >= 0 && data.overallReadinessScore <= 100 &&
+        isValidString(data.executiveSummary, 1, 1200) &&
+        data.scriptWarnings is list && data.scriptWarnings.size() <= 6 &&
+        (data.scriptWarnings.size() == 0 || isValidString(data.scriptWarnings[0], 1, 280)) &&
+        data.personaReactions is list && data.personaReactions.size() >= 1 && data.personaReactions.size() <= 4 &&
+        data.personaReactions[0] is map &&
+        data.personaReactions[0].keys().hasAll([
+          'personaId', 'personaName', 'personaRole', 'predictedOutcome',
+          'confidenceScore', 'simulatedResponse', 'hesitationTrigger', 'accessibilityOrTrustNote'
+        ]) &&
+        data.personaReactions[0].keys().hasOnly([
+          'personaId', 'personaName', 'personaRole', 'predictedOutcome',
+          'confidenceScore', 'simulatedResponse', 'hesitationTrigger', 'accessibilityOrTrustNote'
+        ]) &&
+        isValidString(data.personaReactions[0].personaId, 1, 64) &&
+        isValidString(data.personaReactions[0].personaName, 1, 80) &&
+        isValidString(data.personaReactions[0].personaRole, 1, 120) &&
+        data.personaReactions[0].predictedOutcome in ['Completed Smoothly', 'Completed with Friction', 'Likely Drop-Off'] &&
+        data.personaReactions[0].confidenceScore is number &&
+        data.personaReactions[0].confidenceScore >= 1 && data.personaReactions[0].confidenceScore <= 5 &&
+        isValidString(data.personaReactions[0].simulatedResponse, 0, 1000) &&
+        isValidString(data.personaReactions[0].hesitationTrigger, 0, 320) &&
+        isValidString(data.personaReactions[0].accessibilityOrTrustNote, 0, 320) &&
+        data.predictedFrictions is list && data.predictedFrictions.size() <= 6 &&
+        (data.predictedFrictions.size() == 0 || (
+          data.predictedFrictions[0] is map &&
+          data.predictedFrictions[0].keys().hasAll(['title', 'description', 'severity', 'affectedPersonas']) &&
+          data.predictedFrictions[0].keys().hasOnly(['title', 'description', 'severity', 'affectedPersonas']) &&
+          isValidString(data.predictedFrictions[0].title, 1, 180) &&
+          isValidString(data.predictedFrictions[0].description, 1, 600) &&
+          data.predictedFrictions[0].severity in ['Critical', 'Opportunity', 'Positive'] &&
+          data.predictedFrictions[0].affectedPersonas is list &&
+          data.predictedFrictions[0].affectedPersonas.size() <= 4
+        )) &&
+        data.personaNames is list && data.personaNames.size() >= 1 && data.personaNames.size() <= 4 &&
+        isValidString(data.personaNames[0], 1, 80) &&
+        data.createdAt is timestamp;
     }
 
     // -------------------------------------------------------------------------
@@ -816,6 +902,32 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(serverId);
+    }
+
+    match /syntheticPersonas/{personaId} {
+      allow get: if isSignedIn() && isValidId(personaId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() && isValidId(personaId) &&
+        isValidSyntheticPersona(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(personaId) &&
+        isValidSyntheticPersona(incoming()) &&
+        (isOwner(existing().ownerId) || isAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().basePresetId == existing().basePresetId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isVerifiedUser() && isValidId(personaId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    match /syntheticRuns/{runId} {
+      allow get: if isSignedIn() && isValidId(runId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() && isValidId(runId) &&
+        isValidSyntheticRun(incoming()) &&
+        incoming().createdAt == request.time &&
+        (ownsProject(incoming().projectId) || isAdmin());
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(runId) && (isOwner(existing().ownerId) || isAdmin());
     }
   }
 }

@@ -9,11 +9,14 @@ import {
   ShieldCheck,
   Trash2,
   UserCheck,
+  UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import { ROOT_ADMIN_EMAIL } from '../../contexts/AuthContextInstance';
 import type { DataResidencyRegion } from '../../contexts/ResearchContext';
 import {
+  createUserAccountByAdmin,
   createWorkgroup,
   deleteUserAccount,
   deleteWorkgroup,
@@ -37,8 +40,14 @@ export interface DelegatedAdminSummary {
 export interface PendingAdminDelete {
   label: string;
   description: string;
+  severity?: 'warning' | 'danger';
+  confirmLabel?: string;
+  impactDetails?: string[];
   onConfirm: () => void | Promise<void>;
+  onCancel?: () => void;
 }
+
+export type PendingAdminAction = PendingAdminDelete;
 
 interface AdminUsersWorkgroupsTabProps {
   userAccounts: UserAccountRecord[];
@@ -84,12 +93,25 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
   const [statusFilter, setStatusFilter] = useState<'All' | UserAccountStatus>('All');
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [copiedUid, setCopiedUid] = useState(false);
+  const [quotaInputVersion, setQuotaInputVersion] = useState(0);
+
+  // Add / provision user form (unrestricted for Root Admin / Admins)
+  const [showAddUser, setShowAddUser] = useState(false);
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserUid, setNewUserUid] = useState('');
+  const [newUserRole, setNewUserRole] = useState<UserRole>('Editor');
+  const [newUserPlan, setNewUserPlan] = useState<UserPlanTier>('Enterprise');
+  const [newUserWorkgroupId, setNewUserWorkgroupId] = useState('');
+  const [newUserStatus, setNewUserStatus] = useState<UserAccountStatus>('Active');
+  const [newUserHours, setNewUserHours] = useState('100');
+  const [creatingUser, setCreatingUser] = useState(false);
 
   // Create workgroup form
   const [wgName, setWgName] = useState('');
   const [wgPlan, setWgPlan] = useState<WorkgroupPlan>('Growth');
-  const [wgSeats, setWgSeats] = useState('15');
-  const [wgHours, setWgHours] = useState('100');
+  const [wgSeats, setWgSeats] = useState('25');
+  const [wgHours, setWgHours] = useState('250');
   const [wgResidency, setWgResidency] = useState<DataResidencyRegion>('EU-West (London)');
   const [wgLeadEmail, setWgLeadEmail] = useState('');
   const [wgLockPrivacy, setWgLockPrivacy] = useState(true);
@@ -105,6 +127,14 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
     () => new Set(adminAccounts.map((a) => a.uid)),
     [adminAccounts]
   );
+
+  const workgroupNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const wg of workgroups) {
+      map.set(wg.id, wg.name);
+    }
+    return map;
+  }, [workgroups]);
 
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
@@ -130,19 +160,11 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
     return map;
   }, [userAccounts]);
 
-  const handleUpdateUser = async (
+  const executeUpdateUser = async (
     user: UserAccountRecord,
     patch: Partial<Pick<UserAccountRecord, 'role' | 'status' | 'plan' | 'workgroupId' | 'hoursQuota'>>
   ) => {
     const isRoot = user.email.toLowerCase() === ROOT_ADMIN_EMAIL.toLowerCase();
-    if (isRoot && (patch.role === 'Editor' || patch.role === 'Viewer' || patch.status === 'Suspended')) {
-      onError('The permanent Root Admin account cannot be demoted or suspended.');
-      return;
-    }
-    if (!isCloudSynced) {
-      onError('Sign in with a verified cloud admin account to modify user accounts.');
-      return;
-    }
     setBusyUid(user.uid);
     try {
       await updateUserAccount(user.uid, patch);
@@ -154,9 +176,181 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
       onNotice(`Updated account settings for ${user.email}.`);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Unable to update user account.');
+      setQuotaInputVersion((v) => v + 1);
     } finally {
       setBusyUid(null);
     }
+  };
+
+  const requestUpdateUser = (
+    user: UserAccountRecord,
+    patch: Partial<Pick<UserAccountRecord, 'role' | 'status' | 'plan' | 'workgroupId' | 'hoursQuota'>>
+  ) => {
+    const isRoot = user.email.toLowerCase() === ROOT_ADMIN_EMAIL.toLowerCase();
+    if (isRoot && (patch.role === 'Editor' || patch.role === 'Viewer' || patch.status === 'Suspended')) {
+      onError('The permanent Root Admin account cannot be demoted or suspended.');
+      return;
+    }
+    if (!isCloudSynced) {
+      onError('Sign in with a verified cloud admin account to modify user accounts.');
+      setQuotaInputVersion((v) => v + 1);
+      return;
+    }
+
+    const impactDetails: string[] = [];
+    let severity: 'warning' | 'danger' = 'warning';
+    let label = `Update account for ${user.email}`;
+    let description =
+      'Modifying a user account immediately updates their workspace permissions or allocations in Firestore.';
+    let confirmLabel = 'Confirm Account Update';
+
+    if (patch.role !== undefined && patch.role !== user.role) {
+      impactDetails.push(`Role: ${user.role} → ${patch.role}`);
+      if (patch.role === 'Admin') {
+        severity = 'danger';
+        label = `Promote ${user.email} to Admin`;
+        description =
+          'This grants full cross-workspace administrative authority, including user management, billing records, API keys, and study overrides.';
+        confirmLabel = 'Grant Admin Role';
+      } else if (user.role === 'Admin') {
+        severity = 'danger';
+        label = `Demote Admin ${user.email} to ${patch.role}`;
+        description =
+          'This immediately revokes delegated administrator privileges and removes access to the Admin Control Centre.';
+        confirmLabel = 'Demote Admin';
+      } else {
+        label = `Change role for ${user.email}`;
+        confirmLabel = 'Update Role';
+      }
+    }
+
+    if (patch.status !== undefined && patch.status !== user.status) {
+      impactDetails.push(`Account Status: ${user.status} → ${patch.status}`);
+      if (patch.status === 'Suspended') {
+        severity = 'danger';
+        label = `Suspend account ${user.email}`;
+        description =
+          'Suspending this account immediately locks the user out of the workspace until reactivated by an administrator.';
+        confirmLabel = 'Suspend Account';
+      } else {
+        label = `Set ${user.email} status to ${patch.status}`;
+        confirmLabel = 'Update Status';
+      }
+    }
+
+    if (patch.plan !== undefined && patch.plan !== user.plan) {
+      impactDetails.push(`Plan Tier: ${user.plan} → ${patch.plan}`);
+      label = `Change plan for ${user.email}`;
+      confirmLabel = 'Update Plan';
+    }
+
+    if (patch.workgroupId !== undefined && patch.workgroupId !== user.workgroupId) {
+      const prevWg = user.workgroupId ? workgroupNameById.get(user.workgroupId) || user.workgroupId : 'Unassigned';
+      const nextWg = patch.workgroupId ? workgroupNameById.get(patch.workgroupId) || patch.workgroupId : 'Unassigned';
+      impactDetails.push(`Workgroup: ${prevWg} → ${nextWg}`);
+      label = `Reassign workgroup for ${user.email}`;
+      confirmLabel = 'Confirm Reassignment';
+    }
+
+    if (patch.hoursQuota !== undefined && patch.hoursQuota !== user.hoursQuota) {
+      impactDetails.push(
+        `Monthly Hours Quota: ${user.hoursQuota.toLocaleString('en-GB')}h → ${patch.hoursQuota.toLocaleString('en-GB')}h`
+      );
+      label = `Update hours quota for ${user.email}`;
+      if (patch.hoursQuota < user.hoursQuota) {
+        description =
+          'Lowering this user’s hours quota immediately restricts their allocated synthesis allowance.';
+      }
+      confirmLabel = 'Update Quota';
+    }
+
+    onRequestDelete({
+      label,
+      description,
+      severity,
+      confirmLabel,
+      impactDetails,
+      onConfirm: () => executeUpdateUser(user, patch),
+      onCancel: () => {
+        if (patch.hoursQuota !== undefined) {
+          setQuotaInputVersion((v) => v + 1);
+        }
+      },
+    });
+  };
+
+  const executeProvisionUser = async () => {
+    setCreatingUser(true);
+    try {
+      const cleanEmail = newUserEmail.trim();
+      const cleanName = newUserName.trim();
+      const cleanUid = newUserUid.trim();
+      const createdUid = await createUserAccountByAdmin({
+        uid: cleanUid || undefined,
+        email: cleanEmail,
+        displayName: cleanName || cleanEmail.split('@')[0] || 'Workspace Member',
+        role: newUserRole,
+        status: newUserStatus,
+        plan: newUserPlan,
+        workgroupId: newUserWorkgroupId,
+        hoursQuota: Number(newUserHours) || 0,
+      });
+
+      if (newUserRole === 'Admin' && cleanUid) {
+        await onGrantAdmin(createdUid, cleanEmail, cleanName || cleanEmail);
+      }
+
+      setNewUserEmail('');
+      setNewUserName('');
+      setNewUserUid('');
+      setNewUserRole('Editor');
+      setNewUserPlan('Enterprise');
+      setNewUserWorkgroupId('');
+      setNewUserStatus('Active');
+      setNewUserHours('100');
+      setShowAddUser(false);
+      onNotice(
+        `Provisioned user ${cleanEmail} (${newUserRole} · ${newUserPlan}) without restriction.`
+      );
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Unable to add user account.');
+    } finally {
+      setCreatingUser(false);
+    }
+  };
+
+  const handleProvisionUserSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isCloudSynced) {
+      onError('Sign in with a verified cloud admin account to provision users.');
+      return;
+    }
+    const cleanEmail = newUserEmail.trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      onError('Enter a valid email address for the new user.');
+      return;
+    }
+
+    if (newUserRole === 'Admin') {
+      onRequestDelete({
+        label: `Provision new Admin account for ${cleanEmail}`,
+        description:
+          'You are creating a user with Administrator privileges. If a Firebase UID is supplied, they will immediately receive full Admin Console authority.',
+        severity: 'danger',
+        confirmLabel: 'Provision Admin Account',
+        impactDetails: [
+          `Email: ${cleanEmail}`,
+          `Role: Admin · Plan: ${newUserPlan} · Quota: ${Number(newUserHours) || 0}h`,
+          newUserUid.trim()
+            ? `Linked Firebase UID: ${newUserUid.trim()} (will be added to /admins)`
+            : 'No Firebase UID linked yet (directory record only until linked)',
+        ],
+        onConfirm: executeProvisionUser,
+      });
+      return;
+    }
+
+    void executeProvisionUser();
   };
 
   const handleCreateWorkgroup = async (e: React.FormEvent) => {
@@ -170,16 +364,17 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
       await createWorkgroup({
         name: wgName,
         plan: wgPlan,
-        seatLimit: Number(wgSeats) || 10,
-        monthlyHoursQuota: Number(wgHours) || 50,
+        seatLimit: Number(wgSeats) || 25,
+        monthlyHoursQuota: Number(wgHours) || 100,
         dataResidency: wgResidency,
         privacyShieldLocked: wgLockPrivacy,
         leadEmail: wgLeadEmail,
         createdBy: currentAdminEmail,
       });
+      const createdName = wgName.trim();
       setWgName('');
       setWgLeadEmail('');
-      onNotice(`Workgroup "${wgName.trim()}" created.`);
+      onNotice(`Workgroup "${createdName}" created without billing restrictions.`);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Failed to create workgroup.');
     } finally {
@@ -187,20 +382,35 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
     }
   };
 
-  const handleGrantAdminSubmit = async (e: React.FormEvent) => {
+  const handleGrantAdminSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setGrantingAdmin(true);
-    try {
-      await onGrantAdmin(newAdminUid, newAdminEmail, newAdminName);
-      setNewAdminUid('');
-      setNewAdminEmail('');
-      setNewAdminName('');
-      onNotice(`Delegated admin access granted to ${newAdminEmail.trim()}.`);
-    } catch (err) {
-      onError(err instanceof Error ? err.message : 'Could not grant admin access.');
-    } finally {
-      setGrantingAdmin(false);
-    }
+    const uid = newAdminUid.trim();
+    const email = newAdminEmail.trim();
+    const displayName = newAdminName.trim();
+    if (!uid || !email) return;
+
+    onRequestDelete({
+      label: `Grant delegated Admin access to ${email}`,
+      description:
+        'Delegated administrators gain unrestricted control over all workspace studies, user accounts, workgroups, billing records, vouchers, API keys, and MCP endpoints.',
+      severity: 'danger',
+      confirmLabel: 'Grant Admin Access',
+      impactDetails: [`Target Email: ${email}`, `Firebase UID: ${uid}`],
+      onConfirm: async () => {
+        setGrantingAdmin(true);
+        try {
+          await onGrantAdmin(uid, email, displayName);
+          setNewAdminUid('');
+          setNewAdminEmail('');
+          setNewAdminName('');
+          onNotice(`Delegated admin access granted to ${email}.`);
+        } catch (err) {
+          onError(err instanceof Error ? err.message : 'Could not grant admin access.');
+        } finally {
+          setGrantingAdmin(false);
+        }
+      },
+    });
   };
 
   const handleCopyUid = () => {
@@ -221,11 +431,20 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
               User Accounts Directory ({userAccounts.length})
             </h2>
             <p className="text-xs text-[var(--sys-on-surface-secondary)]">
-              Verified users register automatically on sign-in. Control roles, plan tiers, workgroup
-              assignment, monthly hours quota, and account suspension from one table.
+              Add users directly without seat or payment restrictions, or manage verified accounts,
+              roles, plans, workgroups, and hours quotas. All account modifications prompt a warning
+              before applying.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowAddUser((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sys-btn-primary cursor-pointer whitespace-nowrap"
+            >
+              {showAddUser ? <X className="w-3.5 h-3.5" /> : <UserPlus className="w-3.5 h-3.5" />}
+              <span>{showAddUser ? 'Close Form' : 'Add User'}</span>
+            </button>
             <div className="relative">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--sys-on-surface-tertiary)]" />
               <input
@@ -233,7 +452,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                 value={userSearch}
                 onChange={(e) => setUserSearch(e.target.value)}
                 placeholder="Filter by email, name, UID…"
-                className="pl-8 pr-3 py-1.5 text-xs sys-input w-56"
+                className="pl-8 pr-3 py-1.5 text-xs sys-input w-52"
               />
             </div>
             <select
@@ -261,6 +480,199 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
           </div>
         </div>
 
+        {/* Unrestricted Admin User Provisioning Form */}
+        {showAddUser && (
+          <form
+            onSubmit={handleProvisionUserSubmit}
+            className="p-6 bg-[var(--sys-surface-low)] border-b border-[var(--sys-outline-variant)] space-y-4"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-[var(--sys-on-surface)] flex items-center gap-2">
+                  <UserPlus className="w-4 h-4 text-[var(--sys-primary)]" />
+                  Provision User Account (Owner Unrestricted)
+                </h3>
+                <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-0.5">
+                  Create a directory account directly with any plan tier, workgroup, or hours quota
+                  — no Stripe seat subscription required.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="space-y-1">
+                <label
+                  htmlFor="add-user-email"
+                  className="text-[11px] font-medium text-[var(--sys-on-surface-secondary)]"
+                >
+                  Email Address *
+                </label>
+                <input
+                  id="add-user-email"
+                  type="email"
+                  required
+                  value={newUserEmail}
+                  onChange={(e) => setNewUserEmail(e.target.value)}
+                  placeholder="researcher@company.com"
+                  className="w-full px-3 py-2 text-xs sys-input"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="add-user-name"
+                  className="text-[11px] font-medium text-[var(--sys-on-surface-secondary)]"
+                >
+                  Display Name
+                </label>
+                <input
+                  id="add-user-name"
+                  type="text"
+                  value={newUserName}
+                  onChange={(e) => setNewUserName(e.target.value)}
+                  placeholder="e.g. Jordan Patel"
+                  className="w-full px-3 py-2 text-xs sys-input"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="add-user-uid"
+                  className="text-[11px] font-medium text-[var(--sys-on-surface-secondary)]"
+                >
+                  Firebase UID (optional)
+                </label>
+                <input
+                  id="add-user-uid"
+                  type="text"
+                  value={newUserUid}
+                  onChange={(e) => setNewUserUid(e.target.value)}
+                  placeholder="Auto-generated if blank"
+                  className="w-full px-3 py-2 text-xs font-mono sys-input"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="add-user-hours"
+                  className="text-[11px] font-medium text-[var(--sys-on-surface-secondary)]"
+                >
+                  Hours Quota (0 – 1,000,000h)
+                </label>
+                <input
+                  id="add-user-hours"
+                  type="number"
+                  min={0}
+                  max={1000000}
+                  step={5}
+                  value={newUserHours}
+                  onChange={(e) => setNewUserHours(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-mono sys-input"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="space-y-1">
+                <label
+                  htmlFor="add-user-role"
+                  className="text-[11px] font-medium text-[var(--sys-on-surface-secondary)]"
+                >
+                  Role
+                </label>
+                <select
+                  id="add-user-role"
+                  value={newUserRole}
+                  onChange={(e) => setNewUserRole(e.target.value as UserRole)}
+                  className="w-full px-2.5 py-2 text-xs sys-input"
+                >
+                  <option value="Editor">Editor</option>
+                  <option value="Viewer">Viewer</option>
+                  <option value="Admin">Admin</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="add-user-plan"
+                  className="text-[11px] font-medium text-[var(--sys-on-surface-secondary)]"
+                >
+                  Plan Tier
+                </label>
+                <select
+                  id="add-user-plan"
+                  value={newUserPlan}
+                  onChange={(e) => setNewUserPlan(e.target.value as UserPlanTier)}
+                  className="w-full px-2.5 py-2 text-xs sys-input"
+                >
+                  <option value="Free">Free</option>
+                  <option value="Starter">Starter</option>
+                  <option value="Growth">Growth</option>
+                  <option value="Enterprise">Enterprise</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="add-user-wg"
+                  className="text-[11px] font-medium text-[var(--sys-on-surface-secondary)]"
+                >
+                  Workgroup
+                </label>
+                <select
+                  id="add-user-wg"
+                  value={newUserWorkgroupId}
+                  onChange={(e) => setNewUserWorkgroupId(e.target.value)}
+                  className="w-full px-2.5 py-2 text-xs sys-input"
+                >
+                  <option value="">Unassigned</option>
+                  {workgroups.map((wg) => (
+                    <option key={wg.id} value={wg.id}>
+                      {wg.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="add-user-status"
+                  className="text-[11px] font-medium text-[var(--sys-on-surface-secondary)]"
+                >
+                  Initial Status
+                </label>
+                <select
+                  id="add-user-status"
+                  value={newUserStatus}
+                  onChange={(e) => setNewUserStatus(e.target.value as UserAccountStatus)}
+                  className="w-full px-2.5 py-2 text-xs sys-input"
+                >
+                  <option value="Active">Active</option>
+                  <option value="Pending">Pending</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowAddUser(false)}
+                className="px-3.5 py-2 text-xs sys-btn-secondary cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={creatingUser || !newUserEmail.trim()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sys-btn-primary cursor-pointer disabled:opacity-50"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{creatingUser ? 'Provisioning…' : 'Create User Account'}</span>
+              </button>
+            </div>
+          </form>
+        )}
+
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
@@ -281,8 +693,8 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                     colSpan={7}
                     className="py-8 px-4 text-center text-[var(--sys-on-surface-secondary)]"
                   >
-                    No user accounts match the current filter. Verified users appear here as soon as
-                    they sign in.
+                    No user accounts match the current filter. Click &ldquo;Add User&rdquo; above or
+                    wait for verified users to sign in.
                   </td>
                 </tr>
               ) : (
@@ -317,7 +729,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                           disabled={isRoot || isBusy}
                           value={isRoot ? 'Admin' : user.role}
                           onChange={(e) =>
-                            void handleUpdateUser(user, { role: e.target.value as UserRole })
+                            requestUpdateUser(user, { role: e.target.value as UserRole })
                           }
                           className="px-2 py-1 text-xs sys-input disabled:opacity-60"
                         >
@@ -332,7 +744,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                           disabled={isBusy}
                           value={user.plan}
                           onChange={(e) =>
-                            void handleUpdateUser(user, { plan: e.target.value as UserPlanTier })
+                            requestUpdateUser(user, { plan: e.target.value as UserPlanTier })
                           }
                           className="px-2 py-1 text-xs sys-input disabled:opacity-60"
                         >
@@ -348,7 +760,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                           disabled={isBusy}
                           value={user.workgroupId}
                           onChange={(e) =>
-                            void handleUpdateUser(user, { workgroupId: e.target.value })
+                            requestUpdateUser(user, { workgroupId: e.target.value })
                           }
                           className="px-2 py-1 text-xs sys-input max-w-[160px] disabled:opacity-60"
                         >
@@ -363,21 +775,28 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                       <td className="py-3 px-4 tabular-nums">
                         <div className="inline-flex items-center gap-1">
                           <input
-                            key={`${user.uid}-${user.hoursQuota}`}
+                            key={`${user.uid}-${user.hoursQuota}-${quotaInputVersion}`}
                             type="number"
                             min={0}
-                            max={10000}
+                            max={1000000}
                             step={5}
                             aria-label={`Hours quota for ${user.email}`}
                             disabled={isBusy}
                             defaultValue={user.hoursQuota}
                             onBlur={(e) => {
                               const next = Number(e.target.value);
-                              if (Number.isFinite(next) && next !== user.hoursQuota) {
-                                void handleUpdateUser(user, { hoursQuota: next });
+                              if (
+                                Number.isFinite(next) &&
+                                next >= 0 &&
+                                next <= 1000000 &&
+                                next !== user.hoursQuota
+                              ) {
+                                requestUpdateUser(user, { hoursQuota: next });
+                              } else if (!Number.isFinite(next) || next < 0 || next > 1000000) {
+                                setQuotaInputVersion((v) => v + 1);
                               }
                             }}
-                            className="w-20 px-2 py-1 text-xs font-mono sys-input"
+                            className="w-24 px-2 py-1 text-xs font-mono sys-input"
                           />
                           <span className="text-[11px] text-[var(--sys-on-surface-tertiary)]">h</span>
                         </div>
@@ -388,7 +807,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                           disabled={isRoot || isBusy}
                           value={user.status}
                           onChange={(e) =>
-                            void handleUpdateUser(user, {
+                            requestUpdateUser(user, {
                               status: e.target.value as UserAccountStatus,
                             })
                           }
@@ -414,9 +833,15 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                             disabled={isBusy}
                             onClick={() =>
                               onRequestDelete({
-                                label: `Remove ${user.email}`,
+                                label: `Remove user account ${user.email}`,
                                 description:
-                                  'Deletes this user directory record from Firestore. If they are also a delegated admin, revoke their admin entry first.',
+                                  'Permanently deletes this user directory record from Firestore. If they also hold delegated admin privileges, revoke their admin entry too.',
+                                severity: 'danger',
+                                confirmLabel: 'Remove User Account',
+                                impactDetails: [
+                                  `User: ${user.displayName} (${user.email})`,
+                                  `Current Role: ${user.role} · Plan: ${user.plan} · Quota: ${user.hoursQuota}h`,
+                                ],
                                 onConfirm: async () => {
                                   await deleteUserAccount(user.uid);
                                   onNotice(`Removed ${user.email} from directory.`);
@@ -448,8 +873,8 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
               Create Workgroup
             </h2>
             <p className="text-xs text-[var(--sys-on-surface-secondary)]">
-              Organise teams or client squads with dedicated seat limits, synthesis quotas, and
-              regional residency policies.
+              Create unlimited teams or client squads with unrestricted seat caps, synthesis quotas,
+              and regional residency policies.
             </p>
           </div>
 
@@ -525,7 +950,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                   id="wg-seats"
                   type="number"
                   min={1}
-                  max={10000}
+                  max={1000000}
                   value={wgSeats}
                   onChange={(e) => setWgSeats(e.target.value)}
                   className="w-full px-3 py-2 text-xs font-mono sys-input"
@@ -542,7 +967,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                   id="wg-hours"
                   type="number"
                   min={0}
-                  max={100000}
+                  max={10000000}
                   value={wgHours}
                   onChange={(e) => setWgHours(e.target.value)}
                   className="w-full px-3 py-2 text-xs font-mono sys-input"
@@ -629,8 +1054,8 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                         </span>
                       </div>
                       <p className="text-xs text-[var(--sys-on-surface-secondary)] tabular-nums">
-                        {wg.plan} · {assignedCount}/{wg.seatLimit} seats · {wg.monthlyHoursQuota}h/mo ·{' '}
-                        {wg.dataResidency}
+                        {wg.plan} · {assignedCount}/{wg.seatLimit.toLocaleString('en-GB')} seats ·{' '}
+                        {wg.monthlyHoursQuota.toLocaleString('en-GB')}h/mo · {wg.dataResidency}
                         {wg.leadEmail ? ` · Lead: ${wg.leadEmail}` : ''}
                       </p>
                     </div>
@@ -638,19 +1063,30 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                     <div className="flex items-center gap-2 shrink-0 flex-wrap">
                       <button
                         type="button"
-                        onClick={async () => {
-                          try {
-                            await updateWorkgroup(wg.id, {
-                              privacyShieldLocked: !wg.privacyShieldLocked,
-                            });
-                            onNotice(
-                              `Privacy Shield lock ${
-                                !wg.privacyShieldLocked ? 'enabled' : 'disabled'
-                              } for ${wg.name}.`
-                            );
-                          } catch (err) {
-                            onError(err instanceof Error ? err.message : 'Update failed.');
-                          }
+                        onClick={() => {
+                          const unlocking = wg.privacyShieldLocked;
+                          onRequestDelete({
+                            label: `${unlocking ? 'Unlock' : 'Lock'} Privacy Shield for "${wg.name}"`,
+                            description: unlocking
+                              ? 'Disabling the Privacy Shield lock allows researchers in this workgroup to turn off automatic PII redaction on studies.'
+                              : 'Locking Privacy Shield enforces mandatory PII redaction across all studies in this workgroup.',
+                            severity: unlocking ? 'danger' : 'warning',
+                            confirmLabel: unlocking ? 'Unlock Privacy Shield' : 'Enforce Privacy Lock',
+                            impactDetails: [
+                              `Workgroup: ${wg.name} (${assignedCount} assigned members)`,
+                              `Privacy Shield Lock: ${wg.privacyShieldLocked ? 'Locked' : 'Flexible'} → ${!wg.privacyShieldLocked ? 'Locked' : 'Flexible'}`,
+                            ],
+                            onConfirm: async () => {
+                              await updateWorkgroup(wg.id, {
+                                privacyShieldLocked: !wg.privacyShieldLocked,
+                              });
+                              onNotice(
+                                `Privacy Shield lock ${
+                                  !wg.privacyShieldLocked ? 'enabled' : 'disabled'
+                                } for ${wg.name}.`
+                              );
+                            },
+                          });
                         }}
                         className="px-2.5 py-1.5 text-xs sys-btn-secondary cursor-pointer"
                       >
@@ -659,14 +1095,26 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
 
                       <button
                         type="button"
-                        onClick={async () => {
+                        onClick={() => {
                           const nextStatus = wg.status === 'Active' ? 'Archived' : 'Active';
-                          try {
-                            await updateWorkgroup(wg.id, { status: nextStatus });
-                            onNotice(`${wg.name} marked ${nextStatus}.`);
-                          } catch (err) {
-                            onError(err instanceof Error ? err.message : 'Update failed.');
-                          }
+                          onRequestDelete({
+                            label: `${nextStatus === 'Archived' ? 'Archive' : 'Restore'} workgroup "${wg.name}"`,
+                            description:
+                              nextStatus === 'Archived'
+                                ? 'Archiving marks this workgroup inactive for new assignments while retaining its historical record.'
+                                : 'Restoring returns this workgroup to Active status.',
+                            severity: nextStatus === 'Archived' ? 'danger' : 'warning',
+                            confirmLabel:
+                              nextStatus === 'Archived' ? 'Archive Workgroup' : 'Restore Workgroup',
+                            impactDetails: [
+                              `Workgroup: ${wg.name} (${assignedCount} assigned members)`,
+                              `Status: ${wg.status} → ${nextStatus}`,
+                            ],
+                            onConfirm: async () => {
+                              await updateWorkgroup(wg.id, { status: nextStatus });
+                              onNotice(`${wg.name} marked ${nextStatus}.`);
+                            },
+                          });
                         }}
                         className="px-2.5 py-1.5 text-xs sys-btn-secondary cursor-pointer"
                       >
@@ -679,7 +1127,13 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                           onRequestDelete({
                             label: `Delete workgroup "${wg.name}"`,
                             description:
-                              'Removes this workgroup record. Assigned users will remain in the directory as unassigned.',
+                              'Permanently removes this workgroup record from Firestore. Assigned users will remain in the directory as unassigned.',
+                            severity: 'danger',
+                            confirmLabel: 'Delete Workgroup',
+                            impactDetails: [
+                              `Workgroup: ${wg.name} (/${wg.slug})`,
+                              `Currently assigned members: ${assignedCount}`,
+                            ],
                             onConfirm: async () => {
                               await deleteWorkgroup(wg.id);
                               onNotice(`Deleted workgroup "${wg.name}".`);
@@ -721,7 +1175,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                   <span>{ROOT_ADMIN_EMAIL}</span>
                 </p>
                 <p className="text-xs text-[var(--sys-on-surface-secondary)]">
-                  Permanent Root Administrator · Full Project &amp; Security Rules Control
+                  Permanent Root Administrator · Full Project &amp; Security Rules Control · Stripe Bypassed
                 </p>
               </div>
               <span className="text-[11px] font-semibold text-[var(--sys-primary)] shrink-0">
@@ -752,9 +1206,15 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                     type="button"
                     onClick={() =>
                       onRequestDelete({
-                        label: `Revoke admin for ${admin.email}`,
+                        label: `Revoke admin access for ${admin.email}`,
                         description:
-                          'Removes delegated admin privileges immediately. Their workspace data remains intact.',
+                          'Removes delegated admin privileges immediately. Their workspace data remains intact, but they will lose access to the Admin Control Centre.',
+                        severity: 'danger',
+                        confirmLabel: 'Revoke Admin Access',
+                        impactDetails: [
+                          `Admin: ${admin.displayName || admin.email}`,
+                          `Firebase UID: ${admin.uid}`,
+                        ],
                         onConfirm: async () => {
                           await onRevokeAdmin(admin.uid);
                           onNotice(`Revoked delegated admin access for ${admin.email}.`);

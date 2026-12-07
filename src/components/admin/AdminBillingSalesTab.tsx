@@ -6,6 +6,7 @@ import {
   Download,
   Plus,
   Receipt,
+  ShieldCheck,
   Ticket,
   Trash2,
 } from 'lucide-react';
@@ -33,6 +34,7 @@ interface AdminBillingSalesTabProps {
   workgroups: WorkgroupRecord[];
   credits: number;
   currentAdminEmail: string;
+  isRootAdmin?: boolean;
   isCloudSynced: boolean;
   onSetSynthesisPool: (hours: number) => Promise<void>;
   onAddCredits: (hours: number) => void;
@@ -47,6 +49,7 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
   workgroups,
   credits,
   currentAdminEmail,
+  isRootAdmin = false,
   isCloudSynced,
   onSetSynthesisPool,
   onAddCredits,
@@ -184,12 +187,12 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
     window.setTimeout(() => setCopiedCode(null), 1600);
   };
 
-  const handleSetPool = async (nextHours: number) => {
+  const executeSetPool = async (nextHours: number) => {
     setSavingPool(true);
     try {
       await onSetSynthesisPool(nextHours);
       setCustomPoolDraft(null);
-      onNotice(`Workspace synthesis pool updated to ${nextHours.toFixed(1)}h.`);
+      onNotice(`Workspace synthesis pool updated to ${nextHours.toLocaleString('en-GB')}h.`);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Failed to update synthesis pool.');
     } finally {
@@ -197,8 +200,46 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
     }
   };
 
+  const requestSetPool = (nextHours: number) => {
+    if (!Number.isFinite(nextHours) || nextHours < 0 || nextHours > 1000000) {
+      onError('Synthesis pool hours must be between 0 and 1,000,000.');
+      return;
+    }
+    if (nextHours < credits) {
+      onRequestDelete({
+        label: `Reduce synthesis pool to ${nextHours.toFixed(1)}h`,
+        description:
+          'Lowering the workspace synthesis hours pool immediately reduces the shared balance available to researchers.',
+        severity: 'warning',
+        confirmLabel: 'Confirm Pool Reduction',
+        impactDetails: [
+          `Workspace Pool: ${credits.toFixed(1)}h → ${nextHours.toFixed(1)}h`,
+        ],
+        onConfirm: () => executeSetPool(nextHours),
+      });
+      return;
+    }
+    void executeSetPool(nextHours);
+  };
+
   return (
     <div className="space-y-8">
+      {isRootAdmin && (
+        <div className="rounded-[var(--sys-radius-lg)] bg-[var(--sys-primary-container)]/40 border border-[var(--sys-primary)]/40 p-4 flex items-start gap-3 text-xs">
+          <ShieldCheck className="w-5 h-5 text-[var(--sys-primary)] shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <p className="font-bold text-[var(--sys-on-surface)]">
+              Root Owner Mode · Stripe Payment Not Required
+            </p>
+            <p className="text-[var(--sys-on-surface-secondary)]">
+              Your account bypasses Stripe checkout completely. Allocate synthesis hours, issue
+              comped enterprise grants, and manage customer invoices or vouchers directly without
+              restriction.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* KPI Strip */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
         <div className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-5 space-y-1">
@@ -263,15 +304,7 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
           <button
             type="button"
             disabled={savingPool}
-            onClick={() => void handleSetPool(credits + 10)}
-            className="px-3 py-1.5 text-xs sys-btn-secondary cursor-pointer"
-          >
-            +10h
-          </button>
-          <button
-            type="button"
-            disabled={savingPool}
-            onClick={() => void handleSetPool(credits + 50)}
+            onClick={() => requestSetPool(credits + 50)}
             className="px-3 py-1.5 text-xs sys-btn-secondary cursor-pointer"
           >
             +50h
@@ -279,21 +312,37 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
           <button
             type="button"
             disabled={savingPool}
-            onClick={() => void handleSetPool(100)}
+            onClick={() => requestSetPool(credits + 100)}
             className="px-3 py-1.5 text-xs sys-btn-secondary cursor-pointer"
           >
-            Reset 100h
+            +100h
+          </button>
+          <button
+            type="button"
+            disabled={savingPool}
+            onClick={() => requestSetPool(credits + 500)}
+            className="px-3 py-1.5 text-xs sys-btn-secondary cursor-pointer"
+          >
+            +500h
+          </button>
+          <button
+            type="button"
+            disabled={savingPool}
+            onClick={() => requestSetPool(credits + 5000)}
+            className="px-3 py-1.5 text-xs sys-btn-secondary cursor-pointer"
+          >
+            +5,000h
           </button>
           <div className="inline-flex items-center gap-1.5">
             <input
               type="number"
               min={0}
-              max={10000}
+              max={1000000}
               step={0.5}
               value={displayedCustomPool}
               onChange={(e) => setCustomPoolDraft(e.target.value)}
               aria-label="Custom synthesis pool hours"
-              className="w-24 px-2.5 py-1.5 text-xs font-mono sys-input"
+              className="w-28 px-2.5 py-1.5 text-xs font-mono sys-input"
             />
             <button
               type="button"
@@ -301,7 +350,7 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
               onClick={() => {
                 const parsed = Number(displayedCustomPool);
                 if (Number.isFinite(parsed) && parsed >= 0) {
-                  void handleSetPool(parsed);
+                  requestSetPool(parsed);
                 }
               }}
               className="px-3 py-1.5 text-xs sys-btn-primary cursor-pointer"
@@ -407,7 +456,7 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
                 <input
                   type="number"
                   min={0}
-                  max={100000}
+                  max={10000000}
                   step="0.5"
                   value={hoursGranted}
                   onChange={(e) => setHoursGranted(e.target.value)}
@@ -520,16 +569,30 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
                         <select
                           aria-label={`Status for ${rec.packName}`}
                           value={rec.status}
-                          onChange={async (e) => {
-                            try {
-                              await updateBillingRecordStatus(
-                                rec.id,
-                                e.target.value as BillingStatus
-                              );
-                              onNotice(`Updated ledger status to ${e.target.value}.`);
-                            } catch (err) {
-                              onError(err instanceof Error ? err.message : 'Status update failed.');
-                            }
+                          onChange={(e) => {
+                            const nextStatus = e.target.value as BillingStatus;
+                            if (nextStatus === rec.status) return;
+                            onRequestDelete({
+                              label: `Change billing status for "${rec.packName}"`,
+                              description:
+                                nextStatus === 'Refunded'
+                                  ? 'Marking this ledger entry as Refunded updates collected revenue reports and financial audit history.'
+                                  : 'Updating a billing record status modifies financial ledger reporting immediately.',
+                              severity: nextStatus === 'Refunded' ? 'danger' : 'warning',
+                              confirmLabel:
+                                nextStatus === 'Refunded'
+                                  ? 'Mark as Refunded'
+                                  : `Set Status to ${nextStatus}`,
+                              impactDetails: [
+                                `Customer: ${rec.customerEmail}`,
+                                `Amount: £${rec.amountGbp.toFixed(2)} (+${rec.hoursGranted}h)`,
+                                `Status: ${rec.status} → ${nextStatus}`,
+                              ],
+                              onConfirm: async () => {
+                                await updateBillingRecordStatus(rec.id, nextStatus);
+                                onNotice(`Updated ledger status to ${nextStatus}.`);
+                              },
+                            });
                           }}
                           className="px-2 py-1 text-xs sys-input"
                         >
@@ -545,7 +608,13 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
                           onClick={() =>
                             onRequestDelete({
                               label: `Delete billing record "${rec.packName}"`,
-                              description: `Permanently removes this £${rec.amountGbp.toFixed(2)} ledger entry for ${rec.customerEmail}.`,
+                              description: `Permanently removes this £${rec.amountGbp.toFixed(2)} ledger entry for ${rec.customerEmail}. This cannot be undone.`,
+                              severity: 'danger',
+                              confirmLabel: 'Delete Billing Record',
+                              impactDetails: [
+                                `Customer: ${rec.customerEmail}`,
+                                `Amount: £${rec.amountGbp.toFixed(2)} · Status: ${rec.status}`,
+                              ],
                               onConfirm: async () => {
                                 await deleteBillingRecord(rec.id);
                                 onNotice('Billing record deleted.');
@@ -623,7 +692,7 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
               <input
                 type="number"
                 min={1}
-                max={10000}
+                max={1000000}
                 value={rewardValue}
                 onChange={(e) => setRewardValue(e.target.value)}
                 placeholder="Value"
@@ -738,14 +807,24 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
 
                       <button
                         type="button"
-                        onClick={async () => {
-                          try {
-                            await toggleVoucherActive(v.code, !v.active);
-                            onNotice(`Voucher ${v.code} ${!v.active ? 'activated' : 'paused'}.`);
-                          } catch (err) {
-                            onError(err instanceof Error ? err.message : 'Update failed.');
-                          }
-                        }}
+                        onClick={() =>
+                          onRequestDelete({
+                            label: `${v.active ? 'Pause' : 'Activate'} voucher "${v.code}"`,
+                            description: v.active
+                              ? 'Pausing this promo code immediately prevents users from redeeming it.'
+                              : 'Activating this promo code allows verified users to redeem it immediately.',
+                            severity: 'warning',
+                            confirmLabel: v.active ? 'Pause Voucher' : 'Activate Voucher',
+                            impactDetails: [
+                              `Code: ${v.code} (${rewardSummary})`,
+                              `Redemptions: ${v.redemptionsUsed}/${v.maxRedemptions}`,
+                            ],
+                            onConfirm: async () => {
+                              await toggleVoucherActive(v.code, !v.active);
+                              onNotice(`Voucher ${v.code} ${!v.active ? 'activated' : 'paused'}.`);
+                            },
+                          })
+                        }
                         className="px-2.5 py-1.5 text-xs sys-btn-secondary cursor-pointer"
                       >
                         {v.active ? 'Pause' : 'Activate'}
@@ -756,7 +835,14 @@ const AdminBillingSalesTab: React.FC<AdminBillingSalesTabProps> = ({
                         onClick={() =>
                           onRequestDelete({
                             label: `Delete voucher "${v.code}"`,
-                            description: 'Deletes this promo code permanently so it can no longer be redeemed.',
+                            description:
+                              'Deletes this promo code permanently so it can no longer be redeemed.',
+                            severity: 'danger',
+                            confirmLabel: 'Delete Voucher',
+                            impactDetails: [
+                              `Code: ${v.code} (${rewardSummary})`,
+                              `Used ${v.redemptionsUsed} times`,
+                            ],
                             onConfirm: async () => {
                               await deleteVoucher(v.code);
                               onNotice(`Deleted voucher "${v.code}".`);

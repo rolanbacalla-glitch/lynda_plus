@@ -520,6 +520,51 @@ export function subscribeMcpServers(
 // ---------------------------------------------------------------------------
 // Users CRUD
 // ---------------------------------------------------------------------------
+export async function createUserAccountByAdmin(input: {
+  uid?: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  status: UserAccountStatus;
+  plan: UserPlanTier;
+  workgroupId: string;
+  hoursQuota: number;
+}): Promise<string> {
+  const cleanEmail = clampStr(input.email, 160);
+  if (cleanEmail.length < 3 || !cleanEmail.includes('@')) {
+    throw new Error('Enter a valid email address for the new user.');
+  }
+  const cleanUid = (input.uid || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 128);
+  const targetUid = cleanUid || makeDocId('usr');
+  const displayName =
+    clampStr(input.displayName, 120) || cleanEmail.split('@')[0] || 'Workspace Member';
+
+  const ref = doc(db, 'userAccounts', targetUid);
+  const existing = await getDoc(ref);
+  if (existing.exists()) {
+    throw new Error(`A user account with UID "${targetUid}" already exists.`);
+  }
+
+  await setDoc(ref, {
+    uid: targetUid,
+    email: cleanEmail,
+    displayName,
+    role: input.role,
+    status: input.status,
+    plan: input.plan,
+    workgroupId: clampStr(input.workgroupId, 128),
+    provider: cleanUid ? 'admin-linked' : 'admin-provisioned',
+    emailVerified: true,
+    hoursQuota: clampNum(input.hoursQuota, 0, 1000000),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  return targetUid;
+}
+
 export async function updateUserAccount(
   uid: string,
   patch: Partial<Pick<UserAccountRecord, 'role' | 'status' | 'plan' | 'workgroupId' | 'hoursQuota' | 'displayName'>>
@@ -531,7 +576,7 @@ export async function updateUserAccount(
   if (patch.status !== undefined) payload.status = patch.status;
   if (patch.plan !== undefined) payload.plan = patch.plan;
   if (patch.workgroupId !== undefined) payload.workgroupId = clampStr(patch.workgroupId, 128);
-  if (patch.hoursQuota !== undefined) payload.hoursQuota = clampNum(patch.hoursQuota, 0, 10000);
+  if (patch.hoursQuota !== undefined) payload.hoursQuota = clampNum(patch.hoursQuota, 0, 1000000);
   if (patch.displayName !== undefined) payload.displayName = clampStr(patch.displayName, 120) || 'Member';
   await updateDoc(doc(db, 'userAccounts', uid), payload);
 }
@@ -560,8 +605,8 @@ export async function createWorkgroup(input: {
     name: cleanName,
     slug: slugifyWorkgroup(cleanName),
     plan: input.plan,
-    seatLimit: Math.round(clampNum(input.seatLimit, 1, 10000)),
-    monthlyHoursQuota: clampNum(input.monthlyHoursQuota, 0, 100000),
+    seatLimit: Math.round(clampNum(input.seatLimit, 1, 1000000)),
+    monthlyHoursQuota: clampNum(input.monthlyHoursQuota, 0, 10000000),
     dataResidency: input.dataResidency,
     privacyShieldLocked: Boolean(input.privacyShieldLocked),
     status: 'Active' as WorkgroupStatus,
@@ -591,9 +636,9 @@ export async function updateWorkgroup(
     }
   }
   if (patch.plan !== undefined) payload.plan = patch.plan;
-  if (patch.seatLimit !== undefined) payload.seatLimit = Math.round(clampNum(patch.seatLimit, 1, 10000));
+  if (patch.seatLimit !== undefined) payload.seatLimit = Math.round(clampNum(patch.seatLimit, 1, 1000000));
   if (patch.monthlyHoursQuota !== undefined)
-    payload.monthlyHoursQuota = clampNum(patch.monthlyHoursQuota, 0, 100000);
+    payload.monthlyHoursQuota = clampNum(patch.monthlyHoursQuota, 0, 10000000);
   if (patch.dataResidency !== undefined) payload.dataResidency = patch.dataResidency;
   if (patch.privacyShieldLocked !== undefined) payload.privacyShieldLocked = Boolean(patch.privacyShieldLocked);
   if (patch.status !== undefined) payload.status = patch.status;
@@ -634,7 +679,7 @@ export async function createBillingRecord(input: {
     packName,
     kind: input.kind,
     amountGbp: Number(clampNum(input.amountGbp, 0, 1000000).toFixed(2)),
-    hoursGranted: Number(clampNum(input.hoursGranted, 0, 100000).toFixed(1)),
+    hoursGranted: Number(clampNum(input.hoursGranted, 0, 10000000).toFixed(1)),
     status: input.status,
     reference: clampStr(input.reference, 120),
     createdBy: clampStr(input.createdBy, 160) || 'admin@lyndaplus.app',
@@ -734,7 +779,7 @@ export async function createVoucher(input: {
     code,
     description: clampStr(input.description, 240),
     rewardType: input.rewardType,
-    rewardValue: clampNum(input.rewardValue, 1, 10000),
+    rewardValue: clampNum(input.rewardValue, 1, 1000000),
     maxRedemptions: Math.round(clampNum(input.maxRedemptions, 1, 100000)),
     redemptionsUsed: 0,
     expiresAt: clampStr(input.expiresAt, 32),

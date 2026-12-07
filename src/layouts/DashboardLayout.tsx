@@ -23,6 +23,7 @@ import {
   Shield,
   Mail,
   UserPlus,
+  Bot,
 } from 'lucide-react';
 import BuyCreditsModal from '../components/BuyCreditsModal';
 import BrandMark from '../components/BrandMark';
@@ -38,6 +39,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/dashboard/preview': 'Participant Preview',
   '/dashboard/sessions': 'Sessions',
   '/dashboard/panel': 'Customer Panel',
+  '/dashboard/synthetic-lab': 'AI Personas & Dry-Run',
   '/dashboard/drive': 'Google Drive Vault',
   '/dashboard/integrations': 'Integrations & Handoff',
   '/dashboard/recruitment': 'External Recruiting',
@@ -70,6 +72,7 @@ const DashboardLayout: React.FC = () => {
   const {
     credits,
     addCredits,
+    setSynthesisHoursPool,
     projects,
     participants,
     tasks,
@@ -254,6 +257,12 @@ const DashboardLayout: React.FC = () => {
               onNavigate={closeMobileNav}
             />
             <SidebarItem
+              to="/dashboard/synthetic-lab"
+              icon={<Bot className="w-4 h-4" />}
+              label="AI Personas (Dry-Run)"
+              onNavigate={closeMobileNav}
+            />
+            <SidebarItem
               to="/dashboard/recruitment"
               icon={<UserPlus className="w-4 h-4" />}
               label="Recruiting"
@@ -348,7 +357,11 @@ const DashboardLayout: React.FC = () => {
             </span>
           </div>
           <p className="text-[11px] text-[var(--sys-primary)] font-medium mt-1">
-            {isDemoMode ? 'Demo sandbox pool →' : 'Add hours →'}
+            {isDemoMode
+              ? 'Demo sandbox pool →'
+              : isRootAdmin
+              ? 'Owner pool · Adjust hours →'
+              : 'Add hours →'}
           </p>
         </button>
 
@@ -665,6 +678,8 @@ const DashboardLayout: React.FC = () => {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         onPurchase={handlePurchase}
+        onSetPool={setSynthesisHoursPool}
+        currentHours={credits}
         userEmail={currentUser?.email || undefined}
       />
     </div>

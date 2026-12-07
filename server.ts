@@ -1623,6 +1623,320 @@ async function startServer() {
   });
 
   // ---------------------------------------------------------------------------
+  // Synthetic Pre-Test / AI Dry-Run Personas (strictly segregated from humans)
+  // ---------------------------------------------------------------------------
+  app.post('/api/ai/synthetic-dry-run', aiRateLimiter, async (req: Request, res: Response) => {
+    const body = (req.body || {}) as {
+      studyName?: unknown;
+      method?: unknown;
+      objective?: unknown;
+      primaryQuestion?: unknown;
+      privacyShieldEnabled?: unknown;
+      personas?: unknown;
+    };
+
+    const studyName =
+      typeof body.studyName === 'string' && body.studyName.trim()
+        ? body.studyName.trim().slice(0, 160)
+        : '';
+    const method =
+      typeof body.method === 'string' && body.method.trim()
+        ? body.method.trim().slice(0, 60)
+        : 'Usability Study';
+    const objective =
+      typeof body.objective === 'string' ? body.objective.trim().slice(0, 1000) : '';
+    const primaryQuestion =
+      typeof body.primaryQuestion === 'string' ? body.primaryQuestion.trim().slice(0, 1000) : '';
+    const privacyShieldEnabled = Boolean(body.privacyShieldEnabled);
+
+    if (!studyName || (!objective && !primaryQuestion)) {
+      res.status(400).json({
+        error: 'Provide a study name and at least a study objective or primary research question.',
+      });
+      return;
+    }
+
+    interface IncomingPersona {
+      id?: unknown;
+      name?: unknown;
+      role?: unknown;
+      age?: unknown;
+      techComfort?: unknown;
+      skepticism?: unknown;
+      domainContext?: unknown;
+      goals?: unknown;
+      painPoints?: unknown;
+      accessibilityNeeds?: unknown;
+      customInstructions?: unknown;
+    }
+
+    const rawPersonas = Array.isArray(body.personas) ? (body.personas as IncomingPersona[]) : [];
+    const personas = rawPersonas
+      .slice(0, 4)
+      .map((p, idx) => ({
+        id:
+          typeof p?.id === 'string' && p.id.trim()
+            ? p.id.trim().slice(0, 64)
+            : `persona_${idx + 1}`,
+        name:
+          typeof p?.name === 'string' && p.name.trim()
+            ? p.name.trim().slice(0, 80)
+            : `AI Persona ${idx + 1}`,
+        role:
+          typeof p?.role === 'string' && p.role.trim()
+            ? p.role.trim().slice(0, 120)
+            : 'Research Participant',
+        age: Math.min(100, Math.max(18, Math.round(Number(p?.age) || 35))),
+        techComfort:
+          p?.techComfort === 'Low' || p?.techComfort === 'High' ? p.techComfort : 'Moderate',
+        skepticism:
+          p?.skepticism === 'Low' || p?.skepticism === 'High' ? p.skepticism : 'Medium',
+        domainContext:
+          typeof p?.domainContext === 'string' ? p.domainContext.trim().slice(0, 240) : '',
+        goals: typeof p?.goals === 'string' ? p.goals.trim().slice(0, 320) : '',
+        painPoints: typeof p?.painPoints === 'string' ? p.painPoints.trim().slice(0, 320) : '',
+        accessibilityNeeds:
+          typeof p?.accessibilityNeeds === 'string'
+            ? p.accessibilityNeeds.trim().slice(0, 240)
+            : '',
+        customInstructions:
+          typeof p?.customInstructions === 'string'
+            ? p.customInstructions.trim().slice(0, 400)
+            : '',
+      }))
+      .filter((p) => p.name.length > 0);
+
+    if (personas.length === 0) {
+      res.status(400).json({ error: 'Select between 1 and 4 AI personas for a synthetic dry-run.' });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY is not configured. Check your API key in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const personaBriefs = personas
+      .map(
+        (p, idx) =>
+          [
+            `Persona ${idx + 1}: ${p.name} (ID: ${p.id})`,
+            `- Role/Archetype: ${p.role}, Age ${p.age}`,
+            `- Tech Comfort: ${p.techComfort} · Scepticism: ${p.skepticism}`,
+            p.domainContext ? `- Domain Context: ${p.domainContext}` : '',
+            p.goals ? `- Primary Goal: ${p.goals}` : '',
+            p.painPoints ? `- Known Frustrations: ${p.painPoints}` : '',
+            p.accessibilityNeeds ? `- Accessibility / Constraints: ${p.accessibilityNeeds}` : '',
+            p.customInstructions ? `- Custom Behaviour Rules: ${p.customInstructions}` : '',
+          ]
+            .filter(Boolean)
+            .join('\n')
+      )
+      .join('\n\n');
+
+    const prompt = [
+      'You are simulating a pre-launch Synthetic Dry-Run UX study in British English for LyndaPlus.',
+      'Your job is to stress-test the research script and product flow BEFORE real human participants are recruited.',
+      'Be constructively critical and realistic — avoid sycophantic praise. Stay faithful to each persona’s tech comfort, scepticism, accessibility needs, and constraints.',
+      'Explicitly surface ambiguous question wording, compliance/trust anxieties, missing fallbacks, and likely drop-off triggers.',
+      '',
+      `Study Title: ${studyName}`,
+      `Methodology: ${method}`,
+      `Privacy Shield Enforced: ${privacyShieldEnabled ? 'Yes (browser-level PII masking active)' : 'No'}`,
+      objective ? `Study Objective: ${objective}` : '',
+      primaryQuestion ? `Primary Research Question / Prompt: ${primaryQuestion}` : '',
+      '',
+      'Selected AI Personas (simulate each one distinctly):',
+      personaBriefs,
+      '',
+      'Return structured JSON matching the schema:',
+      '- overallReadinessScore (0-100): how ready the script & flow are for human recruitment.',
+      '- executiveSummary: 2-3 concise sentences summarising predicted human drop-offs and script improvements.',
+      '- scriptWarnings: 1-5 specific flaws, ambiguities, or hidden assumptions in the study prompt/objective.',
+      '- personaReactions: exactly one entry per selected persona using their exact personaId, personaName, and personaRole.',
+      '- predictedFrictions: 2-5 prioritised UX/script hypotheses (Critical, Opportunity, or Positive) clearly framed as pre-test predictions.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'You are a rigorous UX research methodologist and synthetic pre-test simulator writing in British English. Never invent real human metrics; frame all findings honestly as pre-launch synthetic predictions to guide human study prep.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              overallReadinessScore: { type: Type.INTEGER },
+              executiveSummary: { type: Type.STRING },
+              scriptWarnings: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              personaReactions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    personaId: { type: Type.STRING },
+                    personaName: { type: Type.STRING },
+                    personaRole: { type: Type.STRING },
+                    predictedOutcome: {
+                      type: Type.STRING,
+                      enum: ['Completed Smoothly', 'Completed with Friction', 'Likely Drop-Off'],
+                    },
+                    confidenceScore: { type: Type.INTEGER },
+                    simulatedResponse: { type: Type.STRING },
+                    hesitationTrigger: { type: Type.STRING },
+                    accessibilityOrTrustNote: { type: Type.STRING },
+                  },
+                },
+              },
+              predictedFrictions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    description: { type: Type.STRING },
+                    severity: {
+                      type: Type.STRING,
+                      enum: ['Critical', 'Opportunity', 'Positive'],
+                    },
+                    affectedPersonas: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      interface RawSyntheticPayload {
+        overallReadinessScore?: number;
+        executiveSummary?: string;
+        scriptWarnings?: string[];
+        personaReactions?: Array<{
+          personaId?: string;
+          personaName?: string;
+          personaRole?: string;
+          predictedOutcome?: string;
+          confidenceScore?: number;
+          simulatedResponse?: string;
+          hesitationTrigger?: string;
+          accessibilityOrTrustNote?: string;
+        }>;
+        predictedFrictions?: Array<{
+          title?: string;
+          description?: string;
+          severity?: string;
+          affectedPersonas?: string[];
+        }>;
+      }
+
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as RawSyntheticPayload;
+      const scrub = (val: unknown, maxLen: number, fallback = '') =>
+        scrubPiiText(typeof val === 'string' && val.trim() ? val.trim() : fallback)
+          .scrubbed.slice(0, maxLen);
+
+      const overallReadinessScore = Math.min(
+        100,
+        Math.max(0, Math.round(Number(parsed.overallReadinessScore) || 74))
+      );
+      const executiveSummary = scrub(
+        parsed.executiveSummary,
+        1200,
+        'Synthetic pre-test completed. Review predicted friction points before recruiting human participants.'
+      );
+      const scriptWarnings = (Array.isArray(parsed.scriptWarnings) ? parsed.scriptWarnings : [])
+        .slice(0, 6)
+        .map((w) => scrub(w, 280))
+        .filter(Boolean);
+
+      const rawReactions = Array.isArray(parsed.personaReactions) ? parsed.personaReactions : [];
+      const personaReactions = personas.map((p, idx) => {
+        const match =
+          rawReactions.find((r) => r?.personaId === p.id) ||
+          rawReactions.find(
+            (r) => typeof r?.personaName === 'string' && r.personaName.toLowerCase() === p.name.toLowerCase()
+          ) ||
+          rawReactions[idx];
+
+        const rawOutcome = match?.predictedOutcome;
+        const predictedOutcome: 'Completed Smoothly' | 'Completed with Friction' | 'Likely Drop-Off' =
+          rawOutcome === 'Completed Smoothly' || rawOutcome === 'Likely Drop-Off'
+            ? rawOutcome
+            : 'Completed with Friction';
+
+        return {
+          personaId: p.id,
+          personaName: p.name,
+          personaRole: p.role,
+          predictedOutcome,
+          confidenceScore: Math.min(5, Math.max(1, Math.round(Number(match?.confidenceScore) || 3))),
+          simulatedResponse: scrub(
+            match?.simulatedResponse,
+            1000,
+            'I would want clearer instructions before completing this step.'
+          ),
+          hesitationTrigger: scrub(
+            match?.hesitationTrigger,
+            320,
+            'Unclear progression cue or terminology.'
+          ),
+          accessibilityOrTrustNote: scrub(
+            match?.accessibilityOrTrustNote,
+            320,
+            'Verify explicit labels and transparent privacy notices.'
+          ),
+        };
+      });
+
+      const predictedFrictions = (
+        Array.isArray(parsed.predictedFrictions) ? parsed.predictedFrictions : []
+      )
+        .slice(0, 6)
+        .map((f) => {
+          const severity: 'Critical' | 'Opportunity' | 'Positive' =
+            f?.severity === 'Critical' || f?.severity === 'Positive' ? f.severity : 'Opportunity';
+          return {
+            title: scrub(f?.title, 180, 'Predicted pre-test friction'),
+            description: scrub(f?.description, 600, 'Validate this hypothesis with real human participants.'),
+            severity,
+            affectedPersonas: (Array.isArray(f?.affectedPersonas) ? f.affectedPersonas : [])
+              .slice(0, 4)
+              .map((name) => scrub(name, 80))
+              .filter(Boolean),
+          };
+        });
+
+      res.json({
+        provider: 'gemini-4-hydrogen',
+        isSynthetic: true,
+        hoursMetered: 0.5,
+        overallReadinessScore,
+        executiveSummary,
+        scriptWarnings,
+        personaReactions,
+        predictedFrictions,
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Failed to run Gemini synthetic dry-run.';
+      res.status(502).json({ error: message });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
   // Admin Platform Status (booleans only — zero secrets or key fragments)
   // ---------------------------------------------------------------------------
   app.get('/api/admin/system-status', (_req: Request, res: Response) => {

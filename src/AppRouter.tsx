@@ -25,6 +25,7 @@ const RecruitingCampaigns = lazy(() => import('./views/RecruitingCampaigns'));
 const DriveVault = lazy(() => import('./views/DriveVault'));
 const IntegrationsHub = lazy(() => import('./views/IntegrationsHub'));
 const AdminConsole = lazy(() => import('./views/AdminConsole'));
+const SyntheticLab = lazy(() => import('./views/SyntheticLab'));
 
 const RouteFallback: React.FC = () => (
   <div
@@ -111,6 +112,7 @@ const AppRouter: React.FC = () => {
                     <Route path="create" element={<ProjectCreationWizard />} />
                     <Route path="preview" element={<StudyPreview />} />
                     <Route path="panel" element={<ParticipantPanel />} />
+                    <Route path="synthetic-lab" element={<SyntheticLab />} />
                     <Route path="drive" element={<DriveVault />} />
                     <Route path="integrations" element={<IntegrationsHub />} />
                     <Route path="recruitment" element={<RecruitingCampaigns />} />

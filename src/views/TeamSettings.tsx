@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
   Loader2,
@@ -89,7 +90,14 @@ const TeamSettings: React.FC = () => {
   } | null>(null);
   const [verifyingBilling, setVerifyingBilling] = useState(false);
   const [isInviteOpen, setIsInviteOpen] = useState(false);
-  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [pendingWarning, setPendingWarning] = useState<{
+    label: string;
+    description: string;
+    severity: 'warning' | 'danger';
+    confirmLabel: string;
+    impactDetails?: string[];
+    onConfirm: () => void | Promise<void>;
+  } | null>(null);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<TeamMember['role']>('Editor');
   const [integrationConfig, setIntegrationConfig] = useState<IntegrationConfig>(() =>
@@ -208,23 +216,54 @@ const TeamSettings: React.FC = () => {
   const handleInvite = (e: React.FormEvent) => {
     e.preventDefault();
     if (!isAdmin || !inviteEmail.trim()) return;
-    inviteTeamMember(inviteEmail.trim(), inviteRole);
+    const email = inviteEmail.trim();
+    const role = inviteRole;
+    if (role === 'Admin') {
+      setIsInviteOpen(false);
+      setPendingWarning({
+        label: `Invite ${email} as Administrator`,
+        description:
+          'Granting Administrator permissions gives this team member authority over workspace roles, security policies, and research data.',
+        severity: 'danger',
+        confirmLabel: 'Confirm Admin Invite',
+        impactDetails: [`Email: ${email}`, `Assigned Role: Admin`],
+        onConfirm: () => {
+          inviteTeamMember(email, role);
+          setInviteEmail('');
+          setInviteRole('Editor');
+        },
+      });
+      return;
+    }
+    inviteTeamMember(email, role);
     setInviteEmail('');
     setInviteRole('Editor');
     setIsInviteOpen(false);
   };
 
-  const handleTogglePolicy = async (
+  const handleTogglePolicy = (
     key: 'samlSsoEnforced' | 'privacyShieldDefault',
     next: boolean
   ) => {
     if (!isAdmin) return;
-    setSavingPolicy(true);
-    try {
-      await updateWorkspaceSettings({ [key]: next });
-    } finally {
-      setSavingPolicy(false);
-    }
+    const label = key === 'samlSsoEnforced' ? 'SAML SSO Enforcement' : 'Privacy Shield Default';
+    setPendingWarning({
+      label: `${next ? 'Enable' : 'Disable'} ${label}`,
+      description: !next
+        ? `Disabling ${label} weakens workspace-wide security governance for all members.`
+        : `Enabling ${label} enforces this governance control across the workspace immediately.`,
+      severity: !next ? 'danger' : 'warning',
+      confirmLabel: `${next ? 'Enable' : 'Disable'} Policy`,
+      impactDetails: [`Policy: ${label}`, `Status: ${!next ? 'Enabled' : 'Disabled'} → ${next ? 'Enabled' : 'Disabled'}`],
+      onConfirm: async () => {
+        setSavingPolicy(true);
+        try {
+          await updateWorkspaceSettings({ [key]: next });
+        } finally {
+          setSavingPolicy(false);
+        }
+      },
+    });
   };
 
   return (
@@ -366,9 +405,28 @@ const TeamSettings: React.FC = () => {
                     <>
                       <select
                         value={member.role}
-                        onChange={(e) =>
-                          updateTeamRole(member.id, e.target.value as TeamMember['role'])
-                        }
+                        onChange={(e) => {
+                          const nextRole = e.target.value as TeamMember['role'];
+                          if (nextRole === member.role) return;
+                          const isEscalationOrDemotion =
+                            nextRole === 'Admin' || member.role === 'Admin';
+                          setPendingWarning({
+                            label: `Change role for ${member.name}`,
+                            description:
+                              nextRole === 'Admin'
+                                ? 'Promoting this member to Admin grants full authority over team governance and workspace data.'
+                                : member.role === 'Admin'
+                                ? 'Demoting an Admin removes their administrative permissions across the workspace.'
+                                : 'Updating a team member’s role immediately changes what studies and controls they can access.',
+                            severity: isEscalationOrDemotion ? 'danger' : 'warning',
+                            confirmLabel: `Set Role to ${nextRole}`,
+                            impactDetails: [
+                              `Member: ${member.name} (${member.email})`,
+                              `Role: ${member.role} → ${nextRole}`,
+                            ],
+                            onConfirm: () => updateTeamRole(member.id, nextRole),
+                          });
+                        }}
                         aria-label={`Change role for ${member.name}`}
                         className="h-9 px-3 text-xs font-semibold sys-input"
                       >
@@ -376,38 +434,28 @@ const TeamSettings: React.FC = () => {
                         <option value="Editor">Editor</option>
                         <option value="Viewer">Viewer</option>
                       </select>
-                      {confirmRemoveId === member.id ? (
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              removeTeamMember(member.id);
-                              setConfirmRemoveId(null);
-                            }}
-                            className="h-9 px-2.5 text-xs font-semibold rounded-[var(--sys-radius-sm)] text-white cursor-pointer"
-                            style={{ backgroundColor: 'var(--sys-danger-fg)' }}
-                          >
-                            Confirm
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmRemoveId(null)}
-                            className="h-9 px-2.5 text-xs sys-btn-secondary cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmRemoveId(member.id)}
-                          aria-label={`Remove ${member.name}`}
-                          title={`Remove ${member.name}`}
-                          className="w-9 h-9 rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)] inline-flex items-center justify-center text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-bg)] transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPendingWarning({
+                            label: `Remove ${member.name} from workspace`,
+                            description:
+                              'Removing this member revokes their seat and workspace access immediately.',
+                            severity: 'danger',
+                            confirmLabel: 'Remove Member',
+                            impactDetails: [
+                              `Member: ${member.name} (${member.email})`,
+                              `Current Role: ${member.role}`,
+                            ],
+                            onConfirm: () => removeTeamMember(member.id),
+                          })
+                        }
+                        aria-label={`Remove ${member.name}`}
+                        title={`Remove ${member.name}`}
+                        className="w-9 h-9 rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)] inline-flex items-center justify-center text-[var(--sys-danger-fg)] hover:bg-[var(--sys-danger-bg)] transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </>
                   ) : (
                     <span className="text-xs font-mono font-semibold text-[var(--sys-on-surface-secondary)] px-2.5 py-1.5 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)]">
@@ -639,6 +687,93 @@ const TeamSettings: React.FC = () => {
           </form>
         </div>
       )}
+
+      {/* Serious-Action Warning Modal */}
+      {pendingWarning && (() => {
+        const isDanger = pendingWarning.severity === 'danger';
+        const accentBg = isDanger ? 'var(--sys-danger-bg)' : 'var(--sys-warning-bg)';
+        const accentFg = isDanger ? 'var(--sys-danger-fg)' : 'var(--sys-warning-fg)';
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="team-warning-title"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          >
+            <div
+              className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+              onClick={() => setPendingWarning(null)}
+              aria-hidden="true"
+            />
+            <div className="relative z-10 w-full max-w-md rounded-[var(--sys-radius-lg)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline)] p-6 space-y-4 shadow-xl">
+              <div className="flex items-start gap-3">
+                <div
+                  className="w-10 h-10 rounded-[var(--sys-radius-sm)] flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: accentBg, color: accentFg }}
+                >
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div className="space-y-1 min-w-0">
+                  <p
+                    className="text-[11px] font-mono uppercase tracking-wider font-semibold"
+                    style={{ color: accentFg }}
+                  >
+                    {isDanger ? 'Serious Action Warning' : 'Confirmation Warning'}
+                  </p>
+                  <h2
+                    id="team-warning-title"
+                    className="text-base font-bold text-[var(--sys-on-surface)]"
+                  >
+                    {pendingWarning.label}?
+                  </h2>
+                  <p className="text-xs text-[var(--sys-on-surface-secondary)] leading-relaxed">
+                    {pendingWarning.description}
+                  </p>
+                </div>
+              </div>
+
+              {pendingWarning.impactDetails && pendingWarning.impactDetails.length > 0 && (
+                <div
+                  className="rounded-[var(--sys-radius-md)] border p-3 space-y-1 text-xs"
+                  style={{
+                    backgroundColor: accentBg,
+                    borderColor: accentFg,
+                    color: accentFg,
+                  }}
+                >
+                  {pendingWarning.impactDetails.map((detail) => (
+                    <p key={detail} className="font-mono text-[11px] leading-snug">
+                      • {detail}
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingWarning(null)}
+                  className="px-4 py-2 text-xs sys-btn-secondary cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const action = pendingWarning;
+                    setPendingWarning(null);
+                    await action.onConfirm();
+                  }}
+                  className="px-4 py-2 text-xs font-semibold rounded-[var(--sys-radius-sm)] cursor-pointer transition-opacity hover:opacity-90"
+                  style={{ backgroundColor: accentFg, color: '#ffffff' }}
+                >
+                  {pendingWarning.confirmLabel}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Client-side Integrations (Linear & Jira) */}
       <section className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 space-y-5">

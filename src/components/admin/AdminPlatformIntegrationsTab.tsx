@@ -480,7 +480,13 @@ const AdminPlatformIntegrationsTab: React.FC<AdminPlatformIntegrationsTabProps> 
                           onRequestDelete({
                             label: `Revoke API key "${k.label}"`,
                             description:
-                              'Marks this key as Revoked immediately. Any integrations using it will stop authenticating.',
+                              'Marks this key as Revoked immediately. Any integrations, CI pipelines, or MCP clients using it will stop authenticating.',
+                            severity: 'danger',
+                            confirmLabel: 'Revoke API Key',
+                            impactDetails: [
+                              `Key Prefix: ${k.keyPrefix}••••`,
+                              `Scopes: ${k.scopes.join(', ')}`,
+                            ],
                             onConfirm: async () => {
                               await revokeApiKey(k.id);
                               onNotice(`API key "${k.label}" revoked.`);
@@ -497,7 +503,14 @@ const AdminPlatformIntegrationsTab: React.FC<AdminPlatformIntegrationsTabProps> 
                       onClick={() =>
                         onRequestDelete({
                           label: `Delete API key "${k.label}"`,
-                          description: 'Permanently removes this API key record from Firestore.',
+                          description:
+                            'Permanently removes this API key record from Firestore. This cannot be undone.',
+                          severity: 'danger',
+                          confirmLabel: 'Delete API Key',
+                          impactDetails: [
+                            `Key Prefix: ${k.keyPrefix}••••`,
+                            `Status: ${k.status}`,
+                          ],
                           onConfirm: async () => {
                             await deleteApiKey(k.id);
                             onNotice(`Deleted API key "${k.label}".`);
@@ -663,14 +676,26 @@ const AdminPlatformIntegrationsTab: React.FC<AdminPlatformIntegrationsTabProps> 
                     <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
-                        onClick={async () => {
+                        onClick={() => {
                           const next = srv.status === 'Active' ? 'Paused' : 'Active';
-                          try {
-                            await toggleMcpServerStatus(srv.id, next);
-                            onNotice(`MCP server "${srv.name}" set to ${next}.`);
-                          } catch (err) {
-                            onError(err instanceof Error ? err.message : 'Status update failed.');
-                          }
+                          onRequestDelete({
+                            label: `${next === 'Paused' ? 'Pause' : 'Activate'} MCP server "${srv.name}"`,
+                            description:
+                              next === 'Paused'
+                                ? 'Pausing this MCP server removes it from the generated active client configuration until reactivated.'
+                                : 'Activating this MCP server exposes it in the workspace active client configuration.',
+                            severity: 'warning',
+                            confirmLabel:
+                              next === 'Paused' ? 'Pause MCP Server' : 'Activate MCP Server',
+                            impactDetails: [
+                              `Endpoint: ${srv.endpointUrl}`,
+                              `Status: ${srv.status} → ${next}`,
+                            ],
+                            onConfirm: async () => {
+                              await toggleMcpServerStatus(srv.id, next);
+                              onNotice(`MCP server "${srv.name}" set to ${next}.`);
+                            },
+                          });
                         }}
                         className="px-2.5 py-1.5 text-xs sys-btn-secondary cursor-pointer"
                       >
@@ -681,7 +706,14 @@ const AdminPlatformIntegrationsTab: React.FC<AdminPlatformIntegrationsTabProps> 
                         onClick={() =>
                           onRequestDelete({
                             label: `Remove MCP server "${srv.name}"`,
-                            description: 'Deletes this MCP server entry from the workspace registry.',
+                            description:
+                              'Permanently deletes this MCP server entry from the workspace registry.',
+                            severity: 'danger',
+                            confirmLabel: 'Remove MCP Server',
+                            impactDetails: [
+                              `Endpoint: ${srv.endpointUrl}`,
+                              `Transport: ${srv.transport} · Auth: ${srv.authMode}`,
+                            ],
                             onConfirm: async () => {
                               await deleteMcpServer(srv.id);
                               onNotice(`Removed MCP server "${srv.name}".`);

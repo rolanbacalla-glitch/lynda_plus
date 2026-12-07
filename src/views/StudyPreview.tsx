@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, ExternalLink, RotateCcw, X } from 'lucide-react';
-import { ASSETS } from '../data/mockData';
+import { ArrowRight, Bot, CheckCircle2, ExternalLink, RotateCcw, X } from 'lucide-react';
+import { ASSETS, type Project } from '../data/mockData';
 import { useResearch } from '../contexts/ResearchContext';
 import { isSafeFigmaUrl } from '../services/figmaService';
+import { SyntheticDryRunStudio } from '../components/SyntheticDryRunStudio';
 
 interface StudySection {
   id: string;
@@ -107,10 +108,31 @@ const StudyPreview: React.FC = () => {
 
   const figmaUrl = isSafeFigmaUrl(activeStudy?.figmaUrl) ? activeStudy?.figmaUrl : undefined;
 
+  const previewStudy = useMemo<Project>(
+    () =>
+      activeStudy ??
+      projects[0] ?? {
+        id: 'preview_default',
+        name: 'Checkout Impression & First-Click Preview',
+        method: 'Five-Second Test',
+        status: 'Draft',
+        participants: 0,
+        targetParticipants: 25,
+        timeToInsight: '—',
+        neutralityScore: 94,
+        completionRate: 0,
+        lastUpdated: 'Preview',
+        objective: 'Evaluate initial checkout comprehension and payment CTA discoverability.',
+        primaryQuestion: 'What stood out most about the checkout screen you just viewed?',
+      },
+    [activeStudy, projects]
+  );
+
   return (
     <StudyPreviewRunner
       key={studyId || 'default'}
       studyId={studyId}
+      study={previewStudy}
       figmaUrl={figmaUrl}
       sections={sections}
     />
@@ -119,16 +141,19 @@ const StudyPreview: React.FC = () => {
 
 interface StudyPreviewRunnerProps {
   studyId: string | null;
+  study: Project;
   figmaUrl?: string;
   sections: StudySection[];
 }
 
 const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({
   studyId,
+  study,
   figmaUrl,
   sections,
 }) => {
   const [sectionIdx, setSectionIdx] = useState(0);
+  const [showSyntheticDryRun, setShowSyntheticDryRun] = useState(false);
   const [timeLeft, setTimeLeft] = useState(() =>
     sections[0]?.type === 'five-second' ? sections[0].duration || 5 : 0
   );
@@ -221,7 +246,17 @@ const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({
           <h1 className="text-lg font-bold text-[var(--sys-on-surface)]">{current.title}</h1>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowSyntheticDryRun((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-xs cursor-pointer ${
+              showSyntheticDryRun ? 'sys-btn-primary' : 'sys-btn-secondary'
+            }`}
+          >
+            <Bot className="w-3.5 h-3.5" />
+            <span>{showSyntheticDryRun ? 'Back to Preview' : 'AI Dry-Run'}</span>
+          </button>
           {figmaUrl && (
             <a
               href={figmaUrl}
@@ -243,6 +278,12 @@ const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({
           </button>
         </div>
       </div>
+
+      {showSyntheticDryRun && (
+        <div className="rounded-[var(--sys-radius-lg)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-canvas)] p-5">
+          <SyntheticDryRunStudio study={study} compact />
+        </div>
+      )}
 
       {/* Five-Second Block */}
       {current.type === 'five-second' && (

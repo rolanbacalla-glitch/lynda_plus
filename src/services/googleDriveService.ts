@@ -1,4 +1,5 @@
 import type { InsightItem, Project } from '../data/mockData';
+import type { SyntheticDryRunRecord } from './syntheticPersonaService';
 
 export interface DriveFileItem {
   id: string;
@@ -83,16 +84,21 @@ export async function readDriveScriptText(
   return text.trim();
 }
 
-export function buildStudyBriefMarkdown(project: Project, insights: InsightItem[]): string {
+export function buildStudyBriefMarkdown(
+  project: Project,
+  insights: InsightItem[],
+  syntheticRuns?: SyntheticDryRunRecord[]
+): string {
   const studyInsights = insights.filter((i) => i.projectId === project.id);
   const effectiveInsights = studyInsights.length > 0 ? studyInsights : insights.slice(0, 4);
+  const studySyntheticRuns = (syntheticRuns || []).filter((r) => r.projectId === project.id);
 
   const lines = [
     `# ${project.name} — LyndaPlus Compliance & Synthesis Brief`,
     '',
     `- Methodology: ${project.method}`,
     `- Status: ${project.status}`,
-    `- Participants: ${project.participants} / ${project.targetParticipants}`,
+    `- Human Participants: ${project.participants} / ${project.targetParticipants}`,
     `- Script Neutrality Score: ${project.neutralityScore}/100`,
     `- Privacy Shield: Preview Mode (Visual Overlay Only — Full Media Redaction Planned)`,
     `- Exported: ${new Date().toISOString()}`,
@@ -103,7 +109,7 @@ export function buildStudyBriefMarkdown(project: Project, insights: InsightItem[
     '## Audited Primary Question',
     `> ${project.primaryQuestion || 'No primary prompt recorded.'}`,
     '',
-    '## Evidence-Backed Findings',
+    '## Evidence-Backed Findings (Human Research)',
     ...effectiveInsights.flatMap((item, idx) => [
       `### ${idx + 1}. [${item.severity}] ${item.title}`,
       `- Source: ${item.participantName} · Clip ${item.clipTime} · ${item.mentions} mentions`,
@@ -112,15 +118,43 @@ export function buildStudyBriefMarkdown(project: Project, insights: InsightItem[
     ]),
   ];
 
+  if (studySyntheticRuns.length > 0) {
+    const latest = studySyntheticRuns[0];
+    lines.push(
+      '---',
+      '',
+      '## Appendix: Synthetic Pre-Test Findings (AI Dry-Run — Not Human Evidence)',
+      '_Strictly segregated from human participant counts, completion rates, and compliance evidence above._',
+      '',
+      `- Readiness Score: ${latest.overallReadinessScore}/100`,
+      `- AI Personas Simulated: ${latest.personaNames.join(', ')}`,
+      `- Summary: ${latest.executiveSummary}`,
+      ''
+    );
+    if (latest.scriptWarnings.length > 0) {
+      lines.push('### Pre-Launch Script Warnings', ...latest.scriptWarnings.map((w) => `- ${w}`), '');
+    }
+    if (latest.predictedFrictions.length > 0) {
+      lines.push(
+        '### Predicted Hypotheses (Validate with Real Participants)',
+        ...latest.predictedFrictions.map(
+          (f) => `- [${f.severity}] **${f.title}**: ${f.description}`
+        ),
+        ''
+      );
+    }
+  }
+
   return lines.join('\n');
 }
 
 export async function exportStudyBriefToDrive(
   accessToken: string,
   project: Project,
-  insights: InsightItem[]
+  insights: InsightItem[],
+  syntheticRuns?: SyntheticDryRunRecord[]
 ): Promise<DriveFileItem> {
-  const markdownBody = buildStudyBriefMarkdown(project, insights);
+  const markdownBody = buildStudyBriefMarkdown(project, insights, syntheticRuns);
   const metadata = {
     name: `${project.name} — Research Brief`,
     mimeType: 'application/vnd.google-apps.document',
