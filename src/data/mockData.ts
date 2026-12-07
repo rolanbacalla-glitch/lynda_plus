@@ -1,8 +1,8 @@
-import heroStudioImg from '../assets/images/hero_research_studio_1795415834003.jpg';
-import checkoutUiImg from '../assets/images/study_checkout_ui_1795415836203.jpg';
-import avatarSarahImg from '../assets/images/avatar_sarah_chen_1795415838235.jpg';
-import avatarMarcusImg from '../assets/images/avatar_marcus_miller_1795415839488.jpg';
-import avatarElenaImg from '../assets/images/avatar_elena_rodriguez_1795415907409.jpg';
+import heroStudioImg from '../assets/images/hero_research_studio_1795415834003.webp';
+import checkoutUiImg from '../assets/images/study_checkout_ui_1795415836203.webp';
+import avatarSarahImg from '../assets/images/avatar_sarah_chen_1795415838235.webp';
+import avatarMarcusImg from '../assets/images/avatar_marcus_miller_1795415839488.webp';
+import avatarElenaImg from '../assets/images/avatar_elena_rodriguez_1795415907409.webp';
 
 export const ASSETS = {
   heroStudio: heroStudioImg,
