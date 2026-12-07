@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Check, CheckCircle2, Copy, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, Copy, RotateCcw, ShieldCheck } from 'lucide-react';
 import { useResearch } from '../contexts/ResearchContext';
 import { PUBLIC_SAMPLES } from '../data/publicSamples';
 
@@ -70,9 +70,13 @@ const PublicStudyRunner: React.FC = () => {
       <header className="border-b border-[var(--sys-outline)] bg-[var(--sys-surface-card)] px-6 py-4">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--sys-primary)] text-white text-sm font-bold">
+            <Link
+              to="/"
+              aria-label="Return to LyndaPlus home"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--sys-primary)] text-white text-sm font-bold hover:opacity-90 transition-opacity"
+            >
               L+
-            </span>
+            </Link>
             <div>
               <p className="text-sm font-semibold leading-tight">{studyTitle}</p>
               <p className="text-xs text-[var(--sys-on-surface-muted)]">
@@ -80,10 +84,19 @@ const PublicStudyRunner: React.FC = () => {
               </p>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--sys-outline)] px-3 py-1 text-xs font-medium text-[var(--sys-on-surface-muted)]">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-            No account required
-          </span>
+          <div className="flex items-center gap-2.5">
+            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-[var(--sys-outline)] px-3 py-1 text-xs font-medium text-[var(--sys-on-surface-muted)]">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+              No account required
+            </span>
+            <Link
+              to={source === 'sample-gallery' ? '/#samples' : '/'}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--sys-outline)] px-3 py-1.5 text-xs font-medium text-[var(--sys-on-surface)] hover:bg-[var(--sys-surface-canvas)] transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Exit</span>
+            </Link>
+          </div>
         </div>
       </header>
 
@@ -217,12 +230,48 @@ const PublicStudyRunner: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleCopyCode}
-                    className="inline-flex items-center gap-1 rounded-md border border-[var(--sys-outline)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--sys-surface-card)]"
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--sys-outline)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--sys-surface-card)] cursor-pointer"
                   >
                     {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
                     {copiedCode ? 'Copied' : 'Copy'}
                   </button>
                 </div>
+              </div>
+
+              <p className="text-xs text-[var(--sys-on-surface-muted)] max-w-md mx-auto leading-relaxed">
+                {source === 'sample-gallery'
+                  ? 'This was an interactive sample preview. In a live study, participants paste the code above into Prolific, Respondent, or User Interviews to confirm completion.'
+                  : 'Copy the completion code above and paste it into your recruiting panel to confirm your submission. You may now close this tab or exit below.'}
+              </p>
+
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
+                <Link
+                  to={source === 'sample-gallery' ? '/#samples' : '/'}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--sys-outline)] px-4 py-2 text-xs font-semibold text-[var(--sys-on-surface)] hover:bg-[var(--sys-surface-canvas)] transition-colors"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>{source === 'sample-gallery' ? 'Back to Samples' : 'Return to Home'}</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep('consent');
+                    setConsentChecked(false);
+                    setResponseText('');
+                    setConfidence(4);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--sys-outline)] px-4 py-2 text-xs font-semibold text-[var(--sys-on-surface)] hover:bg-[var(--sys-surface-canvas)] transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Run Again</span>
+                </button>
+                <Link
+                  to="/login"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--sys-primary)] px-4 py-2 text-xs font-semibold text-white hover:opacity-90 transition-opacity"
+                >
+                  <span>Open Free Workspace</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
               </div>
             </div>
           )}
