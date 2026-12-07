@@ -1401,7 +1401,7 @@ async function startServer() {
     const origin = resolveSafeBillingOrigin(req);
     const params = new URLSearchParams({
       mode: 'payment',
-      success_url: `${origin}/dashboard/settings?billing=success&pack=${encodeURIComponent(packId)}`,
+      success_url: `${origin}/dashboard/settings?billing=success&pack=${encodeURIComponent(packId)}&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/dashboard/settings?billing=cancelled`,
       'line_items[0][price_data][currency]': 'gbp',
       'line_items[0][price_data][unit_amount]': String(pack.amountPence),
@@ -1446,6 +1446,95 @@ async function startServer() {
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Unable to reach Stripe Checkout at this time.';
+      res.status(502).json({ error: message });
+    }
+  });
+
+  const STRIPE_SESSION_ID_RE = /^cs_(test|live)_[A-Za-z0-9_]{8,120}$/;
+  const claimedStripeSessions = new Set<string>();
+
+  app.post('/api/stripe/verify-session', aiRateLimiter, async (req, res) => {
+    const body = (req.body || {}) as { sessionId?: unknown };
+    const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
+
+    if (!STRIPE_SESSION_ID_RE.test(sessionId)) {
+      res.status(400).json({ error: 'Invalid Stripe Checkout session identifier.' });
+      return;
+    }
+
+    if (!STRIPE_SECRET_KEY) {
+      res.status(503).json({
+        error: 'STRIPE_SECRET_KEY is not configured. Payment verification requires a live Stripe secret key.',
+      });
+      return;
+    }
+
+    try {
+      const stripeRes = await fetch(
+        `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${STRIPE_SECRET_KEY}`,
+          },
+        }
+      );
+
+      const session = (await stripeRes.json().catch(() => ({}))) as {
+        id?: string;
+        status?: string;
+        payment_status?: string;
+        amount_total?: number;
+        metadata?: { packId?: string; synthesisHours?: string };
+        error?: { message?: string };
+      };
+
+      if (!stripeRes.ok || !session.id) {
+        res.status(502).json({
+          error: session.error?.message || `Unable to verify Stripe Checkout session (${stripeRes.status}).`,
+        });
+        return;
+      }
+
+      if (session.payment_status !== 'paid' || session.status !== 'complete') {
+        res.status(402).json({
+          verified: false,
+          error: 'Checkout session has not been paid yet.',
+        });
+        return;
+      }
+
+      const packId = typeof session.metadata?.packId === 'string' ? session.metadata.packId : '';
+      const pack = STRIPE_PACK_CATALOG[packId];
+      if (!pack) {
+        res.status(400).json({
+          verified: false,
+          error: 'Checkout session does not correspond to a recognised synthesis credit pack.',
+        });
+        return;
+      }
+
+      const alreadyClaimed = claimedStripeSessions.has(session.id);
+      if (!alreadyClaimed) {
+        if (claimedStripeSessions.size >= 2000) {
+          const oldest = claimedStripeSessions.values().next().value;
+          if (oldest) claimedStripeSessions.delete(oldest);
+        }
+        claimedStripeSessions.add(session.id);
+      }
+
+      res.json({
+        verified: true,
+        alreadyClaimed,
+        sessionId: session.id,
+        packId,
+        packLabel: pack.label,
+        hours: pack.hours,
+        amountTotal: typeof session.amount_total === 'number' ? session.amount_total : pack.amountPence,
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to reach Stripe to verify checkout session.';
       res.status(502).json({ error: message });
     }
   });

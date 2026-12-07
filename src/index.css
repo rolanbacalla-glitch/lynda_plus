@@ -267,3 +267,62 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/* Printable Executive Research Brief (Save as PDF) */
+@media print {
+  @page {
+    margin: 14mm;
+    size: A4;
+  }
+
+  :root,
+  html,
+  html.dark,
+  body {
+    --sys-surface-canvas: #ffffff !important;
+    --sys-surface-lowest: #ffffff !important;
+    --sys-surface-low: #f8fafc !important;
+    --sys-surface-container: #f1f5f9 !important;
+    --sys-on-surface: #0f172a !important;
+    --sys-on-surface-secondary: #334155 !important;
+    --sys-on-surface-tertiary: #475569 !important;
+    --sys-outline: #cbd5e1 !important;
+    --sys-outline-variant: #cbd5e1 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  aside,
+  nav,
+  header,
+  footer,
+  video,
+  audio,
+  .no-print {
+    display: none !important;
+  }
+
+  main {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    overflow: visible !important;
+  }
+
+  section,
+  article {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    box-shadow: none !important;
+  }
+
+  .sys-surface-lowest,
+  .sys-surface-low,
+  .sys-surface-container {
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+  }
+}

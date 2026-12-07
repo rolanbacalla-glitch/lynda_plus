@@ -46,6 +46,41 @@ export async function createCheckoutSession(
   };
 }
 
+export interface VerifiedCheckoutResult {
+  verified: boolean;
+  alreadyClaimed: boolean;
+  sessionId: string;
+  packId: string;
+  packLabel: string;
+  hours: number;
+  amountTotal?: number;
+}
+
+export async function verifyCheckoutSession(sessionId: string): Promise<VerifiedCheckoutResult> {
+  const apiBase = getApiBaseUrl();
+
+  const response = await fetch(`${apiBase}/api/stripe/verify-session`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId }),
+  });
+
+  if (!response.ok) {
+    let errorDetail = `Payment verification failed (${response.status}).`;
+    try {
+      const payload = (await response.json()) as { error?: string; message?: string };
+      if (payload.error || payload.message) {
+        errorDetail = payload.error || payload.message || errorDetail;
+      }
+    } catch {
+      // Fall back to status-based error message.
+    }
+    throw new Error(errorDetail);
+  }
+
+  return (await response.json()) as VerifiedCheckoutResult;
+}
+
 export async function openBillingPortal(userEmail?: string): Promise<BillingSessionResult> {
   const apiBase = getApiBaseUrl();
 

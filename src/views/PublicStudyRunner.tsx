@@ -32,12 +32,34 @@ const normalizeStudyMethod = (raw?: string): StudyMethod => {
   return 'Usability Study';
 };
 
+const maskPanelId = (raw: string | null): string | null => {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  // Ignore unexpanded template placeholders such as {{%PROLIFIC_PID%}}
+  if (!trimmed || /[{}%]/.test(trimmed)) return null;
+  const safe = trimmed.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  if (!safe) return null;
+  if (safe.length <= 8) return `${safe.slice(0, 2)}••••`;
+  return `${safe.slice(0, 4)}••••${safe.slice(-4)}`;
+};
+
 const PublicStudyRunner: React.FC = () => {
   const { studyId } = useParams<{ studyId: string }>();
   const [searchParams] = useSearchParams();
   const { projects, recordLocalStudyResponse } = useResearch();
 
   const source = searchParams.get('source') || 'direct';
+  const isProlificSource = source.toLowerCase() === 'prolific';
+  const maskedPanelId = useMemo(
+    () =>
+      maskPanelId(
+        searchParams.get('PROLIFIC_PID') ||
+          searchParams.get('prolific_pid') ||
+          searchParams.get('respondent_id') ||
+          searchParams.get('participant_id')
+      ),
+    [searchParams]
+  );
   const localProject = useMemo(
     () => projects.find((p) => p.id === studyId) || null,
     [projects, studyId]
@@ -240,6 +262,7 @@ const PublicStudyRunner: React.FC = () => {
               <p className="text-sm font-semibold leading-tight">{studyTitle}</p>
               <p className="text-xs text-[var(--sys-on-surface-muted)]">
                 {studyMethod} · Participant Runner · Source: {source}
+                {maskedPanelId ? ` · ID: ${maskedPanelId}` : ''}
               </p>
             </div>
           </div>
@@ -538,11 +561,11 @@ const PublicStudyRunner: React.FC = () => {
                     )}
                   </div>
 
-                  <div className="mx-auto max-w-sm rounded-xl border border-[var(--sys-outline)] bg-[var(--sys-surface-canvas)] p-4">
+                  <div className="mx-auto max-w-sm rounded-xl border border-[var(--sys-outline)] bg-[var(--sys-surface-canvas)] p-4 space-y-3">
                     <p className="text-xs uppercase tracking-wider text-[var(--sys-on-surface-muted)]">
                       Panel Completion Code ({source})
                     </p>
-                    <div className="mt-2 flex items-center justify-center gap-2">
+                    <div className="flex items-center justify-center gap-2">
                       <code className="text-base font-mono font-semibold">{completionCode}</code>
                       <button
                         type="button"
@@ -553,12 +576,30 @@ const PublicStudyRunner: React.FC = () => {
                         {copiedCode ? 'Copied' : 'Copy'}
                       </button>
                     </div>
+                    {maskedPanelId && (
+                      <p className="text-[11px] font-mono text-[var(--sys-on-surface-muted)]">
+                        Tracked Panel ID (masked): {maskedPanelId}
+                      </p>
+                    )}
+                    {isProlificSource && (
+                      <a
+                        href={`https://app.prolific.com/submissions/complete?cc=${encodeURIComponent(completionCode)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--sys-primary)] px-4 py-2 text-xs font-semibold text-white hover:opacity-90 transition-opacity no-underline"
+                      >
+                        <span>Return to Prolific</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
                   </div>
 
                   <p className="text-xs text-[var(--sys-on-surface-muted)] max-w-md mx-auto leading-relaxed">
                     {source === 'sample-gallery'
                       ? 'This was an interactive sample preview. In a live study, participants paste the code above into Prolific, Respondent, or User Interviews to confirm completion.'
-                      : 'Copy the completion code above and paste it into your recruiting panel to confirm your submission. You may now close this tab or exit below.'}
+                      : isProlificSource
+                        ? 'Click "Return to Prolific" above to confirm your submission automatically, or paste the completion code into Prolific manually.'
+                        : 'Copy the completion code above and paste it into your recruiting panel to confirm your submission. You may now close this tab or exit below.'}
                   </p>
 
                   <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">

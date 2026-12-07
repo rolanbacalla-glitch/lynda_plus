@@ -17,6 +17,7 @@ import {
   Pause,
   Play,
   Plus,
+  Printer,
   ShieldCheck,
   Upload,
   Users,
@@ -484,8 +485,29 @@ const ProjectInsights: React.FC = () => {
 
   return (
     <div className="space-y-8">
+      {/* Print-Only Executive Brief Banner */}
+      <div className="hidden print:block pb-4 mb-4 border-b-2 border-slate-900">
+        <div className="flex items-baseline justify-between gap-4">
+          <p className="text-[11px] font-mono font-bold uppercase tracking-widest text-slate-600">
+            LyndaPlus · Executive Research Brief
+          </p>
+          <p className="text-[11px] font-mono text-slate-600">
+            Generated {new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+          </p>
+        </div>
+        <h1 className="text-2xl font-bold text-slate-950 mt-1">{project.name}</h1>
+        <p className="text-xs text-slate-700 mt-1">
+          {project.method} · {project.participants} participants · {project.neutralityScore}% Script Neutrality · Privacy Shield Enforced (UK/EU Zero-PII)
+        </p>
+        {project.objective && (
+          <p className="text-xs text-slate-800 mt-2 leading-relaxed">
+            <strong>Study Objective:</strong> {project.objective}
+          </p>
+        )}
+      </div>
+
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 print:hidden">
         <div className="space-y-1">
           <Link
             to="/dashboard"
@@ -527,6 +549,15 @@ const ProjectInsights: React.FC = () => {
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 text-xs sys-btn-secondary whitespace-nowrap cursor-pointer"
+            title="Print or save an executive PDF research brief"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Print / PDF</span>
           </button>
           <Link
             to={`/dashboard/projects/${project.id}/session`}
@@ -634,7 +665,7 @@ const ProjectInsights: React.FC = () => {
               <h2 className="text-base font-bold text-[var(--sys-on-surface)]">
                 Synthesised Findings
               </h2>
-              <div className="inline-flex items-center gap-1 p-1 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)]">
+              <div className="inline-flex items-center gap-1 p-1 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] print:hidden">
                 {(['All', 'Critical', 'Opportunity', 'Positive'] as const).map((sev) => (
                   <button
                     key={sev}

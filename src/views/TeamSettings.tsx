@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
+  AlertCircle,
   ArrowUpRight,
   CheckCircle2,
   Loader2,
@@ -24,6 +25,35 @@ import {
   testSlackWebhook,
   type IntegrationConfig,
 } from '../services/integrationService';
+import { verifyCheckoutSession } from '../services/billingService';
+
+const CREDITED_STRIPE_SESSIONS_KEY = 'lynda_credited_stripe_sessions';
+const inFlightStripeSessions = new Set<string>();
+
+function readCreditedStripeSessions(): string[] {
+  try {
+    const raw = window.sessionStorage.getItem(CREDITED_STRIPE_SESSIONS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function markStripeSessionCredited(sessionId: string): void {
+  try {
+    const existing = readCreditedStripeSessions();
+    if (!existing.includes(sessionId)) {
+      window.sessionStorage.setItem(
+        CREDITED_STRIPE_SESSIONS_KEY,
+        JSON.stringify([...existing.slice(-25), sessionId])
+      );
+    }
+  } catch {
+    // Ignore restricted storage environments.
+  }
+}
 
 const ROLE_GUIDE: { name: TeamMember['role']; desc: string }[] = [
   {
@@ -45,12 +75,19 @@ const TeamSettings: React.FC = () => {
   const {
     teamMembers,
     workspaceSettings,
+    addCredits,
     inviteTeamMember,
     updateTeamRole,
     removeTeamMember,
     updateWorkspaceSettings,
   } = useResearch();
   const { theme, setTheme } = useTheme();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [billingBanner, setBillingBanner] = useState<{
+    tone: 'success' | 'info' | 'error';
+    message: string;
+  } | null>(null);
+  const [verifyingBilling, setVerifyingBilling] = useState(false);
   const [isInviteOpen, setIsInviteOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<TeamMember['role']>('Editor');
@@ -69,6 +106,103 @@ const TeamSettings: React.FC = () => {
   const [jiraStatus, setJiraStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [testingSlack, setTestingSlack] = useState(false);
   const [slackStatus, setSlackStatus] = useState<{ ok: boolean; message: string } | null>(null);
+
+  useEffect(() => {
+    const billingStatus = searchParams.get('billing');
+    const sessionId = searchParams.get('session_id');
+    if (!billingStatus) return;
+
+    let cancelled = false;
+
+    const reconcile = async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+
+      if (billingStatus === 'cancelled') {
+        setBillingBanner({
+          tone: 'info',
+          message: 'Stripe Checkout was cancelled. No synthesis hours were charged or added.',
+        });
+        setSearchParams({}, { replace: true });
+        return;
+      }
+
+      if (billingStatus !== 'success') {
+        return;
+      }
+
+      if (isDemoMode) {
+        setBillingBanner({
+          tone: 'info',
+          message: 'Billing reconciliation is disabled in Demo Workspace mode.',
+        });
+        setSearchParams({}, { replace: true });
+        return;
+      }
+
+      if (!sessionId) {
+        setBillingBanner({
+          tone: 'error',
+          message:
+            'Missing Stripe Checkout session verification token. Credits are only applied after server verification.',
+        });
+        setSearchParams({}, { replace: true });
+        return;
+      }
+
+      if (
+        readCreditedStripeSessions().includes(sessionId) ||
+        inFlightStripeSessions.has(sessionId)
+      ) {
+        setSearchParams({}, { replace: true });
+        return;
+      }
+
+      inFlightStripeSessions.add(sessionId);
+      setVerifyingBilling(true);
+
+      try {
+        const result = await verifyCheckoutSession(sessionId);
+        if (cancelled) return;
+        if (result.verified) {
+          markStripeSessionCredited(result.sessionId);
+          if (!result.alreadyClaimed) {
+            addCredits(result.hours);
+            setBillingBanner({
+              tone: 'success',
+              message: `Payment verified with Stripe. +${result.hours} synthesis hours (${result.packLabel}) have been added to your workspace pool.`,
+            });
+          } else {
+            setBillingBanner({
+              tone: 'info',
+              message: `Stripe checkout session for ${result.packLabel} was already reconciled.`,
+            });
+          }
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setBillingBanner({
+            tone: 'error',
+            message:
+              err instanceof Error
+                ? err.message
+                : 'Unable to verify Stripe payment right now. Please contact support if you were charged.',
+          });
+        }
+      } finally {
+        inFlightStripeSessions.delete(sessionId);
+        if (!cancelled) {
+          setVerifyingBilling(false);
+          setSearchParams({}, { replace: true });
+        }
+      }
+    };
+
+    void reconcile();
+    return () => {
+      cancelled = true;
+    };
+  }, [searchParams, isDemoMode, addCredits, setSearchParams]);
 
   const handleInvite = (e: React.FormEvent) => {
     e.preventDefault();
@@ -126,6 +260,44 @@ const TeamSettings: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Stripe Checkout Verification Banner */}
+      {(verifyingBilling || billingBanner) && (
+        <div
+          className={`px-4 py-3 rounded-[var(--sys-radius-md)] border flex items-center justify-between gap-3 text-xs ${
+            verifyingBilling || billingBanner?.tone === 'info'
+              ? 'border-[var(--sys-border)] bg-[var(--sys-surface-low)] text-[var(--sys-on-surface)]'
+              : billingBanner?.tone === 'success'
+                ? 'border-[var(--sys-primary)]/30 bg-[var(--sys-primary-subtle)] text-[var(--sys-on-surface)]'
+                : 'border-[var(--sys-error)]/30 bg-[var(--sys-error-subtle)] text-[var(--sys-error)]'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            {verifyingBilling ? (
+              <Loader2 className="w-4 h-4 animate-spin text-[var(--sys-primary)] shrink-0" />
+            ) : billingBanner?.tone === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-[var(--sys-primary)] shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            )}
+            <span>
+              {verifyingBilling
+                ? 'Verifying Stripe Checkout payment with server…'
+                : billingBanner?.message}
+            </span>
+          </div>
+          {!verifyingBilling && billingBanner && (
+            <button
+              type="button"
+              onClick={() => setBillingBanner(null)}
+              className="p-1 text-[var(--sys-on-surface-tertiary)] hover:text-[var(--sys-on-surface)] cursor-pointer"
+              aria-label="Dismiss billing notice"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Role Authority Banner */}
       <div className="px-4 py-3 rounded-[var(--sys-radius-md)] sys-surface-lowest flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">

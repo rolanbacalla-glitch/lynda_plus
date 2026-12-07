@@ -3,8 +3,11 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowUpRight,
+  CalendarPlus,
+  Check,
   Download,
   FileCheck2,
+  Link2,
   Plus,
   ShieldCheck,
   Upload,
@@ -15,6 +18,7 @@ import { useResearch } from '../contexts/ResearchContext';
 import type { ResearchSession } from '../data/mockData';
 import MediaUploadModal from '../components/MediaUploadModal';
 import { evaluateParticipantCooldown } from '../utils/panelCooldown';
+import { downloadSessionIcs } from '../utils/calendarInvite';
 import {
   downloadRedactionCertificate,
   generateRedactionCertificate,
@@ -55,6 +59,19 @@ const Sessions: React.FC = () => {
   const [duration, setDuration] = useState('45 min');
   const [privacyShield, setPrivacyShield] = useState(true);
   const [activeCertificate, setActiveCertificate] = useState<RedactionCertificate | null>(null);
+  const [copiedSessionId, setCopiedSessionId] = useState<string | null>(null);
+
+  const getBoothUrl = (targetProjectId: string) =>
+    `${window.location.origin}/dashboard/projects/${targetProjectId}/record`;
+
+  const handleCopyBoothLink = (session: ResearchSession) => {
+    const url = getBoothUrl(session.projectId);
+    void navigator.clipboard?.writeText(url).catch(() => {});
+    setCopiedSessionId(session.id);
+    window.setTimeout(() => {
+      setCopiedSessionId((prev) => (prev === session.id ? null : prev));
+    }, 2000);
+  };
 
   const selectedParticipantCooldown = useMemo(() => {
     const participant = participants.find((p) => p.name === participantName);
@@ -206,6 +223,37 @@ const Sessions: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {session.status !== 'Completed' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => downloadSessionIcs(session, getBoothUrl(session.projectId))}
+                    className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs sys-btn-secondary whitespace-nowrap cursor-pointer"
+                    title="Download RFC 5545 calendar invite (.ics)"
+                  >
+                    <CalendarPlus className="w-3.5 h-3.5 text-[var(--sys-primary)]" />
+                    <span>.ics Invite</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyBoothLink(session)}
+                    className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs sys-btn-secondary whitespace-nowrap cursor-pointer"
+                    title="Copy participant recording booth URL"
+                  >
+                    {copiedSessionId === session.id ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[var(--sys-primary)]" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Link2 className="w-3.5 h-3.5" />
+                        <span>Copy Booth</span>
+                      </>
+                    )}
+                  </button>
+                </>
+              )}
               {session.privacyShield && (
                 <button
                   type="button"

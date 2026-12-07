@@ -1,10 +1,15 @@
 import { initializeApp } from 'firebase/app';
 import {
+  createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
@@ -123,6 +128,41 @@ export async function signInWithGoogleAndDrive(): Promise<{
   } finally {
     isSigningIn = false;
   }
+}
+
+export async function signUpWithEmailAccount(
+  email: string,
+  password: string,
+  displayName?: string
+): Promise<User> {
+  isSigningIn = true;
+  try {
+    const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+    const trimmedName = displayName?.trim().slice(0, 80);
+    if (trimmedName) {
+      await updateProfile(result.user, { displayName: trimmedName });
+    }
+    void sendEmailVerification(result.user).catch(() => {
+      // Verification email delivery is best-effort and should not block onboarding.
+    });
+    return result.user;
+  } finally {
+    isSigningIn = false;
+  }
+}
+
+export async function signInWithEmailAccount(email: string, password: string): Promise<User> {
+  isSigningIn = true;
+  try {
+    const result = await signInWithEmailAndPassword(auth, email.trim(), password);
+    return result.user;
+  } finally {
+    isSigningIn = false;
+  }
+}
+
+export async function sendPasswordResetForEmail(email: string): Promise<void> {
+  await sendPasswordResetEmail(auth, email.trim());
 }
 
 export function getCachedDriveAccessToken(): string | null {

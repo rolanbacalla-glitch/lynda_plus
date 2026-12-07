@@ -26,8 +26,23 @@ const IntegrationsHub: React.FC = () => {
   const studyInsights = insights.filter((i) => i.projectId === activeStudy?.id);
   const effectiveInsights = studyInsights.length > 0 ? studyInsights : insights.slice(0, 3);
 
+  const providerSlug = provider.toLowerCase().replace(/\s+/g, '-');
+  const providerQuerySuffix =
+    provider === 'Prolific'
+      ? '&PROLIFIC_PID={{%PROLIFIC_PID%}}&STUDY_ID={{%STUDY_ID%}}&SESSION_ID={{%SESSION_ID%}}'
+      : provider === 'Respondent'
+        ? '&respondent_id={{respondent_id}}'
+        : '&participant_id={{participant_id}}';
+
   const studyLink = activeStudy
-    ? `${window.location.origin}/s/${encodeURIComponent(activeStudy.id)}?source=${provider.toLowerCase().replace(/\s+/g, '-')}`
+    ? `${window.location.origin}/s/${encodeURIComponent(activeStudy.id)}?source=${providerSlug}${providerQuerySuffix}`
+    : '';
+
+  const completionCode = activeStudy
+    ? `LP-${activeStudy.id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase() || 'DEMO'}-2026`
+    : '';
+  const prolificCompletionUrl = completionCode
+    ? `https://app.prolific.com/submissions/complete?cc=${encodeURIComponent(completionCode)}`
     : '';
 
   const linearMarkdownPayload = activeStudy
@@ -265,6 +280,43 @@ const IntegrationsHub: React.FC = () => {
           <div className="p-3.5 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] font-mono text-xs text-[var(--sys-on-surface)] break-all">
             {studyLink || 'Create a study to generate a participant link.'}
           </div>
+
+          {activeStudy && (
+            <div className="p-3 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-1.5 text-[11px] text-[var(--sys-on-surface-secondary)]">
+              <div className="flex items-center justify-between gap-2">
+                <span>
+                  Completion Code:{' '}
+                  <strong className="font-mono text-[var(--sys-on-surface)]">{completionCode}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopy('completion-code', completionCode)}
+                  className="text-[11px] font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
+                >
+                  {copiedKey === 'completion-code' ? 'Copied' : 'Copy Code'}
+                </button>
+              </div>
+              {provider === 'Prolific' && (
+                <p className="leading-relaxed">
+                  Prolific participants receive a verified one-click redirect to{' '}
+                  <span className="font-mono text-[var(--sys-on-surface)] break-all">
+                    {prolificCompletionUrl}
+                  </span>{' '}
+                  after submission, with their <code className="font-mono">PROLIFIC_PID</code> masked in the UI.
+                </p>
+              )}
+              {provider === 'Respondent' && (
+                <p className="leading-relaxed">
+                  Captures <code className="font-mono">respondent_id</code> safely for session confirmation without storing raw personal identifiers.
+                </p>
+              )}
+              {provider === 'User Interviews' && (
+                <p className="leading-relaxed">
+                  Captures <code className="font-mono">participant_id</code> safely for session confirmation without storing raw personal identifiers.
+                </p>
+              )}
+            </div>
+          )}
 
           {activeStudy && activeStudy.status !== 'Live' && (
             <div

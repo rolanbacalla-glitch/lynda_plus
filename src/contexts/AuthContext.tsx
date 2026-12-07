@@ -7,8 +7,11 @@ import {
   clearCachedDriveAccessToken,
   db,
   getCachedDriveAccessToken,
+  sendPasswordResetForEmail,
+  signInWithEmailAccount,
   signInWithGoogleAndDrive,
   signOutFirebase,
+  signUpWithEmailAccount,
 } from '../firebase';
 import {
   AuthContext,
@@ -127,6 +130,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return result;
   };
 
+  const signInWithEmail = async (email: string, password: string) => {
+    purgeDemoSessionArtifacts();
+    clearCachedDriveAccessToken();
+    const user = await signInWithEmailAccount(email, password);
+    setCurrentUser(user);
+    setIsDemoMode(false);
+    setDriveAccessToken(null);
+    setLoading(false);
+    return user;
+  };
+
+  const signUpWithEmail = async (email: string, password: string, displayName?: string) => {
+    purgeDemoSessionArtifacts();
+    clearCachedDriveAccessToken();
+    const user = await signUpWithEmailAccount(email, password, displayName);
+    setCurrentUser(user);
+    setIsDemoMode(false);
+    setDriveAccessToken(null);
+    setLoading(false);
+    return user;
+  };
+
+  const requestPasswordReset = async (email: string) => {
+    await sendPasswordResetForEmail(email);
+  };
+
   const connectGoogleDrive = async (): Promise<string | null> => {
     const result = await signInWithGoogle();
     return result.accessToken;
@@ -195,6 +224,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     driveAccessToken,
     logout,
     signInWithGoogle,
+    signInWithEmail,
+    signUpWithEmail,
+    requestPasswordReset,
     connectGoogleDrive,
     clearDriveToken,
     loginAsDemo: simulateDemoLogin,
