@@ -641,7 +641,7 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
                     </span>
                   </button>
                   <Link
-                    to="/admin?tab=billing"
+                    to="/dashboard/admin?tab=billing"
                     onClick={onClose}
                     className="inline-flex items-center gap-1 text-xs font-medium text-[var(--sys-on-surface-secondary)] hover:text-[var(--sys-on-surface)] no-underline"
                   >

@@ -339,14 +339,22 @@ const Login: React.FC = () => {
           <span>LyndaPlus</span>
         </Link>
 
-        <button
-          type="button"
-          onClick={toggleTheme}
-          className="inline-flex items-center justify-center w-10 h-10 rounded-[var(--sys-radius-sm)] sys-btn-secondary cursor-pointer"
-          aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
-        >
-          {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-        </button>
+        <div className="flex items-center gap-3">
+          <Link
+            to="/guide"
+            className="text-xs font-medium text-[var(--sys-on-surface-secondary)] hover:text-[var(--sys-on-surface)] no-underline whitespace-nowrap"
+          >
+            How-To Guide
+          </Link>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="inline-flex items-center justify-center w-10 h-10 rounded-[var(--sys-radius-sm)] sys-btn-secondary cursor-pointer"
+            aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
+          >
+            {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+          </button>
+        </div>
       </header>
 
       <main className="flex-1 flex items-center justify-center p-6">

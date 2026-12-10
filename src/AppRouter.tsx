@@ -27,6 +27,7 @@ const DriveVault = lazy(() => import('./views/DriveVault'));
 const IntegrationsHub = lazy(() => import('./views/IntegrationsHub'));
 const AdminConsole = lazy(() => import('./views/AdminConsole'));
 const SyntheticLab = lazy(() => import('./views/SyntheticLab'));
+const HowToGuide = lazy(() => import('./views/HowToGuide'));
 
 const RouteFallback: React.FC = () => (
   <div
@@ -94,6 +95,7 @@ const AppRouter: React.FC = () => {
               <Suspense fallback={<RouteFallback />}>
                 <Routes>
                   <Route path="/" element={<App />} />
+                  <Route path="/guide" element={<HowToGuide />} />
                   <Route path="/login" element={<Login />} />
                   <Route path="/auth/action" element={<AuthAction />} />
                   <Route path="/s/:studyId" element={<PublicStudyRunner />} />
@@ -123,6 +125,7 @@ const AppRouter: React.FC = () => {
                     <Route path="tasks" element={<Tasks />} />
                     <Route path="settings" element={<TeamSettings />} />
                     <Route path="settings/team" element={<TeamSettings />} />
+                    <Route path="guide" element={<HowToGuide />} />
                     <Route path="admin" element={<AdminConsole />} />
                   </Route>
                   <Route path="*" element={<Navigate to="/" replace />} />

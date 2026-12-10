@@ -24,6 +24,7 @@ import {
   Mail,
   UserPlus,
   Bot,
+  BookOpen,
 } from 'lucide-react';
 import BuyCreditsModal from '../components/BuyCreditsModal';
 import BrandMark from '../components/BrandMark';
@@ -46,6 +47,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/dashboard/tasks': 'Action Items',
   '/dashboard/inbox': 'Messages',
   '/dashboard/settings/team': 'Team & Governance',
+  '/dashboard/guide': 'How-To Guide',
   '/dashboard/admin': 'Admin Control Centre',
 };
 
@@ -305,6 +307,12 @@ const DashboardLayout: React.FC = () => {
               to="/dashboard/settings/team"
               icon={<Settings className="w-4 h-4" />}
               label="Team & Governance"
+              onNavigate={closeMobileNav}
+            />
+            <SidebarItem
+              to="/dashboard/guide"
+              icon={<BookOpen className="w-4 h-4" />}
+              label="How-To Guide"
               onNavigate={closeMobileNav}
             />
           </nav>

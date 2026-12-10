@@ -5,13 +5,13 @@ import { Menu, X } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import BrandMark from './BrandMark';
 
-const NAV_LINKS = [
+const NAV_LINKS: Array<{ name: string; href?: string; to?: string }> = [
   { name: 'Bias Audit', href: '#bias-audit' },
   { name: 'Privacy Shield', href: '#privacy-shield' },
   { name: 'Samples', href: '#samples' },
-  { name: 'Compare', href: '#compare' },
   { name: 'Solutions', href: '#solutions' },
   { name: 'Pricing', href: '#pricing' },
+  { name: 'How-To Guide', to: '/guide' },
 ];
 
 const Navbar: React.FC = () => {
@@ -44,15 +44,25 @@ const Navbar: React.FC = () => {
           aria-label="Primary"
           className="hidden md:flex items-center gap-7 text-sm font-medium text-[var(--sys-on-surface-secondary)]"
         >
-          {NAV_LINKS.map((link) => (
-            <a
-              key={link.name}
-              href={link.href}
-              className="whitespace-nowrap shrink-0 hover:text-[var(--sys-on-surface)] transition-colors no-underline py-1 border-b border-transparent hover:border-[var(--sys-primary)]"
-            >
-              {link.name}
-            </a>
-          ))}
+          {NAV_LINKS.map((link) =>
+            link.to ? (
+              <Link
+                key={link.name}
+                to={link.to}
+                className="whitespace-nowrap shrink-0 hover:text-[var(--sys-on-surface)] transition-colors no-underline py-1 border-b border-transparent hover:border-[var(--sys-primary)]"
+              >
+                {link.name}
+              </Link>
+            ) : (
+              <a
+                key={link.name}
+                href={link.href}
+                className="whitespace-nowrap shrink-0 hover:text-[var(--sys-on-surface)] transition-colors no-underline py-1 border-b border-transparent hover:border-[var(--sys-primary)]"
+              >
+                {link.name}
+              </a>
+            )
+          )}
         </nav>
 
         {/* Zone 3: 1 primary action */}
@@ -81,16 +91,27 @@ const Navbar: React.FC = () => {
         createPortal(
           <div className="fixed inset-0 top-16 z-40 bg-[var(--sys-surface-canvas)] md:hidden flex flex-col justify-between p-6 border-t border-[var(--sys-outline-variant)]">
             <nav className="flex flex-col gap-2">
-              {NAV_LINKS.map((link) => (
-                <a
-                  key={link.name}
-                  href={link.href}
-                  onClick={() => setIsMenuOpen(false)}
-                  className="py-3.5 px-4 text-lg font-semibold text-[var(--sys-on-surface)] rounded-[var(--sys-radius-md)] hover:bg-[var(--sys-surface-container)] no-underline"
-                >
-                  {link.name}
-                </a>
-              ))}
+              {NAV_LINKS.map((link) =>
+                link.to ? (
+                  <Link
+                    key={link.name}
+                    to={link.to}
+                    onClick={() => setIsMenuOpen(false)}
+                    className="py-3.5 px-4 text-lg font-semibold text-[var(--sys-on-surface)] rounded-[var(--sys-radius-md)] hover:bg-[var(--sys-surface-container)] no-underline"
+                  >
+                    {link.name}
+                  </Link>
+                ) : (
+                  <a
+                    key={link.name}
+                    href={link.href}
+                    onClick={() => setIsMenuOpen(false)}
+                    className="py-3.5 px-4 text-lg font-semibold text-[var(--sys-on-surface)] rounded-[var(--sys-radius-md)] hover:bg-[var(--sys-surface-container)] no-underline"
+                  >
+                    {link.name}
+                  </a>
+                )
+              )}
             </nav>
 
             <button

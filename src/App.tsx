@@ -58,6 +58,9 @@ function App() {
             <a href="#pricing" className="hover:text-[var(--sys-on-surface)] no-underline">
               Pricing
             </a>
+            <Link to="/guide" className="hover:text-[var(--sys-on-surface)] no-underline">
+              How-To Guide
+            </Link>
             <Link to="/login" className="hover:text-[var(--sys-on-surface)] no-underline">
               Sign In
             </Link>
