@@ -312,10 +312,10 @@ const TeamSettings: React.FC = () => {
         <div
           className={`px-4 py-3 rounded-[var(--sys-radius-md)] border flex items-center justify-between gap-3 text-xs ${
             verifyingBilling || billingBanner?.tone === 'info'
-              ? 'border-[var(--sys-border)] bg-[var(--sys-surface-low)] text-[var(--sys-on-surface)]'
+              ? 'border-[var(--sys-outline-variant)] bg-[var(--sys-surface-low)] text-[var(--sys-on-surface)]'
               : billingBanner?.tone === 'success'
-                ? 'border-[var(--sys-primary)]/30 bg-[var(--sys-primary-subtle)] text-[var(--sys-on-surface)]'
-                : 'border-[var(--sys-error)]/30 bg-[var(--sys-error-subtle)] text-[var(--sys-error)]'
+                ? 'border-[var(--sys-primary)]/30 bg-[var(--sys-primary-container)] text-[var(--sys-on-surface)]'
+                : 'border-[var(--sys-danger-fg)]/30 bg-[var(--sys-danger-bg)] text-[var(--sys-danger-fg)]'
           }`}
         >
           <div className="flex items-center gap-2.5">

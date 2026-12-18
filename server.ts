@@ -193,7 +193,7 @@ async function verifySignedInCaller(
     return { status: 401, error: 'Invalid or expired authentication session. Please sign in again.' };
   }
   if (decoded.email_verified !== true) {
-    return { status: 403, error: 'Verify your email address before purchasing or redeeming synthesis hours.' };
+    return { status: 403, error: 'Verify your email address to use this workspace feature.' };
   }
   return { decoded };
 }
@@ -402,13 +402,25 @@ function escapeHtml(value: string): string {
 function resolveSafeAppOrigin(req: Request): string {
   const configured = process.env.ALLOWED_ORIGIN?.trim();
   if (configured) {
-    try {
-      const parsed = new URL(configured);
-      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-        return parsed.origin;
+    const validOrigins: string[] = [];
+    for (const candidate of configured.split(',')) {
+      const trimmed = candidate.trim();
+      if (!trimmed) continue;
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          validOrigins.push(parsed.origin);
+        }
+      } catch {
+        // Ignore malformed entries
       }
-    } catch {
-      // Fall through to request host
+    }
+    if (validOrigins.length > 0) {
+      const reqOrigin = req.get('origin')?.trim();
+      if (reqOrigin && validOrigins.includes(reqOrigin)) {
+        return reqOrigin;
+      }
+      return validOrigins[0];
     }
   }
   const rawHost = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
@@ -2203,10 +2215,9 @@ async function startServer() {
       'metadata[uid]': caller.uid,
     });
 
-    const callerEmail = typeof caller.email === 'string' && caller.email.includes('@')
-      ? caller.email.trim().slice(0, 160)
-      : typeof body.userEmail === 'string' && body.userEmail.includes('@')
-        ? body.userEmail.trim().slice(0, 160)
+    const callerEmail =
+      typeof caller.email === 'string' && caller.email.includes('@')
+        ? caller.email.trim().slice(0, 160)
         : '';
     if (callerEmail) {
       params.set('customer_email', callerEmail);
@@ -2385,16 +2396,13 @@ async function startServer() {
     }
     const caller = authResult.decoded;
 
-    const body = (req.body || {}) as { userEmail?: unknown };
-    const callerEmail = typeof caller.email === 'string' ? caller.email.trim().slice(0, 160) : '';
-    const requestedEmail =
-      typeof body.userEmail === 'string' && body.userEmail.includes('@')
-        ? body.userEmail.trim().slice(0, 160)
+    const email =
+      typeof caller.email === 'string' && caller.email.includes('@')
+        ? caller.email.trim().slice(0, 160)
         : '';
-    const email = callerEmail || requestedEmail;
 
     if (!email) {
-      res.status(400).json({ error: 'A valid billing email address is required.' });
+      res.status(400).json({ error: 'A verified account email address is required to open the billing portal.' });
       return;
     }
 

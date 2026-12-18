@@ -575,7 +575,7 @@ const ParticipantRecording: React.FC = () => {
       {fallbackNotice && (
         <div
           role="status"
-          className="flex items-start gap-2.5 rounded-[var(--sys-radius-md)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-container-low)] px-4 py-3 text-xs text-[var(--sys-on-surface-secondary)]"
+          className="flex items-start gap-2.5 rounded-[var(--sys-radius-md)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-low)] px-4 py-3 text-xs text-[var(--sys-on-surface-secondary)]"
         >
           <VideoOff className="w-4 h-4 shrink-0 mt-0.5 text-[var(--sys-primary)]" />
           <span>{fallbackNotice}</span>

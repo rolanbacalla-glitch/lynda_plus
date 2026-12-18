@@ -312,9 +312,9 @@ const PublicStudyRunner: React.FC = () => {
   if (!studyId) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--sys-surface-canvas)] p-6">
-        <div className="max-w-md w-full rounded-2xl border border-[var(--sys-outline)] bg-[var(--sys-surface-card)] p-8 text-center">
+        <div className="max-w-md w-full rounded-2xl border border-[var(--sys-outline)] bg-[var(--sys-surface-lowest)] p-8 text-center">
           <h1 className="text-xl font-semibold text-[var(--sys-on-surface)]">Invalid study link</h1>
-          <p className="mt-2 text-sm text-[var(--sys-on-surface-muted)]">
+          <p className="mt-2 text-sm text-[var(--sys-on-surface-secondary)]">
             This participant link does not include a study identifier. Please check the URL shared by your researcher.
           </p>
           <Link
@@ -330,7 +330,7 @@ const PublicStudyRunner: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[var(--sys-surface-canvas)] text-[var(--sys-on-surface)] flex flex-col">
-      <header className="border-b border-[var(--sys-outline)] bg-[var(--sys-surface-card)] px-6 py-4">
+      <header className="border-b border-[var(--sys-outline)] bg-[var(--sys-surface-lowest)] px-6 py-4">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <Link
@@ -342,14 +342,14 @@ const PublicStudyRunner: React.FC = () => {
             </Link>
             <div>
               <p className="text-sm font-semibold leading-tight">{studyTitle}</p>
-              <p className="text-xs text-[var(--sys-on-surface-muted)]">
+              <p className="text-xs text-[var(--sys-on-surface-secondary)]">
                 {studyMethod} · Participant Runner · Source: {source}
                 {maskedPanelId ? ` · ID: ${maskedPanelId}` : ''}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2.5">
-            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-[var(--sys-outline)] px-3 py-1 text-xs font-medium text-[var(--sys-on-surface-muted)]">
+            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-[var(--sys-outline)] px-3 py-1 text-xs font-medium text-[var(--sys-on-surface-secondary)]">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
               No account required
             </span>
@@ -365,9 +365,9 @@ const PublicStudyRunner: React.FC = () => {
       </header>
 
       <main className="flex-1 flex items-center justify-center p-6">
-        <div className="max-w-2xl w-full rounded-2xl border border-[var(--sys-outline)] bg-[var(--sys-surface-card)] p-6 sm:p-8 shadow-sm">
+        <div className="max-w-2xl w-full rounded-2xl border border-[var(--sys-outline)] bg-[var(--sys-surface-lowest)] p-6 sm:p-8 shadow-sm">
           {loadingStudy ? (
-            <div className="py-10 text-center text-sm text-[var(--sys-on-surface-muted)]">
+            <div className="py-10 text-center text-sm text-[var(--sys-on-surface-secondary)]">
               Loading research study...
             </div>
           ) : !study ? (
@@ -375,7 +375,7 @@ const PublicStudyRunner: React.FC = () => {
               <h1 className="text-xl font-semibold text-[var(--sys-on-surface)]">
                 Study Not Found or Closed
               </h1>
-              <p className="text-sm text-[var(--sys-on-surface-muted)] max-w-md mx-auto">
+              <p className="text-sm text-[var(--sys-on-surface-secondary)] max-w-md mx-auto">
                 We couldn&apos;t find an active study for this link. Double-check the URL shared by
                 your researcher or confirm the study is currently Live.
               </p>
@@ -391,7 +391,7 @@ const PublicStudyRunner: React.FC = () => {
               <h1 className="text-xl font-semibold text-[var(--sys-on-surface)]">
                 Study Currently Closed
               </h1>
-              <p className="text-sm text-[var(--sys-on-surface-muted)] max-w-md mx-auto">
+              <p className="text-sm text-[var(--sys-on-surface-secondary)] max-w-md mx-auto">
                 {studyTitle} is not accepting new participant responses at the moment. Contact the researcher who shared this link if you believe this is a mistake.
               </p>
               <Link
@@ -410,7 +410,7 @@ const PublicStudyRunner: React.FC = () => {
                       Step 1 of 2 · Consent
                     </p>
                     <h1 className="mt-1 text-2xl font-semibold">Welcome to {studyTitle}</h1>
-                    <p className="mt-2 text-sm text-[var(--sys-on-surface-muted)] leading-relaxed">
+                    <p className="mt-2 text-sm text-[var(--sys-on-surface-secondary)] leading-relaxed">
                       You have been invited to take part in a short research study. Your responses are scrubbed
                       for personal identifiers before storage and are never used to train third-party AI models.
                     </p>
@@ -466,7 +466,7 @@ const PublicStudyRunner: React.FC = () => {
                           ? 'Usability Walkthrough'
                           : 'Research Prompt'}
                       </h2>
-                      <p className="mt-2 text-sm text-[var(--sys-on-surface-muted)] leading-relaxed">
+                      <p className="mt-2 text-sm text-[var(--sys-on-surface-secondary)] leading-relaxed">
                         {isFiveSecondTest
                           ? fiveSecPhase === 'ready'
                             ? `You will see a screen for ${exposureSeconds} seconds. Once hidden, you will answer brief questions from memory.`
@@ -629,7 +629,7 @@ const PublicStudyRunner: React.FC = () => {
                       <>
                         {activeWrittenQuestions.length > 1 ? (
                           <div className="space-y-4">
-                            <div className="flex items-center justify-between text-xs text-[var(--sys-on-surface-muted)] tabular-nums">
+                            <div className="flex items-center justify-between text-xs text-[var(--sys-on-surface-secondary)] tabular-nums">
                               <span>Answer all {activeWrittenQuestions.length} questions to submit</span>
                               <span className="font-mono font-semibold text-[var(--sys-primary)]">
                                 {answeredCount}/{activeWrittenQuestions.length} answered
@@ -660,7 +660,7 @@ const PublicStudyRunner: React.FC = () => {
                                     }))
                                   }
                                   placeholder="Write your response..."
-                                  className="w-full rounded-lg border border-[var(--sys-outline)] bg-[var(--sys-surface-card)] p-3 text-sm text-[var(--sys-on-surface)] focus:outline-none focus:ring-2 focus:ring-[var(--sys-primary)]"
+                                  className="w-full rounded-lg border border-[var(--sys-outline)] bg-[var(--sys-surface-lowest)] p-3 text-sm text-[var(--sys-on-surface)] focus:outline-none focus:ring-2 focus:ring-[var(--sys-primary)]"
                                 />
                               </div>
                             ))}
@@ -704,7 +704,7 @@ const PublicStudyRunner: React.FC = () => {
                                 {value}
                               </button>
                             ))}
-                            <span className="text-xs text-[var(--sys-on-surface-muted)] ml-1">
+                            <span className="text-xs text-[var(--sys-on-surface-secondary)] ml-1">
                               1 = {playbook.ratingLowLabel} · 5 = {playbook.ratingHighLabel}
                             </span>
                           </div>
@@ -713,7 +713,7 @@ const PublicStudyRunner: React.FC = () => {
                     )}
 
                   {isFirstClickTest && !clickCoords && (
-                    <p className="text-xs text-[var(--sys-on-surface-muted)]">
+                    <p className="text-xs text-[var(--sys-on-surface-secondary)]">
                       Place your first click on the screen above to unlock the follow-up question
                       {activeWrittenQuestions.length > 1 ? 's' : ''}.
                     </p>
@@ -737,7 +737,7 @@ const PublicStudyRunner: React.FC = () => {
                         setExposureLeft(0);
                         setStep('consent');
                       }}
-                      className="text-sm text-[var(--sys-on-surface-muted)] hover:underline cursor-pointer"
+                      className="text-sm text-[var(--sys-on-surface-secondary)] hover:underline cursor-pointer"
                     >
                       Back
                     </button>
@@ -761,7 +761,7 @@ const PublicStudyRunner: React.FC = () => {
                   </div>
                   <div>
                     <h2 className="text-2xl font-semibold">Thank you for taking part</h2>
-                    <p className="mt-2 text-sm text-[var(--sys-on-surface-muted)]">
+                    <p className="mt-2 text-sm text-[var(--sys-on-surface-secondary)]">
                       Your response for <span className="font-medium text-[var(--sys-on-surface)]">{studyTitle}</span> has
                       been recorded{submissionMeta?.persistedToCloud ? ' to the study vault' : ''}.
                     </p>
@@ -777,7 +777,7 @@ const PublicStudyRunner: React.FC = () => {
                   </div>
 
                   <div className="mx-auto max-w-sm rounded-xl border border-[var(--sys-outline)] bg-[var(--sys-surface-canvas)] p-4 space-y-3">
-                    <p className="text-xs uppercase tracking-wider text-[var(--sys-on-surface-muted)]">
+                    <p className="text-xs uppercase tracking-wider text-[var(--sys-on-surface-secondary)]">
                       Panel Completion Code ({source})
                     </p>
                     <div className="flex items-center justify-center gap-2">
@@ -785,14 +785,14 @@ const PublicStudyRunner: React.FC = () => {
                       <button
                         type="button"
                         onClick={handleCopyCode}
-                        className="inline-flex items-center gap-1 rounded-md border border-[var(--sys-outline)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--sys-surface-card)] cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--sys-outline)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--sys-surface-lowest)] cursor-pointer"
                       >
                         {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
                         {copiedCode ? 'Copied' : 'Copy'}
                       </button>
                     </div>
                     {maskedPanelId && (
-                      <p className="text-[11px] font-mono text-[var(--sys-on-surface-muted)]">
+                      <p className="text-[11px] font-mono text-[var(--sys-on-surface-secondary)]">
                         Tracked Panel ID (masked): {maskedPanelId}
                       </p>
                     )}
@@ -809,7 +809,7 @@ const PublicStudyRunner: React.FC = () => {
                     )}
                   </div>
 
-                  <p className="text-xs text-[var(--sys-on-surface-muted)] max-w-md mx-auto leading-relaxed">
+                  <p className="text-xs text-[var(--sys-on-surface-secondary)] max-w-md mx-auto leading-relaxed">
                     {source === 'sample-gallery'
                       ? 'This was an interactive sample preview. In a live study, participants paste the code above into Prolific, Respondent, or User Interviews to confirm completion.'
                       : isProlificSource
