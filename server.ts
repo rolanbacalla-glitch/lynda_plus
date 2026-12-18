@@ -89,8 +89,8 @@ function inspectStripeSecretKey(): {
   };
 }
 
-let FIREBASE_PROJECT_ID = '';
-let FIREBASE_DATABASE_ID = '';
+let FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID?.trim() || '';
+let FIREBASE_DATABASE_ID = process.env.FIREBASE_DATABASE_ID?.trim() || '';
 try {
   const rawFirebaseCfg = fsSync.readFileSync(
     path.join(__dirname, 'firebase-applet-config.json'),
@@ -100,15 +100,14 @@ try {
     projectId?: unknown;
     firestoreDatabaseId?: unknown;
   };
-  if (typeof parsedFirebaseCfg.projectId === 'string') {
+  if (!FIREBASE_PROJECT_ID && typeof parsedFirebaseCfg.projectId === 'string') {
     FIREBASE_PROJECT_ID = parsedFirebaseCfg.projectId.trim();
   }
-  if (typeof parsedFirebaseCfg.firestoreDatabaseId === 'string') {
+  if (!FIREBASE_DATABASE_ID && typeof parsedFirebaseCfg.firestoreDatabaseId === 'string') {
     FIREBASE_DATABASE_ID = parsedFirebaseCfg.firestoreDatabaseId.trim();
   }
 } catch {
-  FIREBASE_PROJECT_ID = '';
-  FIREBASE_DATABASE_ID = '';
+  // Keep env-provided FIREBASE_PROJECT_ID / FIREBASE_DATABASE_ID values if present
 }
 
 function getFirebaseAdminApp() {

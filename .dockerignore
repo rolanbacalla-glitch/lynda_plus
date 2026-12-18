@@ -1,0 +1,17 @@
+node_modules
+.git
+.github
+.vscode
+.aistudio
+dist
+dev-dist
+.env
+.env.*
+!.env.example
+*.log
+*.md
+bun.lock
+nginx.conf
+scripts
+firestore.rules
+firebase-blueprint.json
