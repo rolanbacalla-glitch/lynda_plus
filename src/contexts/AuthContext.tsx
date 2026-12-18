@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import type { IdTokenResult, User } from 'firebase/auth';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
@@ -188,7 +188,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setDriveAccessToken(null);
   };
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     purgeDemoSessionArtifacts();
     clearCachedDriveAccessToken();
     setDriveAccessToken(null);
@@ -200,7 +200,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     setCurrentUser(null);
     setIsDemoMode(false);
-  };
+  }, []);
 
   const deleteAccount = async (
     currentPassword?: string

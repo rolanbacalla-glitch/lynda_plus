@@ -61,19 +61,24 @@ const DemoLifecycleGuard: React.FC = () => {
   const { resetDemoWorkspace } = useResearch();
   const { setTheme } = useTheme();
   const location = useLocation();
-  const wasInsideDashboardRef = useRef(false);
+  const wasInsideDashboardInDemoRef = useRef(false);
 
   useEffect(() => {
     const inDashboard = location.pathname.startsWith('/dashboard');
     const inPublicStudyPreview = location.pathname.startsWith('/s/');
 
-    if (inDashboard) {
-      wasInsideDashboardRef.current = true;
+    if (!isDemoMode) {
+      wasInsideDashboardInDemoRef.current = false;
       return;
     }
 
-    if (isDemoMode && wasInsideDashboardRef.current && !inPublicStudyPreview) {
-      wasInsideDashboardRef.current = false;
+    if (inDashboard) {
+      wasInsideDashboardInDemoRef.current = true;
+      return;
+    }
+
+    if (wasInsideDashboardInDemoRef.current && !inPublicStudyPreview) {
+      wasInsideDashboardInDemoRef.current = false;
       const preDemoTheme = window.sessionStorage.getItem('lyndaplus_pre_demo_theme');
       window.sessionStorage.removeItem('lyndaplus_pre_demo_theme');
       setTheme(preDemoTheme === 'dark' ? 'dark' : 'light');

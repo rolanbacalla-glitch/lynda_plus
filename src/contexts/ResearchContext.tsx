@@ -349,9 +349,11 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setState(cloneDefaultState());
   }, []);
 
-  // Automatically restore defaults whenever exiting Demo Preview mode
+  // Automatically restore defaults whenever entering a fresh Demo Preview or exiting Demo Mode
   useEffect(() => {
-    if (wasDemoModeRef.current && !isDemoMode && !isRealFirebaseUser) {
+    const enteringDemo = !wasDemoModeRef.current && isDemoMode && !isRealFirebaseUser;
+    const exitingDemo = wasDemoModeRef.current && !isDemoMode && !isRealFirebaseUser;
+    if (exitingDemo || (enteringDemo && !window.sessionStorage.getItem(DEMO_STORAGE_KEY))) {
       resetDemoWorkspace();
     }
     wasDemoModeRef.current = isDemoMode;
