@@ -131,6 +131,9 @@ export interface McpServerRecord {
 
 export interface SystemIntegrationStatus {
   geminiConfigured: boolean;
+  ollamaConfigured?: boolean;
+  ollamaModel?: string | null;
+  activeAiProvider?: 'ollama' | 'gemini' | 'none';
   stripeConfigured: boolean;
   stripeStatusReason?: StripeStatusReason;
   stripeWebhookConfigured: boolean;

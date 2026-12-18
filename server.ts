@@ -555,8 +555,160 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
+interface OllamaConfig {
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  timeoutMs: number;
+}
+
+function getOllamaConfig(): OllamaConfig | null {
+  const rawUrl = process.env.OLLAMA_BASE_URL?.trim() || '';
+  if (!rawUrl) return null;
+  try {
+    const parsed = new URL(rawUrl);
+    if (
+      (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+      parsed.username ||
+      parsed.password
+    ) {
+      return null;
+    }
+    const baseUrl = `${parsed.protocol}//${parsed.host}${parsed.pathname}`.replace(/\/+$/, '');
+    const model = process.env.OLLAMA_MODEL?.trim() || 'gemma4:12b';
+    const apiKey = process.env.OLLAMA_API_KEY?.trim() || '';
+    const parsedTimeout = Number(process.env.OLLAMA_TIMEOUT_MS);
+    const timeoutMs =
+      Number.isFinite(parsedTimeout) && parsedTimeout >= 5000 && parsedTimeout <= 300000
+        ? Math.round(parsedTimeout)
+        : 90000;
+    return { baseUrl, model, apiKey, timeoutMs };
+  } catch {
+    return null;
+  }
+}
+
+function resolveActiveAiProvider(): 'ollama' | 'gemini' | 'none' {
+  const preference = (process.env.AI_PROVIDER?.trim().toLowerCase() || 'auto') as
+    | 'ollama'
+    | 'gemini'
+    | 'auto';
+  const hasOllama = Boolean(getOllamaConfig());
+  const hasGemini = Boolean(getGeminiApiKey());
+
+  if (preference === 'ollama') {
+    return hasOllama ? 'ollama' : 'none';
+  }
+  if (preference === 'gemini') {
+    return hasGemini ? 'gemini' : 'none';
+  }
+  // auto: prefer local Ollama when OLLAMA_BASE_URL is configured, otherwise Gemini
+  if (hasOllama) return 'ollama';
+  if (hasGemini) return 'gemini';
+  return 'none';
+}
+
+function buildMissingAiProviderError(): string {
+  const preference = process.env.AI_PROVIDER?.trim().toLowerCase();
+  if (preference === 'ollama') {
+    return 'AI_PROVIDER is set to "ollama", but OLLAMA_BASE_URL is missing or invalid. Set OLLAMA_BASE_URL (e.g. http://192.168.1.189:11434) and OLLAMA_MODEL=gemma4:12b in your server environment variables.';
+  }
+  return 'No AI engine is configured on this server. Set OLLAMA_BASE_URL (e.g. http://192.168.1.189:11434 with OLLAMA_MODEL=gemma4:12b) or GEMINI_API_KEY in your host Environment Variables and restart/redeploy.';
+}
+
 function buildMissingGeminiKeyError(): string {
   return 'GEMINI_API_KEY is not configured on this server. Add GEMINI_API_KEY in your host Environment Variables or Environment Secrets and restart/redeploy.';
+}
+
+function stripJsonCodeFence(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+}
+
+async function callOllamaJson<T>(params: {
+  prompt: string;
+  systemInstruction?: string;
+  schema: Record<string, unknown>;
+  imagesBase64?: string[];
+}): Promise<{ data: T; provider: string }> {
+  const cfg = getOllamaConfig();
+  if (!cfg) {
+    throw new Error('Ollama is not configured on this server.');
+  }
+
+  const messages: Array<{ role: 'system' | 'user'; content: string; images?: string[] }> = [];
+  if (params.systemInstruction) {
+    messages.push({ role: 'system', content: params.systemInstruction });
+  }
+  messages.push({
+    role: 'user',
+    content: params.prompt,
+    ...(params.imagesBase64 && params.imagesBase64.length > 0
+      ? { images: params.imagesBase64 }
+      : {}),
+  });
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (cfg.apiKey) {
+    headers.Authorization = `Bearer ${cfg.apiKey}`;
+  }
+
+  let res: globalThis.Response;
+  try {
+    res = await fetch(`${cfg.baseUrl}/api/chat`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: cfg.model,
+        stream: false,
+        format: params.schema,
+        messages,
+        options: {
+          temperature: 0.2,
+        },
+      }),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(cfg.timeoutMs),
+    });
+  } catch (err) {
+    const isTimeout = err instanceof Error && err.name === 'TimeoutError';
+    throw new Error(
+      isTimeout
+        ? `Ollama (${cfg.model}) timed out after ${Math.round(cfg.timeoutMs / 1000)}s. Ensure the model is loaded or increase OLLAMA_TIMEOUT_MS.`
+        : `Unable to connect to Ollama server (${cfg.model}). Verify OLLAMA_BASE_URL is reachable from the app container and Ollama is listening on 0.0.0.0:11434.`
+    );
+  }
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '');
+    if (res.status === 404) {
+      throw new Error(
+        `Ollama model "${cfg.model}" was not found. Pull it on your server with: ollama pull ${cfg.model}`
+      );
+    }
+    throw new Error(
+      `Ollama returned HTTP ${res.status}${errBody ? `: ${errBody.slice(0, 200)}` : ''}`
+    );
+  }
+
+  const json = (await res.json()) as {
+    message?: { content?: string };
+    response?: string;
+  };
+  const rawContent = stripJsonCodeFence(json.message?.content ?? json.response ?? '{}');
+  try {
+    return {
+      data: JSON.parse(rawContent) as T,
+      provider: `ollama/${cfg.model}`,
+    };
+  } catch {
+    throw new Error(`Ollama (${cfg.model}) returned non-JSON output. Please try again.`);
+  }
 }
 
 function createAiRateLimiter(maxRequests: number, windowMs: number) {
@@ -915,12 +1067,17 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     const stripeDiag = inspectStripeSecretKey();
+    const ollamaCfg = getOllamaConfig();
+    const activeAiProvider = resolveActiveAiProvider();
     res.json({
       status: 'ok',
       service: 'lynda-plus-api',
       timestamp: new Date().toISOString(),
       env: {
         geminiConfigured: Boolean(getGeminiApiKey()),
+        ollamaConfigured: Boolean(ollamaCfg),
+        ollamaModel: ollamaCfg?.model ?? null,
+        activeAiProvider,
         stripeConfigured: stripeDiag.configured,
         emailDeliveryConfigured: Boolean(getEmailProviderConfig()),
       },
@@ -1126,10 +1283,10 @@ async function startServer() {
       return;
     }
 
-    const ai = getGeminiClient();
-    if (!ai) {
+    const activeProvider = resolveActiveAiProvider();
+    if (activeProvider === 'none') {
       res.status(503).json({
-        error: buildMissingGeminiKeyError(),
+        error: buildMissingAiProviderError(),
       });
       return;
     }
@@ -1156,6 +1313,52 @@ async function startServer() {
       ]
         .filter(Boolean)
         .join('\n');
+
+      if (activeProvider === 'ollama') {
+        const { data, provider } = await callOllamaJson<{ findings?: unknown[] } | unknown[]>({
+          prompt,
+          systemInstruction:
+            'You are a UX research methodologist writing in British English. Return strict JSON matching the schema.',
+          schema: {
+            type: 'object',
+            properties: {
+              findings: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    question: { type: 'string' },
+                    score: { type: 'integer' },
+                    status: { type: 'string', enum: ['neutral', 'warning', 'biased'] },
+                    category: { type: 'string' },
+                    explanation: { type: 'string' },
+                    rewrite: { type: 'string' },
+                  },
+                  required: ['question', 'score', 'status', 'category', 'explanation', 'rewrite'],
+                },
+              },
+            },
+            required: ['findings'],
+          },
+        });
+        const findings = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.findings)
+            ? data.findings
+            : [];
+        res.json({
+          provider,
+          auditedCount: inputQuestions.length,
+          findings,
+        });
+        return;
+      }
+
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({ error: buildMissingAiProviderError() });
+        return;
+      }
 
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
@@ -1186,7 +1389,7 @@ async function startServer() {
         findings,
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to run Gemini bias audit.';
+      const message = error instanceof Error ? error.message : 'Failed to run bias audit.';
       res.status(502).json({ error: message });
     }
   });
@@ -1210,10 +1413,10 @@ async function startServer() {
       return;
     }
 
-    const ai = getGeminiClient();
-    if (!ai) {
+    const activeProvider = resolveActiveAiProvider();
+    if (activeProvider === 'none') {
       res.status(503).json({
-        error: buildMissingGeminiKeyError(),
+        error: buildMissingAiProviderError(),
       });
       return;
     }
@@ -1228,16 +1431,92 @@ async function startServer() {
         ? body.studyName.trim().slice(0, 160)
         : 'UX Research Study';
 
+    const synthesisPrompt = [
+      `You are a senior UX researcher writing in British English for the study "${studyName}".`,
+      `Synthesise this transcript from ${participantName} into a brief executive summary, up to 6 key chapters with MM:SS timestamps, thematic counts, and up to 5 concrete UX insights.`,
+      'Only cite observations grounded in the transcript.',
+      '',
+      cleanTranscript,
+    ].join('\n');
+
     try {
+      if (activeProvider === 'ollama') {
+        const { data: parsed, provider } = await callOllamaJson<AnalyzedPayload>({
+          prompt: synthesisPrompt,
+          systemInstruction:
+            'You are a senior UX researcher writing in British English. Return strict JSON grounded only in the transcript.',
+          schema: {
+            type: 'object',
+            properties: {
+              summary: { type: 'string' },
+              transcript: { type: 'string' },
+              chapters: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    time: { type: 'string' },
+                    startSeconds: { type: 'number' },
+                    label: { type: 'string' },
+                    speaker: { type: 'string' },
+                    quote: { type: 'string' },
+                  },
+                  required: ['time', 'startSeconds', 'label', 'speaker', 'quote'],
+                },
+              },
+              themes: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    name: { type: 'string' },
+                    count: { type: 'integer' },
+                    sentiment: { type: 'string', enum: ['Positive', 'Neutral', 'Negative'] },
+                  },
+                  required: ['name', 'count', 'sentiment'],
+                },
+              },
+              insights: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    title: { type: 'string' },
+                    description: { type: 'string' },
+                    severity: { type: 'string', enum: ['Critical', 'Opportunity', 'Positive'] },
+                    clipTime: { type: 'string' },
+                    mentions: { type: 'integer' },
+                  },
+                  required: ['title', 'description', 'severity', 'clipTime', 'mentions'],
+                },
+              },
+            },
+            required: ['summary', 'chapters', 'themes', 'insights'],
+          },
+        });
+
+        const sanitized = sanitizeAnalysisResult(
+          { ...parsed, transcript: parsed.transcript || cleanTranscript },
+          participantName,
+          redactionCount
+        );
+        res.json({
+          provider,
+          projectId: body.projectId ?? null,
+          ...sanitized,
+        });
+        return;
+      }
+
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({ error: buildMissingAiProviderError() });
+        return;
+      }
+
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
-        contents: [
-          `You are a senior UX researcher writing in British English for the study "${studyName}".`,
-          `Synthesise this transcript from ${participantName} into a brief executive summary, up to 6 key chapters with MM:SS timestamps, thematic counts, and up to 5 concrete UX insights.`,
-          'Only cite observations grounded in the transcript.',
-          '',
-          cleanTranscript,
-        ].join('\n'),
+        contents: synthesisPrompt,
         config: {
           responseMimeType: 'application/json',
           responseSchema: ANALYSIS_RESPONSE_SCHEMA,
@@ -1287,7 +1566,9 @@ async function startServer() {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
-        error: buildMissingGeminiKeyError(),
+        error: getOllamaConfig()
+          ? 'Audio/video file transcription requires GEMINI_API_KEY because local Ollama models do not natively ingest raw audio/video files. Set GEMINI_API_KEY as a media fallback, or use text transcript synthesis on Ollama.'
+          : buildMissingGeminiKeyError(),
       });
       return;
     }
@@ -1678,10 +1959,10 @@ async function startServer() {
       return;
     }
 
-    const ai = getGeminiClient();
-    if (!ai) {
+    const activeProvider = resolveActiveAiProvider();
+    if (activeProvider === 'none') {
       res.status(503).json({
-        error: buildMissingGeminiKeyError(),
+        error: buildMissingAiProviderError(),
       });
       return;
     }
@@ -1705,27 +1986,57 @@ async function startServer() {
         .filter(Boolean)
         .join('\n');
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
+      let parsed: { suggestion?: string; rationale?: string; score?: number };
+      let providerLabel = 'gemini-4-hydrogen';
+
+      if (activeProvider === 'ollama') {
+        const ollamaOut = await callOllamaJson<{
+          suggestion?: string;
+          rationale?: string;
+          score?: number;
+        }>({
+          prompt,
+          systemInstruction:
+            'You are an expert UX research moderator writing in British English. Return strict JSON with suggestion, rationale, and score (0-100).',
+          schema: {
+            type: 'object',
             properties: {
-              suggestion: { type: Type.STRING },
-              rationale: { type: Type.STRING },
-              score: { type: Type.INTEGER },
+              suggestion: { type: 'string' },
+              rationale: { type: 'string' },
+              score: { type: 'integer' },
+            },
+            required: ['suggestion', 'rationale', 'score'],
+          },
+        });
+        parsed = ollamaOut.data;
+        providerLabel = ollamaOut.provider;
+      } else {
+        const ai = getGeminiClient();
+        if (!ai) {
+          res.status(503).json({ error: buildMissingAiProviderError() });
+          return;
+        }
+        const response = await ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                suggestion: { type: Type.STRING },
+                rationale: { type: Type.STRING },
+                score: { type: Type.INTEGER },
+              },
             },
           },
-        },
-      });
-
-      const parsed = JSON.parse((response.text ?? '{}').trim()) as {
-        suggestion?: string;
-        rationale?: string;
-        score?: number;
-      };
+        });
+        parsed = JSON.parse((response.text ?? '{}').trim()) as {
+          suggestion?: string;
+          rationale?: string;
+          score?: number;
+        };
+      }
 
       const suggestion =
         typeof parsed.suggestion === 'string' && parsed.suggestion.trim()
@@ -1738,7 +2049,7 @@ async function startServer() {
       const score = Math.max(0, Math.min(100, Math.round(Number(parsed.score) || 96)));
 
       res.json({
-        provider: 'gemini-4-hydrogen',
+        provider: providerLabel,
         suggestion,
         rationale,
         score,
@@ -2797,10 +3108,10 @@ async function startServer() {
       return;
     }
 
-    const ai = getGeminiClient();
-    if (!ai) {
+    const activeProvider = resolveActiveAiProvider();
+    if (activeProvider === 'none') {
       res.status(503).json({
-        error: buildMissingGeminiKeyError(),
+        error: buildMissingAiProviderError(),
       });
       return;
     }
@@ -2869,99 +3180,6 @@ async function startServer() {
       .join('\n');
 
     try {
-      const interaction = await ai.interactions.create({
-        model: 'gemini-4-hydrogen',
-        input: stimulusImagePart
-          ? [
-              {
-                type: 'image',
-                mime_type: stimulusImagePart.mimeType,
-                data: stimulusImagePart.data,
-              },
-              {
-                type: 'text',
-                text: prompt,
-              },
-            ]
-          : prompt,
-        system_instruction:
-          'You are a rigorous UX research methodologist and synthetic pre-test simulator writing in British English. Never invent real human metrics; frame all findings honestly as pre-launch synthetic predictions to guide human study prep.',
-        generation_config: {
-          thinking_level: 'low',
-        },
-        store: false,
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: {
-            type: 'object',
-            properties: {
-              overallReadinessScore: { type: 'integer' },
-              executiveSummary: { type: 'string' },
-              scriptWarnings: {
-                type: 'array',
-                items: { type: 'string' },
-              },
-              personaReactions: {
-                type: 'array',
-                items: {
-                  type: 'object',
-                  properties: {
-                    personaId: { type: 'string' },
-                    personaName: { type: 'string' },
-                    personaRole: { type: 'string' },
-                    predictedOutcome: {
-                      type: 'string',
-                      enum: ['Completed Smoothly', 'Completed with Friction', 'Likely Drop-Off'],
-                    },
-                    confidenceScore: { type: 'integer' },
-                    simulatedResponse: { type: 'string' },
-                    hesitationTrigger: { type: 'string' },
-                    accessibilityOrTrustNote: { type: 'string' },
-                  },
-                  required: [
-                    'personaId',
-                    'personaName',
-                    'personaRole',
-                    'predictedOutcome',
-                    'confidenceScore',
-                    'simulatedResponse',
-                    'hesitationTrigger',
-                    'accessibilityOrTrustNote',
-                  ],
-                },
-              },
-              predictedFrictions: {
-                type: 'array',
-                items: {
-                  type: 'object',
-                  properties: {
-                    title: { type: 'string' },
-                    description: { type: 'string' },
-                    severity: {
-                      type: 'string',
-                      enum: ['Critical', 'Opportunity', 'Positive'],
-                    },
-                    affectedPersonas: {
-                      type: 'array',
-                      items: { type: 'string' },
-                    },
-                  },
-                  required: ['title', 'description', 'severity', 'affectedPersonas'],
-                },
-              },
-            },
-            required: [
-              'overallReadinessScore',
-              'executiveSummary',
-              'scriptWarnings',
-              'personaReactions',
-              'predictedFrictions',
-            ],
-          },
-        },
-      });
-
       interface RawSyntheticPayload {
         overallReadinessScore?: number;
         executiveSummary?: string;
@@ -2984,11 +3202,124 @@ async function startServer() {
         }>;
       }
 
-      const rawOutput = (interaction.output_text ?? '{}')
-        .trim()
-        .replace(/^```(?:json)?\s*/i, '')
-        .replace(/\s*```$/i, '');
-      const parsed = JSON.parse(rawOutput) as RawSyntheticPayload;
+      const syntheticJsonSchema = {
+        type: 'object',
+        properties: {
+          overallReadinessScore: { type: 'integer' },
+          executiveSummary: { type: 'string' },
+          scriptWarnings: {
+            type: 'array',
+            items: { type: 'string' },
+          },
+          personaReactions: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                personaId: { type: 'string' },
+                personaName: { type: 'string' },
+                personaRole: { type: 'string' },
+                predictedOutcome: {
+                  type: 'string',
+                  enum: ['Completed Smoothly', 'Completed with Friction', 'Likely Drop-Off'],
+                },
+                confidenceScore: { type: 'integer' },
+                simulatedResponse: { type: 'string' },
+                hesitationTrigger: { type: 'string' },
+                accessibilityOrTrustNote: { type: 'string' },
+              },
+              required: [
+                'personaId',
+                'personaName',
+                'personaRole',
+                'predictedOutcome',
+                'confidenceScore',
+                'simulatedResponse',
+                'hesitationTrigger',
+                'accessibilityOrTrustNote',
+              ],
+            },
+          },
+          predictedFrictions: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                title: { type: 'string' },
+                description: { type: 'string' },
+                severity: {
+                  type: 'string',
+                  enum: ['Critical', 'Opportunity', 'Positive'],
+                },
+                affectedPersonas: {
+                  type: 'array',
+                  items: { type: 'string' },
+                },
+              },
+              required: ['title', 'description', 'severity', 'affectedPersonas'],
+            },
+          },
+        },
+        required: [
+          'overallReadinessScore',
+          'executiveSummary',
+          'scriptWarnings',
+          'personaReactions',
+          'predictedFrictions',
+        ],
+      };
+
+      const syntheticSystemInstruction =
+        'You are a rigorous UX research methodologist and synthetic pre-test simulator writing in British English. Never invent real human metrics; frame all findings honestly as pre-launch synthetic predictions to guide human study prep.';
+
+      let parsed: RawSyntheticPayload;
+      let providerLabel = 'gemini-4-hydrogen';
+
+      if (activeProvider === 'ollama') {
+        const ollamaOut = await callOllamaJson<RawSyntheticPayload>({
+          prompt,
+          systemInstruction: syntheticSystemInstruction,
+          schema: syntheticJsonSchema,
+          imagesBase64: stimulusImagePart ? [stimulusImagePart.data] : undefined,
+        });
+        parsed = ollamaOut.data;
+        providerLabel = ollamaOut.provider;
+      } else {
+        const ai = getGeminiClient();
+        if (!ai) {
+          res.status(503).json({ error: buildMissingAiProviderError() });
+          return;
+        }
+        const interaction = await ai.interactions.create({
+          model: 'gemini-4-hydrogen',
+          input: stimulusImagePart
+            ? [
+                {
+                  type: 'image',
+                  mime_type: stimulusImagePart.mimeType,
+                  data: stimulusImagePart.data,
+                },
+                {
+                  type: 'text',
+                  text: prompt,
+                },
+              ]
+            : prompt,
+          system_instruction: syntheticSystemInstruction,
+          generation_config: {
+            thinking_level: 'low',
+          },
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: syntheticJsonSchema,
+          },
+        });
+
+        const rawOutput = stripJsonCodeFence(interaction.output_text ?? '{}');
+        parsed = JSON.parse(rawOutput) as RawSyntheticPayload;
+      }
       const scrub = (val: unknown, maxLen: number, fallback = '') =>
         scrubPiiText(typeof val === 'string' && val.trim() ? val.trim() : fallback)
           .scrubbed.slice(0, maxLen);
@@ -3065,7 +3396,7 @@ async function startServer() {
         });
 
       res.json({
-        provider: 'gemini-4-hydrogen',
+        provider: providerLabel,
         isSynthetic: true,
         hoursMetered: 0.5,
         overallReadinessScore,
@@ -3334,8 +3665,13 @@ async function startServer() {
     }
 
     const stripeDiag = inspectStripeSecretKey();
+    const ollamaCfg = getOllamaConfig();
+    const activeAiProvider = resolveActiveAiProvider();
     res.json({
       geminiConfigured: Boolean(getGeminiApiKey()),
+      ollamaConfigured: Boolean(ollamaCfg),
+      ollamaModel: ollamaCfg?.model ?? null,
+      activeAiProvider,
       stripeConfigured: stripeDiag.configured,
       stripeStatusReason: stripeDiag.reason,
       stripeWebhookConfigured: Boolean(getStripeWebhookSecret()),

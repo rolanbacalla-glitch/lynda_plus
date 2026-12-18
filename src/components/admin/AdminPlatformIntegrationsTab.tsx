@@ -253,9 +253,19 @@ const AdminPlatformIntegrationsTab: React.FC<AdminPlatformIntegrationsTabProps> 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
           {[
             {
-              label: 'Gemini AI Engine',
-              ready: systemStatus?.geminiConfigured ?? false,
-              detail: 'Audio/video synthesis, bias audit, insights',
+              label:
+                systemStatus?.activeAiProvider === 'ollama'
+                  ? `Ollama (${systemStatus.ollamaModel || 'gemma4:12b'})`
+                  : 'AI Research Engine',
+              ready:
+                (systemStatus?.activeAiProvider === 'ollama' && Boolean(systemStatus.ollamaConfigured)) ||
+                Boolean(systemStatus?.geminiConfigured),
+              detail:
+                systemStatus?.activeAiProvider === 'ollama'
+                  ? systemStatus.geminiConfigured
+                    ? 'Local Ollama active · Gemini media fallback ready'
+                    : 'Local Ollama active (bias audit, synthesis, dry-run)'
+                  : 'Audio/video synthesis, bias audit, insights',
             },
             {
               label: 'Stripe Checkout & Portal',
