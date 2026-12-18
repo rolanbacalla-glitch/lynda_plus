@@ -1,3 +1,5 @@
+import { auth } from '../firebase';
+
 export interface FigmaImportedFrame {
   nodeId: string;
   name: string;
@@ -41,10 +43,12 @@ export async function importFigmaFrames(
   figmaUrl: string,
   figmaToken?: string
 ): Promise<FigmaImportResponse> {
+  const idToken = await auth.currentUser?.getIdToken().catch(() => '');
   const response = await fetch('/api/figma/import', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
       ...(figmaToken?.trim() ? { 'X-Figma-Token': figmaToken.trim() } : {}),
     },
     body: JSON.stringify({ figmaUrl: figmaUrl.trim() }),

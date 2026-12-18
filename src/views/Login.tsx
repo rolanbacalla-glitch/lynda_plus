@@ -474,7 +474,7 @@ const Login: React.FC = () => {
                 {mode === 'signin' ? 'Sign in to LyndaPlus' : 'Create your LyndaPlus account'}
               </h1>
               {selectedPlan && (
-                <p className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] text-xs font-medium text-[var(--sys-primary)] capitalize">
+                <p className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--sys-radius-xs)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] text-xs font-medium text-[var(--sys-primary)] capitalize">
                   Selected plan: {selectedPlan}
                 </p>
               )}

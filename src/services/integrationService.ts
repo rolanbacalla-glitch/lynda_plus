@@ -1,4 +1,14 @@
+import { auth } from '../firebase';
 import type { InsightItem } from '../data/mockData';
+
+async function getIntegrationHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const idToken = await auth.currentUser?.getIdToken().catch(() => '');
+  if (idToken) {
+    headers.Authorization = `Bearer ${idToken}`;
+  }
+  return headers;
+}
 
 export interface IntegrationConfig {
   linearApiKey: string;
@@ -83,7 +93,7 @@ export async function testLinearConnection(
 
   const res = await fetch('/api/integrations/linear', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await getIntegrationHeaders(),
     body: JSON.stringify({
       action: 'test',
       apiKey: config.linearApiKey.trim(),
@@ -129,7 +139,7 @@ export async function testJiraConnection(
 
   const res = await fetch('/api/integrations/jira', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await getIntegrationHeaders(),
     body: JSON.stringify({
       action: 'test',
       jiraBaseUrl: config.jiraBaseUrl.trim(),
@@ -178,7 +188,7 @@ export async function exportInsightToLinear(
 
   const res = await fetch('/api/integrations/linear', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await getIntegrationHeaders(),
     body: JSON.stringify({
       action: 'create',
       apiKey: config.linearApiKey.trim(),
@@ -235,7 +245,7 @@ export async function exportInsightToJira(
 
   const res = await fetch('/api/integrations/jira', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await getIntegrationHeaders(),
     body: JSON.stringify({
       action: 'create',
       jiraBaseUrl: config.jiraBaseUrl.trim(),
@@ -286,7 +296,7 @@ export async function testSlackWebhook(
 
   const res = await fetch('/api/integrations/slack', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await getIntegrationHeaders(),
     body: JSON.stringify({
       action: 'test',
       webhookUrl: config.slackWebhookUrl.trim(),
@@ -333,7 +343,7 @@ export async function notifySlackInsight(
 
   const res = await fetch('/api/integrations/slack', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await getIntegrationHeaders(),
     body: JSON.stringify({
       action: 'notify',
       webhookUrl: config.slackWebhookUrl.trim(),

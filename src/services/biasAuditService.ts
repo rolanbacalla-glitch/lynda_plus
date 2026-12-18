@@ -1,3 +1,4 @@
+import { auth } from '../firebase';
 import type { SessionChapter, StudyMethod, ThemeMetric } from '../data/mockData';
 import { scrubPii } from '../utils/piiScrubber';
 
@@ -32,9 +33,15 @@ export interface GeminiSynthesizedSession {
 }
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const idToken = await auth.currentUser?.getIdToken().catch(() => '');
+  if (idToken) {
+    headers.Authorization = `Bearer ${idToken}`;
+  }
+
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(body),
   });
 

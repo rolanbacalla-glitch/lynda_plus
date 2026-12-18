@@ -208,7 +208,7 @@ const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
   britishSpellingDefault: true,
   autoCorrectEnabledDefault: true,
   synthesisHoursPool: 12.4,
-  updatedBy: 'rolan.bacalla@gmail.com',
+  updatedBy: 'Workspace Governance',
   updatedAtLabel: 'Default policy',
 };
 

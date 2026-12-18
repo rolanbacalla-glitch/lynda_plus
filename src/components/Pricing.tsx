@@ -174,21 +174,25 @@ const Pricing: React.FC = () => {
       // Ignore storage errors
     }
 
-    const apiBase = import.meta.env.VITE_API_BASE_URL as string | undefined;
-    if (apiBase) {
-      try {
-        await fetch(`${apiBase.replace(/\/$/, '')}/api/demo-request`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-      } catch {
-        // Fallback to local confirmation + mailto link
+    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '';
+    try {
+      const res = await fetch(`${apiBase.replace(/\/$/, '')}/api/demo-request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || 'Could not submit your demo request right now.');
       }
+      setDemoSubmitted(true);
+    } catch (err) {
+      setDemoError(
+        err instanceof Error ? err.message : 'Could not submit your demo request right now.'
+      );
+    } finally {
+      setDemoSubmitting(false);
     }
-
-    setDemoSubmitting(false);
-    setDemoSubmitted(true);
   };
 
   return (
@@ -509,7 +513,7 @@ const Pricing: React.FC = () => {
                   </div>
                   <div className="flex items-center justify-center gap-2 pt-1">
                     <a
-                      href={`mailto:rolan.bacalla@gmail.com?subject=${encodeURIComponent(`LyndaPlus Compliance Demo — ${demoOrg}`)}&body=${encodeURIComponent(`Hi LyndaPlus team,\n\nWe would like to book a Compliance Demo for ${demoOrg}.\nWork email: ${demoEmail}\nBilling preference: ${billing}\n`)}`}
+                      href={`mailto:support@lyndaplus.co.uk?subject=${encodeURIComponent(`LyndaPlus Compliance Demo — ${demoOrg}`)}&body=${encodeURIComponent(`Hi LyndaPlus team,\n\nWe would like to book a Compliance Demo for ${demoOrg}.\nWork email: ${demoEmail}\nBilling preference: ${billing}\n`)}`}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[var(--sys-outline)] text-xs font-semibold text-[var(--sys-on-surface)] hover:bg-[var(--sys-surface-low)]"
                     >
                       <Mail className="w-3.5 h-3.5" />

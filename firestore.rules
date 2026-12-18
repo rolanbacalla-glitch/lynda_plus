@@ -966,5 +966,11 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isSignedIn() && isValidId(runId) && (isOwner(existing().ownerId) || isAdmin());
     }
+
+    match /demoRequests/{requestId} {
+      allow get: if isAdmin() && isValidId(requestId);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
   }
 }

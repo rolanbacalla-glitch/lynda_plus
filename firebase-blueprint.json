@@ -1328,6 +1328,48 @@
         "personaNames",
         "createdAt"
       ]
+    },
+    "DemoRequest": {
+      "title": "DemoRequest",
+      "description": "Server-persisted Compliance Demo lead capture submitted from the Pricing modal.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "organisation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "plan": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "billing": {
+          "type": "string",
+          "enum": ["annual", "monthly"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["New", "Contacted", "Scheduled", "Closed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "email",
+        "organisation",
+        "plan",
+        "billing",
+        "status",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -1406,6 +1448,10 @@
     "/syntheticRuns/{runId}": {
       "schema": { "$ref": "#/entities/SyntheticRun" },
       "description": "Owner-isolated immutable Synthetic Dry-Run reports strictly separated from human participant evidence."
+    },
+    "/demoRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/DemoRequest" },
+      "description": "Server-captured Compliance Demo lead submissions readable only by verified administrators."
     }
   }
 }

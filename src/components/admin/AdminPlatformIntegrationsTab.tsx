@@ -95,6 +95,10 @@ const AdminPlatformIntegrationsTab: React.FC<AdminPlatformIntegrationsTabProps> 
   const [copiedMcpJson, setCopiedMcpJson] = useState(false);
 
   const loadSystemStatus = async () => {
+    if (!isCloudSynced) {
+      onError('Sign in with an administrator account to inspect live server integration status.');
+      return;
+    }
     setLoadingStatus(true);
     try {
       const data = await fetchSystemIntegrationStatus();
@@ -107,6 +111,7 @@ const AdminPlatformIntegrationsTab: React.FC<AdminPlatformIntegrationsTabProps> 
   };
 
   useEffect(() => {
+    if (!isCloudSynced) return;
     let active = true;
     fetchSystemIntegrationStatus()
       .then((data) => {
@@ -118,7 +123,7 @@ const AdminPlatformIntegrationsTab: React.FC<AdminPlatformIntegrationsTabProps> 
     return () => {
       active = false;
     };
-  }, []);
+  }, [isCloudSynced]);
 
   const toggleScope = (scope: string) => {
     setSelectedScopes((prev) =>

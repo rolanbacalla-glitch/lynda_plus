@@ -544,9 +544,8 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
-function buildMissingGeminiKeyError(req: Request): string {
-  const host = (req.get('host') || req.hostname || 'this server').slice(0, 120);
-  return `GEMINI_API_KEY is not configured on ${host}. If you are viewing a self-hosted site (e.g. Coolify) or a published URL, add GEMINI_API_KEY in that host's Environment Variables and redeploy/republish. In AI Studio Dev Preview, verify your key in Settings > Secrets and refresh.`;
+function buildMissingGeminiKeyError(): string {
+  return 'GEMINI_API_KEY is not configured on this server. Add GEMINI_API_KEY in your host Environment Variables or Environment Secrets and restart/redeploy.';
 }
 
 function createAiRateLimiter(maxRequests: number, windowMs: number) {
@@ -634,25 +633,34 @@ function normalizeMimeType(rawMime: string, originalName: string): string {
 }
 
 function verifyStripeSignature(rawBody: string, signatureHeader: string, secret: string): boolean {
-  const parts = Object.fromEntries(
-    signatureHeader.split(',').map((pair) => {
-      const [key, value] = pair.split('=');
-      return [key?.trim(), value?.trim()];
-    })
-  );
+  let timestamp = '';
+  const signatures: string[] = [];
+  for (const pair of signatureHeader.split(',')) {
+    const [key, value] = pair.split('=');
+    const trimmedKey = key?.trim();
+    const trimmedVal = value?.trim();
+    if (!trimmedKey || !trimmedVal) continue;
+    if (trimmedKey === 't') {
+      timestamp = trimmedVal;
+    } else if (trimmedKey === 'v1') {
+      signatures.push(trimmedVal);
+    }
+  }
 
-  const timestamp = parts.t;
-  const expectedSig = parts.v1;
-  if (!timestamp || !expectedSig) return false;
+  if (!timestamp || signatures.length === 0) return false;
+  const parsedTs = Number(timestamp);
+  if (!Number.isFinite(parsedTs)) return false;
+  const ageSeconds = Math.abs(Math.floor(Date.now() / 1000) - parsedTs);
+  if (ageSeconds > 300) return false;
 
   const signedPayload = `${timestamp}.${rawBody}`;
   const computed = crypto.createHmac('sha256', secret).update(signedPayload, 'utf8').digest('hex');
-
   const computedBuf = Buffer.from(computed, 'utf8');
-  const expectedBuf = Buffer.from(expectedSig, 'utf8');
-  if (computedBuf.length !== expectedBuf.length) return false;
 
-  return crypto.timingSafeEqual(computedBuf, expectedBuf);
+  return signatures.some((sig) => {
+    const expectedBuf = Buffer.from(sig, 'utf8');
+    return computedBuf.length === expectedBuf.length && crypto.timingSafeEqual(computedBuf, expectedBuf);
+  });
 }
 
 const upload = multer({
@@ -822,7 +830,32 @@ function sanitizeAnalysisResult(
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  const allowedOrigins = (process.env.ALLOWED_ORIGIN || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), display-capture=(self)');
+
+    const origin = req.get('origin');
+    if (origin && allowedOrigins.includes(origin)) {
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Figma-Token');
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+    }
+    next();
+  });
 
   // Stripe webhook requires raw Buffer before express.json()
   app.post('/api/stripe/webhook', express.raw({ type: 'application/json', limit: '1mb' }), (req, res) => {
@@ -831,14 +864,19 @@ async function startServer() {
     const webhookSecret = getStripeWebhookSecret();
     const stripeDiag = inspectStripeSecretKey();
 
-    if (webhookSecret) {
-      if (
-        typeof signature !== 'string' ||
-        !verifyStripeSignature(rawBody, signature, webhookSecret)
-      ) {
-        res.status(400).json({ error: 'Invalid Stripe webhook signature.' });
-        return;
-      }
+    if (!webhookSecret) {
+      res.status(503).json({
+        error: 'Stripe webhook signing secret (STRIPE_WEBHOOK_SECRET) is not configured.',
+      });
+      return;
+    }
+
+    if (
+      typeof signature !== 'string' ||
+      !verifyStripeSignature(rawBody, signature, webhookSecret)
+    ) {
+      res.status(400).json({ error: 'Invalid Stripe webhook signature.' });
+      return;
     }
 
     try {
@@ -1056,6 +1094,12 @@ async function startServer() {
   });
 
   app.post('/api/bias-audit', aiRateLimiter, async (req, res) => {
+    const authResult = await verifySignedInCaller(req);
+    if ('status' in authResult) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
+
     const body = (req.body || {}) as { questions?: unknown; text?: unknown; method?: unknown };
     const inputQuestions = Array.isArray(body.questions)
       ? body.questions.filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
@@ -1072,7 +1116,7 @@ async function startServer() {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
-        error: buildMissingGeminiKeyError(req),
+        error: buildMissingGeminiKeyError(),
       });
       return;
     }
@@ -1135,6 +1179,12 @@ async function startServer() {
   });
 
   app.post('/api/synthesize', aiRateLimiter, async (req, res) => {
+    const authResult = await verifySignedInCaller(req);
+    if ('status' in authResult) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
+
     const body = (req.body || {}) as {
       projectId?: string;
       studyName?: string;
@@ -1150,7 +1200,7 @@ async function startServer() {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
-        error: buildMissingGeminiKeyError(req),
+        error: buildMissingGeminiKeyError(),
       });
       return;
     }
@@ -1199,7 +1249,12 @@ async function startServer() {
     }
   });
 
-  app.post('/api/sessions/analyze-media', aiRateLimiter, (req, res, next) => {
+  app.post('/api/sessions/analyze-media', aiRateLimiter, async (req, res, next) => {
+    const authResult = await verifySignedInCaller(req);
+    if ('status' in authResult) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
     upload.single('media')(req, res, (err: unknown) => {
       if (err) {
         const message = err instanceof Error ? err.message : 'Invalid file upload.';
@@ -1219,7 +1274,7 @@ async function startServer() {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
-        error: buildMissingGeminiKeyError(req),
+        error: buildMissingGeminiKeyError(),
       });
       return;
     }
@@ -1388,8 +1443,14 @@ async function startServer() {
     }
   });
 
-  // Figma Prototype & Frame Importer Proxy (strictly figma.com HTTPS + server/header token)
+  // Figma Prototype & Frame Importer Proxy (strictly figma.com HTTPS + authenticated user)
   app.post('/api/figma/import', aiRateLimiter, async (req: Request, res: Response) => {
+    const authResult = await verifySignedInCaller(req);
+    if ('status' in authResult) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
+
     const rawUrl = typeof req.body?.figmaUrl === 'string' ? req.body.figmaUrl.trim() : '';
     if (!rawUrl || rawUrl.length > 1024) {
       res.status(400).json({ error: 'Please provide a valid Figma prototype or design URL.' });
@@ -1571,6 +1632,12 @@ async function startServer() {
   });
 
   app.post('/api/sessions/suggest-followup', aiRateLimiter, async (req, res) => {
+    const authResult = await verifySignedInCaller(req);
+    if ('status' in authResult) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
+
     const body = (req.body || {}) as {
       studyName?: unknown;
       studyObjective?: unknown;
@@ -1601,7 +1668,7 @@ async function startServer() {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
-        error: buildMissingGeminiKeyError(req),
+        error: buildMissingGeminiKeyError(),
       });
       return;
     }
@@ -1671,6 +1738,12 @@ async function startServer() {
   });
 
   app.post('/api/integrations/linear', aiRateLimiter, async (req, res) => {
+    const authResult = await verifySignedInCaller(req);
+    if ('status' in authResult) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
+
     const body = (req.body || {}) as {
       action?: unknown;
       apiKey?: unknown;
@@ -1827,6 +1900,12 @@ async function startServer() {
   });
 
   app.post('/api/integrations/jira', aiRateLimiter, async (req, res) => {
+    const authResult = await verifySignedInCaller(req);
+    if ('status' in authResult) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
+
     const body = (req.body || {}) as {
       action?: unknown;
       jiraBaseUrl?: unknown;
@@ -1972,6 +2051,12 @@ async function startServer() {
   });
 
   app.post('/api/integrations/slack', aiRateLimiter, async (req, res) => {
+    const authResult = await verifySignedInCaller(req);
+    if ('status' in authResult) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
+
     const body = (req.body || {}) as {
       action?: unknown;
       webhookUrl?: unknown;
@@ -2574,6 +2659,12 @@ async function startServer() {
   // Synthetic Pre-Test / AI Dry-Run Personas (strictly segregated from humans)
   // ---------------------------------------------------------------------------
   app.post('/api/ai/synthetic-dry-run', aiRateLimiter, async (req: Request, res: Response) => {
+    const authResult = await verifySignedInCaller(req);
+    if ('status' in authResult) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
+
     const body = (req.body || {}) as {
       studyName?: unknown;
       method?: unknown;
@@ -2684,7 +2775,7 @@ async function startServer() {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
-        error: buildMissingGeminiKeyError(req),
+        error: buildMissingGeminiKeyError(),
       });
       return;
     }
@@ -3037,9 +3128,128 @@ async function startServer() {
   });
 
   // ---------------------------------------------------------------------------
-  // Admin Platform Status (booleans only — zero secrets or key fragments)
+  // Public Compliance Demo Lead Capture
   // ---------------------------------------------------------------------------
-  app.get('/api/admin/system-status', (_req: Request, res: Response) => {
+  app.post('/api/demo-request', billingRateLimiter, async (req: Request, res: Response) => {
+    const body = (req.body || {}) as {
+      email?: unknown;
+      organisation?: unknown;
+      plan?: unknown;
+      billing?: unknown;
+    };
+
+    const email = typeof body.email === 'string' ? body.email.trim().slice(0, 160) : '';
+    const organisation =
+      typeof body.organisation === 'string' ? body.organisation.trim().slice(0, 160) : '';
+    const plan = typeof body.plan === 'string' ? body.plan.trim().slice(0, 40) : 'regulated';
+    const billing = body.billing === 'monthly' ? 'monthly' : 'annual';
+
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'Please enter a valid work email address.' });
+      return;
+    }
+    if (!organisation) {
+      res.status(400).json({ error: 'Please enter your organisation name.' });
+      return;
+    }
+
+    let persisted = false;
+    const adminDb = getFirebaseAdminDb();
+    if (adminDb) {
+      try {
+        const docId = `demo_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+        await adminDb.collection('demoRequests').doc(docId).set({
+          email,
+          organisation,
+          plan,
+          billing,
+          status: 'New',
+          createdAt: FieldValue.serverTimestamp(),
+        });
+        persisted = true;
+      } catch {
+        // Non-blocking if IAM roles are not granted on service account
+      }
+    }
+
+    let notified = false;
+    const emailConfig = getEmailProviderConfig();
+    const notifyRecipient =
+      process.env.DEMO_REQUEST_TO_EMAIL?.trim() ||
+      (emailConfig?.kind === 'smtp' ? emailConfig.user : '') ||
+      ROOT_ADMIN_EMAIL;
+
+    if (emailConfig && notifyRecipient) {
+      const safeEmail = escapeHtml(email);
+      const safeOrg = escapeHtml(organisation);
+      const safePlan = escapeHtml(plan);
+      const safeBilling = escapeHtml(billing);
+      const subject = `LyndaPlus Compliance Demo Request — ${organisation}`;
+      const text = [
+        `New Compliance Demo request received:`,
+        `Organisation: ${organisation}`,
+        `Work email: ${email}`,
+        `Plan: ${plan} (${billing})`,
+      ].join('\n');
+      const html = `<p><strong>New Compliance Demo request received</strong></p><ul><li><strong>Organisation:</strong> ${safeOrg}</li><li><strong>Work email:</strong> ${safeEmail}</li><li><strong>Plan:</strong> ${safePlan} (${safeBilling})</li></ul>`;
+
+      try {
+        if (emailConfig.kind === 'resend') {
+          const resendRes = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${emailConfig.apiKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              from: emailConfig.from,
+              to: [notifyRecipient],
+              reply_to: email,
+              subject,
+              html,
+              text,
+            }),
+          });
+          notified = resendRes.ok;
+        } else {
+          const transporter = nodemailer.createTransport({
+            host: emailConfig.host,
+            port: emailConfig.port,
+            secure: emailConfig.secure,
+            auth: { user: emailConfig.user, pass: emailConfig.pass },
+          });
+          await transporter.sendMail({
+            from: emailConfig.from,
+            to: notifyRecipient,
+            replyTo: email,
+            subject,
+            html,
+            text,
+          });
+          notified = true;
+        }
+      } catch {
+        // Non-blocking fallback
+      }
+    }
+
+    res.status(201).json({
+      received: true,
+      persisted,
+      notified,
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Admin Platform Status (booleans only — verified admins only)
+  // ---------------------------------------------------------------------------
+  app.get('/api/admin/system-status', async (req: Request, res: Response) => {
+    const authResult = await verifyAdminCaller(req);
+    if ('error' in authResult) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
+
     const stripeDiag = inspectStripeSecretKey();
     res.json({
       geminiConfigured: Boolean(getGeminiApiKey()),
@@ -3057,7 +3267,12 @@ async function startServer() {
   // Error handler for unexpected Express errors on /api/*
   app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     void _next;
-    const message = err instanceof Error ? err.message : 'Internal server error';
+    const message =
+      NODE_ENV === 'production'
+        ? 'Internal server error.'
+        : err instanceof Error
+          ? err.message
+          : 'Internal server error.';
     res.status(500).json({ error: message });
   });
 

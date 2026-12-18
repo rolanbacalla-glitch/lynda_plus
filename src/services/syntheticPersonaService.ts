@@ -9,7 +9,7 @@ import {
   setDoc,
   where,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 
 export type PersonaTechComfort = 'Low' | 'Moderate' | 'High';
 export type PersonaSkepticism = 'Low' | 'Medium' | 'High';
@@ -270,9 +270,15 @@ export function mergeWithDefaultPersonas(savedPersonas: SyntheticPersona[]): Syn
 export async function runSyntheticDryRunApi(
   input: RunSyntheticDryRunInput
 ): Promise<RunSyntheticDryRunResponse> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const idToken = await auth.currentUser?.getIdToken().catch(() => '');
+  if (idToken) {
+    headers.Authorization = `Bearer ${idToken}`;
+  }
+
   const response = await fetch('/api/ai/synthetic-dry-run', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({
       studyName: input.studyName,
       method: input.method,

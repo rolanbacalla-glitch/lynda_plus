@@ -185,6 +185,12 @@ export function useSyntheticLab() {
       selectedPersonas: SyntheticPersona[],
       privacyShieldEnabled: boolean
     ): Promise<SyntheticDryRunRecord> => {
+      if (!activeUid) {
+        const msg =
+          'Sign in with Google or a verified email account to run live AI Synthetic Dry-Runs.';
+        setError(msg);
+        throw new Error(msg);
+      }
       setError(null);
       setIsRunning(true);
       try {

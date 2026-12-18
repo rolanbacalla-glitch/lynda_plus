@@ -1,3 +1,4 @@
+import { auth } from '../firebase';
 import type { InsightItem, SessionChapter, ThemeMetric } from '../data/mockData';
 
 export interface AnalyzedMediaResult {
@@ -46,8 +47,15 @@ export async function analyzeSessionMedia(
   }
   formData.append('participantName', input.participantName.trim() || 'Participant');
 
+  const headers: Record<string, string> = {};
+  const idToken = await auth.currentUser?.getIdToken().catch(() => '');
+  if (idToken) {
+    headers.Authorization = `Bearer ${idToken}`;
+  }
+
   const response = await fetch('/api/sessions/analyze-media', {
     method: 'POST',
+    headers,
     body: formData,
   });
 

@@ -1826,6 +1826,10 @@ const ProjectInsights: React.FC = () => {
                 type="button"
                 disabled={importingFigma || !figmaPrototypeUrl.trim()}
                 onClick={() => {
+                  if (isDemoMode) {
+                    setFigmaError('Sign in with Google or a verified email account to import Figma frames.');
+                    return;
+                  }
                   if (!isSafeFigmaUrl(figmaPrototypeUrl)) {
                     setFigmaError('Enter a valid HTTPS link from figma.com or www.figma.com.');
                     return;

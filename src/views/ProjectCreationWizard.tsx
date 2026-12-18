@@ -185,6 +185,10 @@ const ProjectCreationWizard: React.FC = () => {
     ASSETS.checkoutUi;
 
   const handleImportFigma = async () => {
+    if (isDemoMode) {
+      setFigmaError('Sign in with Google or a verified email account to import Figma frames.');
+      return;
+    }
     if (!isSafeFigmaUrl(figmaUrlInput)) {
       setFigmaError('Enter a valid HTTPS link from figma.com or www.figma.com.');
       return;

@@ -317,12 +317,4 @@ export async function signOutFirebase(): Promise<void> {
   await signOut(auth);
 }
 
-// Legacy safe export for any auxiliary service references
-export const getGeminiModel = (
-  _modelName?: string
-): { generateContent: (prompt: string) => Promise<{ response: { text: () => string } }> } | null => {
-  void _modelName;
-  return null;
-};
-
 export default app;

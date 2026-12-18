@@ -1377,9 +1377,14 @@ export async function deleteMcpServer(id: string): Promise<void> {
 // Server Platform Integration Health Check (Booleans Only)
 // ---------------------------------------------------------------------------
 export async function fetchSystemIntegrationStatus(): Promise<SystemIntegrationStatus> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  const idToken = await auth.currentUser?.getIdToken().catch(() => '');
+  if (idToken) {
+    headers.Authorization = `Bearer ${idToken}`;
+  }
   const res = await fetch('/api/admin/system-status', {
     method: 'GET',
-    headers: { Accept: 'application/json' },
+    headers,
   });
   if (!res.ok) {
     throw new Error(`Unable to check platform status (${res.status}).`);
