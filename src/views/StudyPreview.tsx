@@ -3,31 +3,50 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   Bot,
+  Check,
   CheckCircle2,
   Clock,
+  Eye,
   ExternalLink,
   MessageSquare,
   RotateCcw,
   Video,
   X,
+  XCircle,
 } from 'lucide-react';
-import { ASSETS, type Project } from '../data/mockData';
+import { ASSETS, type Project, type UsabilityTaskItem } from '../data/mockData';
 import { METHOD_PLAYBOOK } from '../data/methodPlaybook';
 import { useResearch } from '../contexts/ResearchContext';
-import { isSafeFigmaUrl } from '../services/figmaService';
+import { buildFigmaEmbedUrl, isSafeFigmaUrl } from '../services/figmaService';
+import { isClickInsideTargetZone } from '../utils/methodConfigUtils';
 import { SyntheticDryRunStudio } from '../components/SyntheticDryRunStudio';
 
 interface StudySection {
   id: string;
-  type: 'five-second-exposure' | 'first-click' | 'usability-survey' | 'interview-guide' | 'survey';
+  type:
+    | 'five-second-exposure'
+    | 'five-second-structured'
+    | 'first-click'
+    | 'usability-task'
+    | 'interview-guide'
+    | 'survey';
   title: string;
   duration?: number;
   prompt: string;
   helperText?: string;
+  expectedOutcome?: string;
+  phaseLabel?: string;
+  durationMinutes?: number;
   image?: string;
   questionIndex?: number;
   totalQuestions?: number;
 }
+
+const formatTimer = (secs: number): string => {
+  const m = Math.floor(secs / 60);
+  const s = secs % 60;
+  return `${m}:${s.toString().padStart(2, '0')}`;
+};
 
 const StudyPreview: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -66,14 +85,18 @@ const StudyPreview: React.FC = () => {
       previewStudy.questions && previewStudy.questions.length > 0
         ? previewStudy.questions.map((q) => q.trim()).filter(Boolean)
         : previewStudy.primaryQuestion
-        ? [previewStudy.primaryQuestion]
-        : ['Walk us through anything that felt unclear or unexpected during this test.'];
+          ? [previewStudy.primaryQuestion]
+          : ['Walk us through anything that felt unclear or unexpected during this test.'];
 
     const method = previewStudy.method;
 
-    // 1. Five-Second Test: Timed exposure -> image hidden -> recall questions
+    // 1. Five-Second Test: Timed exposure -> 3-word impression & optional MCQ -> recall questions
     if (method === 'Five-Second Test') {
-      return [
+      const cfg = previewStudy.fiveSecondConfig;
+      const hasStructuredStep =
+        cfg?.collectImpressionWords !== false ||
+        Boolean(cfg?.recognitionQuestion && (cfg.recognitionOptions?.length ?? 0) >= 2);
+      const list: StudySection[] = [
         {
           id: 'exposure',
           type: 'five-second-exposure',
@@ -82,7 +105,18 @@ const StudyPreview: React.FC = () => {
           prompt: `Observe the interface carefully. It will automatically disappear after ${exposureDuration} seconds.`,
           image: stimulusImg,
         },
-        ...studyQuestions.map((qText, idx): StudySection => ({
+      ];
+      if (hasStructuredStep) {
+        list.push({
+          id: 'five-sec-structured',
+          type: 'five-second-structured',
+          title: 'First-Impression Words & Recognition Check',
+          prompt: 'Capture immediate 3-word associations and recognition while memory is fresh.',
+          helperText: 'Screen hidden to preserve unaided first-impression memory.',
+        });
+      }
+      studyQuestions.forEach((qText, idx) => {
+        list.push({
           id: `recall-${idx + 1}`,
           type: 'survey',
           title: `Recall Question ${idx + 1} of ${studyQuestions.length}`,
@@ -90,11 +124,12 @@ const StudyPreview: React.FC = () => {
           helperText: 'Screen hidden to preserve unaided first-impression memory.',
           questionIndex: idx + 1,
           totalQuestions: studyQuestions.length,
-        })),
-      ];
+        });
+      });
+      return list;
     }
 
-    // 2. First-Click Test: Goal scenario (Q1) + click canvas -> follow-up rationale questions (Q2..Qn)
+    // 2. First-Click Test: Goal scenario (Q1) + click canvas -> follow-up rationale questions
     if (method === 'First-Click Test') {
       const followUps =
         studyQuestions.length > 1
@@ -106,8 +141,10 @@ const StudyPreview: React.FC = () => {
           id: 'first-click-task',
           type: 'first-click',
           title: `${previewStudy.name} · First-Click Task`,
-          prompt: studyQuestions[0] || previewStudy.objective || 'Click where you would start this task.',
-          helperText: 'Click directly on the screen to record coordinates and time-to-first-click.',
+          prompt:
+            studyQuestions[0] || previewStudy.objective || 'Click where you would start this task.',
+          helperText:
+            'Click directly on the screen to record coordinates, target hit accuracy, and time-to-first-click.',
           image: stimulusImg,
         },
         ...followUps.map((qText, idx): StudySection => ({
@@ -122,12 +159,42 @@ const StudyPreview: React.FC = () => {
       ];
     }
 
-    // 3. Moderated Interview: Structured Discussion Guide walkthrough (no forced 5s or click gate)
+    // 3. Moderated Interview: Sectioned Timeboxed Discussion Guide
     if (method === 'Moderated Interview') {
+      if (previewStudy.interviewSections && previewStudy.interviewSections.length > 0) {
+        const items: StudySection[] = [];
+        const total = previewStudy.interviewSections.reduce(
+          (sum, s) => sum + s.prompts.length,
+          0
+        );
+        let runningIdx = 0;
+        previewStudy.interviewSections.forEach((sec) => {
+          sec.prompts.forEach((p) => {
+            runningIdx += 1;
+            items.push({
+              id: `${sec.id}-${runningIdx}`,
+              type: 'interview-guide',
+              title: `${sec.phase} · ${sec.title}`,
+              phaseLabel: sec.phase,
+              durationMinutes: sec.durationMinutes,
+              prompt: p,
+              helperText:
+                sec.phase === 'Warm-up'
+                  ? 'Build rapport and anchor the conversation in a real recent workflow.'
+                  : 'Keep follow-up probes neutral ("Tell me more about that", "What did you expect?").',
+              image: previewStudy.stimulusImageUrl ? stimulusImg : undefined,
+              questionIndex: runningIdx,
+              totalQuestions: total,
+            });
+          });
+        });
+        if (items.length > 0) return items;
+      }
+
       return studyQuestions.map((qText, idx): StudySection => ({
         id: `guide-${idx + 1}`,
         type: 'interview-guide',
-        title: `Discussion Guide · Question ${idx + 1} of ${studyQuestions.length}`,
+        title: `Discussion Guide · Prompt ${idx + 1} of ${studyQuestions.length}`,
         prompt: qText,
         helperText:
           idx === 0
@@ -139,18 +206,27 @@ const StudyPreview: React.FC = () => {
       }));
     }
 
-    // 4. Usability Study: Open stimulus visible alongside sequenced task & reflection questions + SEQ
-    return studyQuestions.map((qText, idx): StudySection => ({
-      id: `usability-${idx + 1}`,
-      type: 'usability-survey',
-      title: `${previewStudy.name} · Task Prompt ${idx + 1} of ${studyQuestions.length}`,
-      prompt: qText,
+    // 4. Usability Study: Interactive Task Mode with Completed/Give-Up + 1-7 SEQ per task
+    const tasks: UsabilityTaskItem[] =
+      previewStudy.usabilityTasks && previewStudy.usabilityTasks.length > 0
+        ? previewStudy.usabilityTasks
+        : studyQuestions.map((scenario, idx) => ({
+            id: `task-${idx + 1}`,
+            scenario,
+          }));
+
+    return tasks.map((task, idx): StudySection => ({
+      id: task.id,
+      type: 'usability-task',
+      title: `${previewStudy.name} · Task ${idx + 1} of ${tasks.length}`,
+      prompt: task.scenario,
+      expectedOutcome: task.expectedOutcome,
       helperText:
         previewStudy.objective ||
-        'Review the screen openly and share your honest thoughts step by step.',
+        'Interact with the prototype, mark whether you completed the task, and rate task ease (1–7 SEQ).',
       image: stimulusImg,
       questionIndex: idx + 1,
-      totalQuestions: studyQuestions.length,
+      totalQuestions: tasks.length,
     }));
   }, [previewStudy]);
 
@@ -189,15 +265,28 @@ const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({
   const [surveyAnswersById, setSurveyAnswersById] = useState<Record<string, string>>({});
   const [clickCoords, setClickCoords] = useState<{ xPct: number; yPct: number } | null>(null);
   const [firstClickSeconds, setFirstClickSeconds] = useState<number | null>(null);
+  const [showTargetOverlay, setShowTargetOverlay] = useState(false);
+
+  // Five-Second structured preview state
+  const [impressionWords, setImpressionWords] = useState<[string, string, string]>(['', '', '']);
+  const [recognitionChoice, setRecognitionChoice] = useState<number | null>(null);
+
+  // Usability per-task preview state
+  const [taskStatusById, setTaskStatusById] = useState<Record<string, 'completed' | 'gave_up'>>({});
+  const [taskSeqById, setTaskSeqById] = useState<Record<string, number>>({});
+  const [taskElapsedSec, setTaskElapsedSec] = useState(0);
+
   const [rating, setRating] = useState<number>(4);
   const [isFinished, setIsFinished] = useState(false);
   const clickStartRef = useRef<number>(0);
 
   const navigate = useNavigate();
   const playbook = METHOD_PLAYBOOK[study.method];
+  const figmaEmbedUrl = useMemo(() => buildFigmaEmbedUrl(figmaUrl), [figmaUrl]);
 
   const current = sections[sectionIdx] || sections[0];
-  const isExposureRunning = current.type === 'five-second-exposure' && exposureStarted && timeLeft > 0;
+  const isExposureRunning =
+    current.type === 'five-second-exposure' && exposureStarted && timeLeft > 0;
 
   useEffect(() => {
     if (current.type === 'first-click') {
@@ -205,12 +294,21 @@ const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({
     }
   }, [current.type, sectionIdx]);
 
+  useEffect(() => {
+    if (current.type !== 'usability-task' || isFinished) return;
+    const interval = window.setInterval(() => {
+      setTaskElapsedSec((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [current.type, sectionIdx, isFinished]);
+
   const handleNext = useCallback(() => {
     if (sectionIdx < sections.length - 1) {
       const nextIdx = sectionIdx + 1;
       const nextSection = sections[nextIdx];
       setSectionIdx(nextIdx);
       setExposureStarted(false);
+      setTaskElapsedSec(0);
       setTimeLeft(nextSection.type === 'five-second-exposure' ? nextSection.duration || 5 : 0);
     } else {
       setIsFinished(true);
@@ -240,14 +338,16 @@ const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({
     );
   };
 
+  const clickHitResult =
+    clickCoords && study.firstClickTarget
+      ? isClickInsideTargetZone(clickCoords.xPct, clickCoords.yPct, study.firstClickTarget)
+      : null;
+
   if (isFinished) {
     return (
       <div className="max-w-lg mx-auto py-12">
         <div className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-8 text-center space-y-5">
-          <CheckCircle2
-            className="w-10 h-10 mx-auto"
-            style={{ color: 'var(--sys-success-fg)' }}
-          />
+          <CheckCircle2 className="w-10 h-10 mx-auto" style={{ color: 'var(--sys-success-fg)' }} />
           <h1 className="text-2xl font-bold text-[var(--sys-on-surface)]">Study Preview Complete</h1>
           <p className="text-sm text-[var(--sys-on-surface-secondary)] leading-relaxed">
             Simulated <span className="font-semibold text-[var(--sys-on-surface)]">{study.method}</span>{' '}
@@ -255,6 +355,12 @@ const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({
             {clickCoords
               ? ` (First-Click at ${clickCoords.xPct}%, ${clickCoords.yPct}%${
                   firstClickSeconds !== null ? ` in ${firstClickSeconds}s` : ''
+                }${
+                  clickHitResult === true
+                    ? ' · Inside target zone'
+                    : clickHitResult === false
+                      ? ' · Outside target zone'
+                      : ''
                 })`
               : ''}
             .
@@ -271,6 +377,11 @@ const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({
                 setSurveyAnswersById({});
                 setClickCoords(null);
                 setFirstClickSeconds(null);
+                setImpressionWords(['', '', '']);
+                setRecognitionChoice(null);
+                setTaskStatusById({});
+                setTaskSeqById({});
+                setTaskElapsedSec(0);
                 setRating(4);
                 setIsFinished(false);
               }}
@@ -341,7 +452,9 @@ const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({
           )}
           <button
             type="button"
-            onClick={() => navigate(studyId ? `/dashboard/projects/${study.id}/insights` : '/dashboard/create')}
+            onClick={() =>
+              navigate(studyId ? `/dashboard/projects/${study.id}/insights` : '/dashboard/create')
+            }
             className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-xs sys-btn-secondary cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
@@ -423,13 +536,114 @@ const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({
         </div>
       )}
 
+      {/* Five-Second Structured 3-Word & MCQ Step */}
+      {current.type === 'five-second-structured' && (
+        <div className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 md:p-8 space-y-6">
+          <div className="space-y-1">
+            <p className="text-xs font-semibold text-[var(--sys-primary)]">
+              Unaided Recall Phase · Screen Hidden
+            </p>
+            <h2 className="text-xl font-bold text-[var(--sys-on-surface)]">{current.title}</h2>
+            <p className="text-xs text-[var(--sys-on-surface-secondary)]">{current.helperText}</p>
+          </div>
+
+          {study.fiveSecondConfig?.collectImpressionWords !== false && (
+            <div className="space-y-2">
+              <label className="block text-sm font-medium text-[var(--sys-on-surface)]">
+                What 3 words best describe your first impression?
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {([0, 1, 2] as const).map((idx) => (
+                  <input
+                    key={idx}
+                    type="text"
+                    maxLength={40}
+                    value={impressionWords[idx]}
+                    onChange={(e) => {
+                      const next: [string, string, string] = [...impressionWords];
+                      next[idx] = e.target.value;
+                      setImpressionWords(next);
+                    }}
+                    placeholder={`Word ${idx + 1}`}
+                    className="h-10 px-3 text-sm sys-input"
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {study.fiveSecondConfig?.recognitionQuestion &&
+            (study.fiveSecondConfig.recognitionOptions?.length ?? 0) >= 2 && (
+              <div className="space-y-2.5">
+                <p className="text-sm font-medium text-[var(--sys-on-surface)]">
+                  {study.fiveSecondConfig.recognitionQuestion}
+                </p>
+                <div className="space-y-2">
+                  {study.fiveSecondConfig.recognitionOptions?.map((opt, idx) => {
+                    const selected = recognitionChoice === idx;
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setRecognitionChoice(idx)}
+                        className={`w-full text-left rounded-[var(--sys-radius-sm)] border px-4 py-3 text-sm flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                          selected
+                            ? 'border-[var(--sys-primary)] bg-[var(--sys-primary-container)] text-[var(--sys-on-primary-container)] font-semibold'
+                            : 'border-[var(--sys-outline-variant)] bg-[var(--sys-surface-low)] text-[var(--sys-on-surface)]'
+                        }`}
+                      >
+                        <span>{opt}</span>
+                        {selected && <Check className="w-4 h-4 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setSectionIdx(0);
+                setExposureStarted(false);
+                setTimeLeft(sections[0]?.duration || 5);
+              }}
+              className="text-xs font-semibold text-[var(--sys-on-surface-secondary)] hover:text-[var(--sys-on-surface)] cursor-pointer"
+            >
+              Preview-only: Replay {sections[0]?.duration || 5}s stimulus
+            </button>
+            <button
+              type="button"
+              onClick={handleNext}
+              className="inline-flex items-center gap-2 min-h-[42px] px-5 py-2 text-xs sys-btn-primary cursor-pointer"
+            >
+              <span>Continue to Recall Questions</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* First-Click Block */}
       {current.type === 'first-click' && (
         <div className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 md:p-8 space-y-5">
-          <div className="space-y-1">
-            <p className="text-xs font-semibold text-[var(--sys-primary)]">Goal Scenario</p>
-            <h2 className="text-xl font-bold text-[var(--sys-on-surface)]">{current.prompt}</h2>
-            <p className="text-xs text-[var(--sys-on-surface-secondary)]">{current.helperText}</p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-[var(--sys-primary)]">Goal Scenario</p>
+              <h2 className="text-xl font-bold text-[var(--sys-on-surface)]">{current.prompt}</h2>
+              <p className="text-xs text-[var(--sys-on-surface-secondary)]">{current.helperText}</p>
+            </div>
+            {study.firstClickTarget && (
+              <button
+                type="button"
+                onClick={() => setShowTargetOverlay((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sys-btn-secondary cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>{showTargetOverlay ? 'Hide Target Zone' : 'Preview Target Zone'}</span>
+              </button>
+            )}
           </div>
 
           <div
@@ -442,6 +656,21 @@ const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({
               referrerPolicy="no-referrer"
               className="w-full h-full object-contain select-none pointer-events-none"
             />
+            {showTargetOverlay && study.firstClickTarget && (
+              <div
+                style={{
+                  left: `${study.firstClickTarget.x}%`,
+                  top: `${study.firstClickTarget.y}%`,
+                  width: `${study.firstClickTarget.width}%`,
+                  height: `${study.firstClickTarget.height}%`,
+                }}
+                className="absolute border-2 border-dashed border-[var(--sys-success-fg)] bg-[var(--sys-success-bg)]/35 pointer-events-none"
+              >
+                <span className="absolute -top-5 left-0 px-1.5 py-0.5 rounded bg-[var(--sys-success-fg)] text-white text-[10px] font-semibold">
+                  {study.firstClickTarget.label || 'Target Zone'}
+                </span>
+              </div>
+            )}
             {clickCoords && (
               <div
                 style={{ left: `${clickCoords.xPct}%`, top: `${clickCoords.yPct}%` }}
@@ -454,7 +683,13 @@ const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({
             <span className="text-xs font-mono text-[var(--sys-on-surface-tertiary)] tabular-nums">
               {clickCoords
                 ? `Click recorded at X: ${clickCoords.xPct}%, Y: ${clickCoords.yPct}%${
-                    firstClickSeconds !== null ? ` · Time to click: ${firstClickSeconds}s` : ''
+                    firstClickSeconds !== null ? ` · ${firstClickSeconds}s` : ''
+                  }${
+                    clickHitResult === true
+                      ? ' · Inside target zone'
+                      : clickHitResult === false
+                        ? ' · Outside target zone'
+                        : ''
                   }`
                 : 'Awaiting first click on screen...'}
             </span>
@@ -471,75 +706,130 @@ const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({
         </div>
       )}
 
-      {/* Usability Study Block (Open Stimulus + Sequenced Prompt + Optional SEQ on Last Step) */}
-      {current.type === 'usability-survey' && (
+      {/* Usability Study Interactive Task Block */}
+      {current.type === 'usability-task' && (
         <div className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 md:p-8 space-y-5">
-          {current.image && (
-            <div className="rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] aspect-[16/9] max-h-80 bg-[var(--sys-surface-low)]">
-              <img
-                src={current.image}
-                alt="Usability study prototype stimulus"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-contain"
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-[var(--sys-primary)]">
+                Usability Task {current.questionIndex} of {current.totalQuestions}
+              </p>
+              <h2 className="text-xl font-bold text-[var(--sys-on-surface)]">{current.prompt}</h2>
+              {current.expectedOutcome && (
+                <p className="text-xs text-[var(--sys-on-surface-tertiary)]">
+                  Researcher success criteria (hidden from participants): {current.expectedOutcome}
+                </p>
+              )}
+            </div>
+            <span className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[var(--sys-on-surface-secondary)] tabular-nums">
+              <Clock className="w-3.5 h-3.5 text-[var(--sys-primary)]" />
+              {formatTimer(taskElapsedSec)}
+            </span>
+          </div>
+
+          {figmaEmbedUrl ? (
+            <div className="rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-low)]">
+              <iframe
+                title={`${study.name} Interactive Figma Prototype`}
+                src={figmaEmbedUrl}
+                className="w-full h-[360px] border-0"
+                allowFullScreen
               />
             </div>
-          )}
-          <div className="space-y-1">
-            <p className="text-xs font-semibold text-[var(--sys-primary)]">
-              Question {current.questionIndex} of {current.totalQuestions}
-            </p>
-            <h2 className="text-xl font-bold text-[var(--sys-on-surface)]">{current.prompt}</h2>
-            {current.helperText && (
-              <p className="text-xs text-[var(--sys-on-surface-secondary)]">{current.helperText}</p>
-            )}
-          </div>
-          <textarea
-            rows={4}
-            value={surveyAnswersById[current.id] || ''}
-            onChange={(e) =>
-              setSurveyAnswersById((prev) => ({ ...prev, [current.id]: e.target.value }))
-            }
-            placeholder="Describe what you noticed, tried, or expected..."
-            className="w-full p-4 text-sm sys-input resize-none"
-          />
-          {isLastStep && (
-            <div className="pt-2 space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[var(--sys-on-surface)]">
-                  {playbook.ratingLabel}
-                </span>
-                <span className="font-mono text-[var(--sys-primary)] font-semibold tabular-nums">
-                  {rating}/5
-                </span>
+          ) : (
+            current.image && (
+              <div className="rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] aspect-[16/9] max-h-80 bg-[var(--sys-surface-low)]">
+                <img
+                  src={current.image}
+                  alt="Usability study prototype stimulus"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-contain"
+                />
               </div>
-              <div className="flex items-center gap-2">
-                {[1, 2, 3, 4, 5].map((v) => (
+            )
+          )}
+
+          {/* Completed vs. Give Up */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() =>
+                setTaskStatusById((prev) => ({ ...prev, [current.id]: 'completed' }))
+              }
+              className={`flex items-center justify-center gap-2 min-h-[42px] rounded-[var(--sys-radius-sm)] border px-4 py-2 text-xs font-semibold cursor-pointer ${
+                taskStatusById[current.id] === 'completed'
+                  ? 'border-[var(--sys-success-fg)] bg-[var(--sys-success-bg)] text-[var(--sys-success-fg)]'
+                  : 'border-[var(--sys-outline-variant)] bg-[var(--sys-surface-low)] text-[var(--sys-on-surface)]'
+              }`}
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Completed Task</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTaskStatusById((prev) => ({ ...prev, [current.id]: 'gave_up' }))}
+              className={`flex items-center justify-center gap-2 min-h-[42px] rounded-[var(--sys-radius-sm)] border px-4 py-2 text-xs font-semibold cursor-pointer ${
+                taskStatusById[current.id] === 'gave_up'
+                  ? 'border-[var(--sys-danger-fg)] bg-[var(--sys-danger-bg)] text-[var(--sys-danger-fg)]'
+                  : 'border-[var(--sys-outline-variant)] bg-[var(--sys-surface-low)] text-[var(--sys-on-surface)]'
+              }`}
+            >
+              <XCircle className="w-4 h-4" />
+              <span>Couldn&apos;t Complete (Give Up)</span>
+            </button>
+          </div>
+
+          {/* 1-7 Single Ease Question */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-[var(--sys-on-surface)]">
+                Single Ease Question (SEQ) — How easy was this task?
+              </span>
+              <span className="font-mono text-[var(--sys-primary)] font-semibold tabular-nums">
+                {taskSeqById[current.id] ?? 5} / 7
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {[1, 2, 3, 4, 5, 6, 7].map((v) => {
+                const active = (taskSeqById[current.id] ?? 5) === v;
+                return (
                   <button
                     key={v}
                     type="button"
-                    onClick={() => setRating(v)}
+                    onClick={() => setTaskSeqById((prev) => ({ ...prev, [current.id]: v }))}
                     className={`h-9 w-9 rounded-[var(--sys-radius-xs)] border text-xs font-semibold cursor-pointer ${
-                      rating === v
+                      active
                         ? 'bg-[var(--sys-primary)] text-[var(--sys-on-primary)] border-[var(--sys-primary)]'
                         : 'bg-[var(--sys-surface-low)] text-[var(--sys-on-surface)] border-[var(--sys-outline-variant)]'
                     }`}
                   >
                     {v}
                   </button>
-                ))}
-                <span className="text-[11px] text-[var(--sys-on-surface-tertiary)] ml-2">
-                  1 = {playbook.ratingLowLabel} · 5 = {playbook.ratingHighLabel}
-                </span>
-              </div>
+                );
+              })}
+              <span className="text-[11px] text-[var(--sys-on-surface-tertiary)] ml-2">
+                1 = Very Difficult · 7 = Very Easy
+              </span>
             </div>
-          )}
+          </div>
+
+          <textarea
+            rows={3}
+            value={surveyAnswersById[current.id] || ''}
+            onChange={(e) =>
+              setSurveyAnswersById((prev) => ({ ...prev, [current.id]: e.target.value }))
+            }
+            placeholder="Optional task reflection note..."
+            className="w-full p-3.5 text-sm sys-input resize-none"
+          />
+
           <div className="flex justify-end">
             <button
               type="button"
               onClick={handleNext}
               className="inline-flex items-center gap-2 min-h-[42px] px-5 py-2 text-xs sys-btn-primary cursor-pointer"
             >
-              <span>{isLastStep ? 'Finish Study Preview' : 'Next Question'}</span>
+              <span>{isLastStep ? 'Finish Study Preview' : 'Next Task'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -560,12 +850,21 @@ const StudyPreviewRunner: React.FC<StudyPreviewRunnerProps> = ({
             </div>
           )}
           <div className="space-y-1.5">
-            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sys-primary)]">
-              <MessageSquare className="w-3.5 h-3.5" />
-              <span>
-                Moderator Script · Prompt {current.questionIndex} of {current.totalQuestions}
-              </span>
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <p className="inline-flex items-center gap-1.5 font-semibold text-[var(--sys-primary)]">
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span>
+                  {current.phaseLabel ? `${current.phaseLabel} · ` : ''}Moderator Script · Prompt{' '}
+                  {current.questionIndex} of {current.totalQuestions}
+                </span>
+              </p>
+              {current.durationMinutes && (
+                <span className="inline-flex items-center gap-1 font-mono text-[var(--sys-on-surface-tertiary)]">
+                  <Clock className="w-3 h-3" />
+                  {current.durationMinutes} min timebox
+                </span>
+              )}
+            </div>
             <h2 className="text-xl font-bold text-[var(--sys-on-surface)]">{current.prompt}</h2>
             {current.helperText && (
               <p className="text-xs text-[var(--sys-on-surface-secondary)]">{current.helperText}</p>

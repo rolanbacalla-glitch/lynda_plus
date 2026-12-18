@@ -39,6 +39,11 @@ export function isSafeFigmaUrl(raw?: string | null): boolean {
   }
 }
 
+export function buildFigmaEmbedUrl(raw?: string | null): string | null {
+  if (!isSafeFigmaUrl(raw)) return null;
+  return `https://www.figma.com/embed?embed_host=lyndaplus&url=${encodeURIComponent(raw!.trim())}`;
+}
+
 export async function importFigmaFrames(
   figmaUrl: string,
   figmaToken?: string

@@ -25,8 +25,16 @@ import {
 } from '../services/biasAuditService';
 import { useResearch } from '../contexts/ResearchContext';
 import { useAuth } from '../hooks/useAuth';
-import { ASSETS, type StudyMethod } from '../data/mockData';
 import {
+  ASSETS,
+  type ClickTargetZone,
+  type FiveSecondConfig,
+  type InterviewSection,
+  type StudyMethod,
+  type UsabilityTaskItem,
+} from '../data/mockData';
+import {
+  buildFigmaEmbedUrl,
   importFigmaFrames,
   isSafeFigmaUrl,
   isSafeHttpsUrl,
@@ -38,10 +46,16 @@ import {
 } from '../services/stimulusImageService';
 import SpellCheckField from '../components/SpellCheckField';
 import { METHOD_PLAYBOOK, ORDERED_METHODS } from '../data/methodPlaybook';
+import {
+  DEFAULT_FIVE_SECOND_CONFIG,
+  DEFAULT_INTERVIEW_SECTIONS,
+} from '../utils/methodConfigUtils';
+import { TargetZoneEditor } from '../components/TargetZoneEditor';
 
 interface DraftQuestion {
   id: string;
   text: string;
+  expectedOutcome?: string;
 }
 
 const MAX_QUESTIONS = 50;
@@ -65,6 +79,18 @@ const ProjectCreationWizard: React.FC = () => {
   const [privacyShield, setPrivacyShield] = useState(true);
   const [voiceAnonymise, setVoiceAnonymise] = useState(false);
   const [autoCorrect, setAutoCorrect] = useState(true);
+
+  // Method-specific configuration states
+  const [firstClickTarget, setFirstClickTarget] = useState<ClickTargetZone | null>(null);
+  const [fiveSecondConfig, setFiveSecondConfig] = useState<FiveSecondConfig>(() => ({
+    ...DEFAULT_FIVE_SECOND_CONFIG,
+    recognitionOptions: [...(DEFAULT_FIVE_SECOND_CONFIG.recognitionOptions ?? [])],
+  }));
+  const [interviewSections, setInterviewSections] = useState<InterviewSection[]>(() =>
+    DEFAULT_INTERVIEW_SECTIONS.map((s) => ({ ...s, prompts: [...s.prompts] }))
+  );
+  const [allowAsyncIntake, setAllowAsyncIntake] = useState(false);
+  const [showFigmaEmbedPreview, setShowFigmaEmbedPreview] = useState(false);
 
   const [figmaUrlInput, setFigmaUrlInput] = useState('');
   const [figmaTokenInput, setFigmaTokenInput] = useState('');
@@ -167,6 +193,29 @@ const ProjectCreationWizard: React.FC = () => {
     });
   };
 
+  const handleUpdateQuestionOutcome = (id: string, expectedOutcome: string) => {
+    setQuestions((prev) =>
+      prev.map((q) => (q.id === id ? { ...q, expectedOutcome } : q))
+    );
+  };
+
+  const syncInterviewSectionsToQuestions = (sections: InterviewSection[]) => {
+    const flattened = sections
+      .flatMap((s) => s.prompts)
+      .map((p) => p.trim())
+      .filter((p) => p.length > 0)
+      .slice(0, MAX_QUESTIONS);
+    if (flattened.length > 0) {
+      setQuestions(
+        flattened.map((text) => ({
+          id: `q-${nextQuestionIdRef.current++}`,
+          text,
+        }))
+      );
+      setGeminiFindingsById({});
+    }
+  };
+
   const handleLoadStarterScript = () => {
     const starter = playbook.starterScript.slice(0, MAX_QUESTIONS);
     const created: DraftQuestion[] = starter.map((text) => ({
@@ -174,9 +223,26 @@ const ProjectCreationWizard: React.FC = () => {
       text,
     }));
     setQuestions(created);
+    if (method === 'Moderated Interview') {
+      const freshSections = DEFAULT_INTERVIEW_SECTIONS.map((s) => ({
+        ...s,
+        prompts: [...s.prompts],
+      }));
+      setInterviewSections(freshSections);
+    }
     setGeminiFindingsById({});
     setGeminiAuditError(null);
   };
+
+  const totalInterviewMinutes = useMemo(
+    () => interviewSections.reduce((sum, s) => sum + s.durationMinutes, 0),
+    [interviewSections]
+  );
+
+  const figmaEmbedPreviewUrl = useMemo(
+    () => buildFigmaEmbedUrl(figmaUrlInput),
+    [figmaUrlInput]
+  );
 
   const activeStimulusPreview =
     selectedStimulusUrl ||
@@ -243,12 +309,58 @@ const ProjectCreationWizard: React.FC = () => {
       (isSafeStimulusImageUrl(localPreviewUrl) ? localPreviewUrl || '' : '') ||
       (isSafeHttpsUrl(stimulusUrlInput) ? stimulusUrlInput.trim() : '');
 
-    const cleanedQuestions = questions
-      .map((q) => q.text.trim())
-      .filter((t) => t.length > 0)
-      .slice(0, MAX_QUESTIONS);
+    const cleanedQuestions =
+      method === 'Moderated Interview' && interviewSections.length > 0
+        ? interviewSections
+            .flatMap((s) => s.prompts)
+            .map((p) => p.trim())
+            .filter((t) => t.length > 0)
+            .slice(0, MAX_QUESTIONS)
+        : questions
+            .map((q) => q.text.trim())
+            .filter((t) => t.length > 0)
+            .slice(0, MAX_QUESTIONS);
     const primaryQ =
       cleanedQuestions[0] || 'Walk me through your experience completing this flow from start to finish.';
+
+    const usabilityTasks: UsabilityTaskItem[] | undefined =
+      method === 'Usability Study'
+        ? questions
+            .filter((q) => q.text.trim().length > 0)
+            .slice(0, 10)
+            .map((q, idx) => ({
+              id: `task-${idx + 1}`,
+              scenario: q.text.trim(),
+              expectedOutcome: q.expectedOutcome?.trim() || undefined,
+            }))
+        : undefined;
+
+    const cleanedFiveSecondConfig: FiveSecondConfig | undefined =
+      method === 'Five-Second Test'
+        ? {
+            collectImpressionWords: fiveSecondConfig.collectImpressionWords,
+            recognitionQuestion: fiveSecondConfig.recognitionQuestion?.trim() || undefined,
+            recognitionOptions: (fiveSecondConfig.recognitionOptions ?? [])
+              .map((o) => o.trim())
+              .filter((o) => o.length > 0)
+              .slice(0, 5),
+            correctOptionIndex:
+              typeof fiveSecondConfig.correctOptionIndex === 'number'
+                ? fiveSecondConfig.correctOptionIndex
+                : -1,
+          }
+        : undefined;
+
+    const cleanedInterviewSections: InterviewSection[] | undefined =
+      method === 'Moderated Interview'
+        ? interviewSections
+            .map((s) => ({
+              ...s,
+              title: s.title.trim() || s.phase,
+              prompts: s.prompts.map((p) => p.trim()).filter((p) => p.length > 0).slice(0, 10),
+            }))
+            .filter((s) => s.prompts.length > 0)
+        : undefined;
 
     try {
       const created = await addProject({
@@ -266,6 +378,11 @@ const ProjectCreationWizard: React.FC = () => {
         stimulusImageUrl: resolvedStimulus || undefined,
         figmaUrl: isSafeFigmaUrl(figmaUrlInput) ? figmaUrlInput.trim() : undefined,
         exposureSeconds,
+        firstClickTarget: method === 'First-Click Test' ? firstClickTarget ?? undefined : undefined,
+        fiveSecondConfig: cleanedFiveSecondConfig,
+        usabilityTasks,
+        interviewSections: cleanedInterviewSections,
+        allowAsyncIntake: method === 'Moderated Interview' ? allowAsyncIntake : undefined,
       });
       if (launchPreview) {
         navigate(`/dashboard/preview?study=${encodeURIComponent(created.id)}`);
@@ -647,6 +764,26 @@ const ProjectCreationWizard: React.FC = () => {
                       }
                     />
 
+                    {method === 'Usability Study' && (
+                      <div className="pt-1">
+                        <label
+                          htmlFor={`task-outcome-${item.id}`}
+                          className="block text-[11px] font-medium text-[var(--sys-on-surface-secondary)] mb-1"
+                        >
+                          Expected Outcome / Success Criteria (optional — shown in Task Funnel analytics)
+                        </label>
+                        <input
+                          id={`task-outcome-${item.id}`}
+                          type="text"
+                          value={item.expectedOutcome ?? ''}
+                          maxLength={240}
+                          onChange={(e) => handleUpdateQuestionOutcome(item.id, e.target.value)}
+                          placeholder="e.g. Participant locates seat proration summary without leaving Billing"
+                          className="w-full h-9 px-3 text-xs sys-input"
+                        />
+                      </div>
+                    )}
+
                     {/* Live Bias Audit Feedback per question */}
                     {hasText && (
                       qAudit.status === 'neutral' ? (
@@ -792,6 +929,277 @@ const ProjectCreationWizard: React.FC = () => {
                 ))}
               </div>
             </div>
+
+            {/* Method-specific Step 1 configuration panels */}
+            {method === 'Five-Second Test' && (
+              <div className="p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-[var(--sys-on-surface)]">
+                      Five-Second Recall &amp; Comprehension Options
+                    </p>
+                    <p className="text-[11px] text-[var(--sys-on-surface-tertiary)]">
+                      Collect structured 3-word first impressions and an optional multiple-choice recognition check after the timed reveal.
+                    </p>
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-[var(--sys-on-surface)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={fiveSecondConfig.collectImpressionWords}
+                      onChange={(e) =>
+                        setFiveSecondConfig((prev) => ({
+                          ...prev,
+                          collectImpressionWords: e.target.checked,
+                        }))
+                      }
+                      className="w-4 h-4 accent-[var(--sys-primary)]"
+                    />
+                    <span>Collect 3-word first impressions</span>
+                  </label>
+                </div>
+
+                <div className="space-y-2.5 pt-2 border-t border-[var(--sys-outline-variant)]">
+                  <label className="block text-xs font-semibold text-[var(--sys-on-surface-secondary)]">
+                    Optional Recognition Check Question (Multiple Choice)
+                  </label>
+                  <input
+                    type="text"
+                    value={fiveSecondConfig.recognitionQuestion ?? ''}
+                    maxLength={240}
+                    onChange={(e) =>
+                      setFiveSecondConfig((prev) => ({
+                        ...prev,
+                        recognitionQuestion: e.target.value,
+                      }))
+                    }
+                    placeholder="e.g. Which core capability does this page primarily advertise?"
+                    className="w-full h-9 px-3 text-xs sys-input"
+                  />
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-[11px] text-[var(--sys-on-surface-tertiary)]">
+                      <span>Answer options (mark the expected answer to score recognition accuracy)</span>
+                      {(fiveSecondConfig.recognitionOptions?.length ?? 0) < 5 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFiveSecondConfig((prev) => ({
+                              ...prev,
+                              recognitionOptions: [...(prev.recognitionOptions ?? []), ''],
+                            }))
+                          }
+                          className="text-[var(--sys-primary)] font-semibold hover:underline cursor-pointer"
+                        >
+                          + Add choice
+                        </button>
+                      )}
+                    </div>
+                    {(fiveSecondConfig.recognitionOptions ?? []).map((opt, idx) => (
+                      <div key={idx} className="flex items-center gap-2">
+                        <input
+                          type="radio"
+                          name="five-sec-correct"
+                          checked={fiveSecondConfig.correctOptionIndex === idx}
+                          onChange={() =>
+                            setFiveSecondConfig((prev) => ({
+                              ...prev,
+                              correctOptionIndex: idx,
+                            }))
+                          }
+                          title="Mark as expected correct answer"
+                          className="w-4 h-4 accent-[var(--sys-primary)] shrink-0"
+                        />
+                        <input
+                          type="text"
+                          value={opt}
+                          maxLength={140}
+                          onChange={(e) => {
+                            const nextOpts = [...(fiveSecondConfig.recognitionOptions ?? [])];
+                            nextOpts[idx] = e.target.value;
+                            setFiveSecondConfig((prev) => ({
+                              ...prev,
+                              recognitionOptions: nextOpts,
+                            }));
+                          }}
+                          placeholder={`Option ${idx + 1}`}
+                          className="flex-1 h-8 px-2.5 text-xs sys-input"
+                        />
+                        {(fiveSecondConfig.recognitionOptions?.length ?? 0) > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextOpts = (fiveSecondConfig.recognitionOptions ?? []).filter(
+                                (_, i) => i !== idx
+                              );
+                              setFiveSecondConfig((prev) => ({
+                                ...prev,
+                                recognitionOptions: nextOpts,
+                                correctOptionIndex:
+                                  prev.correctOptionIndex === idx
+                                    ? -1
+                                    : prev.correctOptionIndex !== undefined &&
+                                        prev.correctOptionIndex > idx
+                                      ? prev.correctOptionIndex - 1
+                                      : prev.correctOptionIndex,
+                              }));
+                            }}
+                            aria-label={`Remove option ${idx + 1}`}
+                            className="p-1 text-[var(--sys-danger-fg)] hover:opacity-80 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {method === 'Moderated Interview' && (
+              <div className="p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-[var(--sys-on-surface)]">
+                      Timeboxed Discussion Guide · {totalInterviewMinutes} min total
+                    </p>
+                    <p className="text-[11px] text-[var(--sys-on-surface-tertiary)]">
+                      Organise live session phases and timeboxes for the Live Session Room.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => syncInterviewSectionsToQuestions(interviewSections)}
+                    className="px-2.5 py-1 text-[11px] font-semibold sys-btn-secondary cursor-pointer"
+                  >
+                    Sync Guide to Bias Audit
+                  </button>
+                </div>
+
+                <div className="space-y-3">
+                  {interviewSections.map((sec, sIdx) => (
+                    <div
+                      key={sec.id}
+                      className="p-3 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)] space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                          <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--sys-primary)] shrink-0">
+                            {sec.phase}
+                          </span>
+                          <input
+                            type="text"
+                            value={sec.title}
+                            maxLength={120}
+                            onChange={(e) => {
+                              const next = interviewSections.map((item, i) =>
+                                i === sIdx ? { ...item, title: e.target.value } : item
+                              );
+                              setInterviewSections(next);
+                            }}
+                            className="flex-1 h-8 px-2.5 text-xs sys-input"
+                          />
+                        </div>
+                        <div className="flex items-center gap-1.5 text-xs">
+                          <input
+                            type="number"
+                            min={1}
+                            max={60}
+                            value={sec.durationMinutes}
+                            onChange={(e) => {
+                              const mins = Math.min(60, Math.max(1, Number(e.target.value) || 5));
+                              setInterviewSections((prev) =>
+                                prev.map((item, i) =>
+                                  i === sIdx ? { ...item, durationMinutes: mins } : item
+                                )
+                              );
+                            }}
+                            className="w-16 h-8 px-2 text-xs font-mono text-right sys-input"
+                          />
+                          <span className="text-[11px] text-[var(--sys-on-surface-tertiary)]">
+                            min
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        {sec.prompts.map((prompt, pIdx) => (
+                          <div key={`${sec.id}-p-${pIdx}`} className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={prompt}
+                              onChange={(e) => {
+                                const next = interviewSections.map((item, i) => {
+                                  if (i !== sIdx) return item;
+                                  const nextPrompts = [...item.prompts];
+                                  nextPrompts[pIdx] = e.target.value;
+                                  return { ...item, prompts: nextPrompts };
+                                });
+                                setInterviewSections(next);
+                              }}
+                              placeholder="Moderator prompt..."
+                              className="flex-1 h-8 px-2.5 text-xs sys-input"
+                            />
+                            {sec.prompts.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = interviewSections.map((item, i) =>
+                                    i === sIdx
+                                      ? {
+                                          ...item,
+                                          prompts: item.prompts.filter((_, pi) => pi !== pIdx),
+                                        }
+                                      : item
+                                  );
+                                  setInterviewSections(next);
+                                }}
+                                aria-label="Remove prompt"
+                                className="p-1 text-[var(--sys-danger-fg)] hover:opacity-80 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                        {sec.prompts.length < 10 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInterviewSections((prev) =>
+                                prev.map((item, i) =>
+                                  i === sIdx ? { ...item, prompts: [...item.prompts, ''] } : item
+                                )
+                              );
+                            }}
+                            className="text-[11px] font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
+                          >
+                            + Add prompt to {sec.phase}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <label className="flex items-center justify-between gap-4 pt-2 border-t border-[var(--sys-outline-variant)] cursor-pointer">
+                  <div>
+                    <p className="text-xs font-semibold text-[var(--sys-on-surface)]">
+                      Allow async pre-session intake on participant link (/s/...)
+                    </p>
+                    <p className="text-[11px] text-[var(--sys-on-surface-tertiary)]">
+                      When off (default), participants see the live interview agenda &amp; readiness check instead of a self-serve survey.
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={allowAsyncIntake}
+                    onChange={(e) => setAllowAsyncIntake(e.target.checked)}
+                    className="w-4 h-4 accent-[var(--sys-primary)]"
+                  />
+                </label>
+              </div>
+            )}
           </div>
 
           <div className="pt-4 border-t border-[var(--sys-outline-variant)] flex items-center justify-between">
@@ -1011,34 +1419,69 @@ const ProjectCreationWizard: React.FC = () => {
               </div>
             )}
 
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[var(--sys-on-surface-secondary)]">
-                  Active Stimulus Preview
-                </span>
-                {(selectedStimulusUrl || localPreviewUrl) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedStimulusUrl('');
-                      setStimulusUrlInput('');
-                      setLocalPreviewUrl(null);
-                      setUploadedImageMeta(null);
-                    }}
-                    className="text-[11px] font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
-                  >
-                    Reset to default screen
-                  </button>
-                )}
-              </div>
-              <div className="rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] aspect-[16/9] max-h-60 bg-[var(--sys-surface-lowest)]">
-                <img
-                  src={activeStimulusPreview}
-                  alt="Study prototype stimulus preview"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-contain"
+            <div className="space-y-3">
+              {method === 'First-Click Test' ? (
+                <TargetZoneEditor
+                  imageUrl={activeStimulusPreview}
+                  value={firstClickTarget}
+                  onChange={setFirstClickTarget}
                 />
-              </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[var(--sys-on-surface-secondary)]">
+                      Active Stimulus Preview
+                    </span>
+                    <div className="flex items-center gap-3">
+                      {method === 'Usability Study' && figmaEmbedPreviewUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setShowFigmaEmbedPreview((v) => !v)}
+                          className="text-[11px] font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
+                        >
+                          {showFigmaEmbedPreview
+                            ? 'Show Static Screen Preview'
+                            : 'Preview Interactive Figma Embed'}
+                        </button>
+                      )}
+                      {(selectedStimulusUrl || localPreviewUrl) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedStimulusUrl('');
+                            setStimulusUrlInput('');
+                            setLocalPreviewUrl(null);
+                            setUploadedImageMeta(null);
+                          }}
+                          className="text-[11px] font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
+                        >
+                          Reset to default screen
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {method === 'Usability Study' && showFigmaEmbedPreview && figmaEmbedPreviewUrl ? (
+                    <div className="rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-lowest)]">
+                      <iframe
+                        title="Interactive Figma Prototype Preview"
+                        src={figmaEmbedPreviewUrl}
+                        className="w-full h-72 border-0"
+                        allowFullScreen
+                      />
+                    </div>
+                  ) : (
+                    <div className="rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] aspect-[16/9] max-h-60 bg-[var(--sys-surface-lowest)]">
+                      <img
+                        src={activeStimulusPreview}
+                        alt="Study prototype stimulus preview"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -1162,6 +1605,24 @@ const ProjectCreationWizard: React.FC = () => {
                   ))}
                 </ol>
               )}
+            </div>
+            <div className="p-4 flex justify-between gap-4">
+              <span className="text-[var(--sys-on-surface-tertiary)]">Method Protocol</span>
+              <span className="font-semibold text-[var(--sys-on-surface)] text-right">
+                {method === 'First-Click Test'
+                  ? firstClickTarget
+                    ? `Target Zone "${firstClickTarget.label || 'Target'}" (${firstClickTarget.width}% × ${firstClickTarget.height}%)`
+                    : 'Open click heatmap (no target box)'
+                  : method === 'Five-Second Test'
+                    ? `${exposureSeconds}s reveal · ${fiveSecondConfig.collectImpressionWords ? '3-word recall' : 'Open recall'}${
+                        fiveSecondConfig.recognitionQuestion?.trim() ? ' + MCQ check' : ''
+                      }`
+                    : method === 'Usability Study'
+                      ? `${nonEmptyQuestions.length} timed task${nonEmptyQuestions.length === 1 ? '' : 's'} · Completed/Give-Up + 1–7 SEQ`
+                      : `${totalInterviewMinutes} min guide (${interviewSections.length} sections) · ${
+                          allowAsyncIntake ? 'Async intake on' : 'Live session only'
+                        }`}
+              </span>
             </div>
             <div className="p-4 flex justify-between gap-4">
               <span className="text-[var(--sys-on-surface-tertiary)]">Privacy Shield</span>

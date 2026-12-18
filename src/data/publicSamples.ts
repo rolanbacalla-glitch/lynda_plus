@@ -1,3 +1,5 @@
+import type { FiveSecondConfig, UsabilityTaskItem } from './mockData';
+
 export interface PublicSampleFinding {
   severity: 'Critical' | 'High' | 'Medium';
   title: string;
@@ -17,6 +19,8 @@ export interface PublicSampleStudy {
   objective: string;
   primaryQuestion: string;
   scriptQuestions: string[];
+  usabilityTasks?: UsabilityTaskItem[];
+  fiveSecondConfig?: FiveSecondConfig;
   rawTranscriptSample: string;
   findings: PublicSampleFinding[];
 }
@@ -39,6 +43,18 @@ export const PUBLIC_SAMPLES: PublicSampleStudy[] = [
       'Complete the document upload step and describe anything that felt unexpected or unclear.',
       'When asked to confirm your funding account, how confident did you feel about why those details were requested?',
       'What, if anything, would make you pause or abandon this flow in real life?',
+    ],
+    usabilityTasks: [
+      {
+        id: 'kyc-task-1',
+        scenario: 'Complete the identity document upload step and note anything unexpected.',
+        expectedOutcome: 'Participant locates acceptable ID guidance and finishes capture without retry loops.',
+      },
+      {
+        id: 'kyc-task-2',
+        scenario: 'Link an external funding account and verify whether any monthly fees apply.',
+        expectedOutcome: 'Participant finds fee transparency before entering bank account details.',
+      },
     ],
     rawTranscriptSample:
       'Participant P04 (02:14): "I typed my email claire.henderson@example.co.uk and thought I was done, then it asked for my IBAN GB29 NWBK 6016 1331 9268 19 before showing me the fee schedule. If anything goes wrong I would expect a callback on 07700 900412, not just a generic pending screen."',
@@ -123,9 +139,19 @@ export const PUBLIC_SAMPLES: PublicSampleStudy[] = [
       'Add three editor seats to your workspace and locate the pro-rata cost breakdown for finance approval. Share anything that feels unclear or slows you down.',
     scriptQuestions: [
       'After viewing the pricing modal for five seconds, what do you recall about how extra seats are billed?',
-      'Add three seats and explain what you expect to be charged today versus next month.',
-      'Where would you go to add a purchase order number and download a VAT invoice?',
+      'Where would you expect to add a purchase order number or download a VAT invoice?',
     ],
+    fiveSecondConfig: {
+      collectImpressionWords: true,
+      recognitionQuestion: 'Which pricing detail was most clearly communicated in the screen you saw?',
+      recognitionOptions: [
+        'Pro-rata cost billed today for remaining months',
+        'Flat annual fee charged immediately',
+        'Free extra seats until the next renewal date',
+        'Not sure from the brief preview',
+      ],
+      correctOptionIndex: -1,
+    },
     rawTranscriptSample:
       'Participant P07 (03:05): "I wanted to send the quote to finance@northstar-ops.co.uk before putting it on our corporate card 4532 0151 1283 0366, because our controller always asks for a PO reference first."',
     findings: [

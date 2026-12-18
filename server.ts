@@ -1061,6 +1061,8 @@ async function startServer() {
             html: emailContent.html,
             text: emailContent.text,
           }),
+          redirect: 'manual',
+          signal: AbortSignal.timeout(15000),
         });
         if (!resendRes.ok) {
           throw new Error(`Resend API error (${resendRes.status})`);
@@ -1801,6 +1803,8 @@ async function startServer() {
             Authorization: apiKey,
           },
           body: JSON.stringify({ query }),
+          redirect: 'manual',
+          signal: AbortSignal.timeout(15000),
         });
 
         if (!linearRes.ok) {
@@ -1872,6 +1876,8 @@ async function startServer() {
             },
           },
         }),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15000),
       });
 
       if (!linearRes.ok) {
@@ -1980,6 +1986,8 @@ async function startServer() {
             Accept: 'application/json',
             Authorization: `Basic ${basicAuth}`,
           },
+          redirect: 'manual',
+          signal: AbortSignal.timeout(15000),
         });
 
         if (!myselfRes.ok) {
@@ -2036,6 +2044,8 @@ async function startServer() {
             },
           },
         }),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15000),
       });
 
       if (!jiraRes.ok) {
@@ -2136,6 +2146,8 @@ async function startServer() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text }),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15000),
       });
 
       if (!slackRes.ok) {
@@ -2230,6 +2242,8 @@ async function startServer() {
           'Content-Type': 'application/x-www-form-urlencoded',
         },
         body: params.toString(),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15000),
       });
 
       const json = (await stripeRes.json().catch(() => ({}))) as {
@@ -2293,6 +2307,8 @@ async function startServer() {
           headers: {
             Authorization: `Bearer ${stripeDiag.key}`,
           },
+          redirect: 'manual',
+          signal: AbortSignal.timeout(15000),
         }
       );
 
@@ -2419,6 +2435,8 @@ async function startServer() {
         `https://api.stripe.com/v1/customers?email=${encodeURIComponent(email)}&limit=1`,
         {
           headers: { Authorization: `Bearer ${stripeDiag.key}` },
+          redirect: 'manual',
+          signal: AbortSignal.timeout(15000),
         }
       );
       const searchJson = (await searchRes.json().catch(() => ({}))) as {
@@ -2454,6 +2472,8 @@ async function startServer() {
           'Content-Type': 'application/x-www-form-urlencoded',
         },
         body: portalParams.toString(),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15000),
       });
 
       const portalJson = (await portalRes.json().catch(() => ({}))) as {
@@ -3231,15 +3251,25 @@ async function startServer() {
       ROOT_ADMIN_EMAIL;
 
     if (emailConfig && notifyRecipient) {
-      const safeEmail = escapeHtml(email);
-      const safeOrg = escapeHtml(organisation);
+      const stripHeaderControls = (value: string, replaceWith: string): string =>
+        Array.from(value, (ch) => {
+          const code = ch.charCodeAt(0);
+          return code < 32 || code === 127 ? replaceWith : ch;
+        })
+          .join('')
+          .replace(/\s+/g, replaceWith ? ' ' : '')
+          .trim();
+      const cleanHeaderOrg = stripHeaderControls(organisation, ' ').slice(0, 120);
+      const cleanHeaderEmail = stripHeaderControls(email, '').slice(0, 160);
+      const safeEmail = escapeHtml(cleanHeaderEmail);
+      const safeOrg = escapeHtml(cleanHeaderOrg);
       const safePlan = escapeHtml(plan);
       const safeBilling = escapeHtml(billing);
-      const subject = `LyndaPlus Compliance Demo Request — ${organisation}`;
+      const subject = `LyndaPlus Compliance Demo Request — ${cleanHeaderOrg}`;
       const text = [
         `New Compliance Demo request received:`,
-        `Organisation: ${organisation}`,
-        `Work email: ${email}`,
+        `Organisation: ${cleanHeaderOrg}`,
+        `Work email: ${cleanHeaderEmail}`,
         `Plan: ${plan} (${billing})`,
       ].join('\n');
       const html = `<p><strong>New Compliance Demo request received</strong></p><ul><li><strong>Organisation:</strong> ${safeOrg}</li><li><strong>Work email:</strong> ${safeEmail}</li><li><strong>Plan:</strong> ${safePlan} (${safeBilling})</li></ul>`;
@@ -3255,11 +3285,13 @@ async function startServer() {
             body: JSON.stringify({
               from: emailConfig.from,
               to: [notifyRecipient],
-              reply_to: email,
+              reply_to: cleanHeaderEmail,
               subject,
               html,
               text,
             }),
+            redirect: 'manual',
+            signal: AbortSignal.timeout(15000),
           });
           notified = resendRes.ok;
         } else {
@@ -3272,7 +3304,7 @@ async function startServer() {
           await transporter.sendMail({
             from: emailConfig.from,
             to: notifyRecipient,
-            replyTo: email,
+            replyTo: cleanHeaderEmail,
             subject,
             html,
             text,
@@ -3341,10 +3373,19 @@ async function startServer() {
           next();
           return;
         }
-        const safeCode = transformed.code.replace(
-          'transport.connect(createHMRHandler(handleMessage));',
-          '/* HMR WebSocket disabled */'
-        );
+        const safeCode = transformed.code
+          .replace(
+            'transport.connect(createHMRHandler(handleMessage));',
+            '/* HMR WebSocket disabled */'
+          )
+          .replace(
+            'else throw new SendBeforeConnectError("send was called before connect");',
+            'else return;'
+          )
+          .replace(
+            'else throw new SendBeforeConnectError("invoke was called before connect");',
+            'else return;'
+          );
         res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
         res.setHeader('Cache-Control', 'no-cache');
         res.send(safeCode);
@@ -3358,6 +3399,10 @@ async function startServer() {
     const proxyFirebaseAuth = async (req: Request, res: Response) => {
       try {
         const targetUrl = new URL(req.originalUrl, FIREBASE_AUTH_ORIGIN);
+        if (targetUrl.origin !== FIREBASE_AUTH_ORIGIN) {
+          res.status(400).json({ error: 'Invalid authentication proxy path.' });
+          return;
+        }
         const forwardHeaders: Record<string, string> = {};
         const passHeaders = ['accept', 'accept-language', 'content-type', 'cookie', 'user-agent'];
         for (const name of passHeaders) {
@@ -3373,7 +3418,18 @@ async function startServer() {
 
         let body: string | undefined;
         if (req.method !== 'GET' && req.method !== 'HEAD' && req.body !== undefined) {
-          body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
+          if (typeof req.body === 'string') {
+            body = req.body;
+          } else if (
+            typeof req.headers['content-type'] === 'string' &&
+            req.headers['content-type'].includes('application/x-www-form-urlencoded') &&
+            req.body &&
+            typeof req.body === 'object'
+          ) {
+            body = new URLSearchParams(req.body as Record<string, string>).toString();
+          } else if (Object.keys(req.body as Record<string, unknown>).length > 0) {
+            body = JSON.stringify(req.body);
+          }
         }
 
         const upstream = await fetch(targetUrl.toString(), {
@@ -3381,6 +3437,7 @@ async function startServer() {
           headers: forwardHeaders,
           body,
           redirect: 'manual',
+          signal: AbortSignal.timeout(15000),
         });
 
         res.status(upstream.status);

@@ -34,6 +34,43 @@ export function resolveAvatarUrl(rawUrl: string | undefined, personName?: string
 export type StudyStatus = 'Draft' | 'Live' | 'Completed';
 export type StudyMethod = 'Moderated Interview' | 'First-Click Test' | 'Five-Second Test' | 'Usability Study';
 
+export interface ClickTargetZone {
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface FiveSecondConfig {
+  collectImpressionWords: boolean;
+  recognitionQuestion?: string;
+  recognitionOptions?: string[];
+  correctOptionIndex?: number;
+}
+
+export interface UsabilityTaskItem {
+  id: string;
+  scenario: string;
+  expectedOutcome?: string;
+}
+
+export interface InterviewSection {
+  id: string;
+  phase: 'Warm-up' | 'Core Discovery' | 'Prototype Review' | 'Wrap-up';
+  title: string;
+  durationMinutes: number;
+  prompts: string[];
+}
+
+export interface UsabilityTaskResult {
+  taskId: string;
+  status: 'completed' | 'gave_up';
+  durationSec: number;
+  seq: number;
+  note?: string;
+}
+
 export interface Project {
   id: string;
   ownerId?: string;
@@ -52,6 +89,11 @@ export interface Project {
   stimulusImageUrl?: string;
   figmaUrl?: string;
   exposureSeconds?: number;
+  firstClickTarget?: ClickTargetZone;
+  fiveSecondConfig?: FiveSecondConfig;
+  usabilityTasks?: UsabilityTaskItem[];
+  interviewSections?: InterviewSection[];
+  allowAsyncIntake?: boolean;
 }
 
 export interface InsightItem {
@@ -177,6 +219,11 @@ export interface PublicStudyDoc {
   exposureSeconds: number;
   stimulusImageUrl?: string;
   figmaUrl?: string;
+  firstClickTarget?: ClickTargetZone;
+  fiveSecondConfig?: FiveSecondConfig;
+  usabilityTasks?: UsabilityTaskItem[];
+  interviewSections?: InterviewSection[];
+  allowAsyncIntake?: boolean;
 }
 
 export interface StudyResponse {
@@ -194,6 +241,12 @@ export interface StudyResponse {
   completionCode: string;
   piiRedactedCount: number;
   createdAtLabel: string;
+  firstClickMs?: number;
+  hitTargetZone?: boolean;
+  impressionWords?: string[];
+  recognitionChoiceIndex?: number;
+  recognitionCorrect?: boolean;
+  taskResults?: UsabilityTaskResult[];
 }
 
 export interface SessionChapter {
@@ -233,6 +286,23 @@ export const mockProjects: Project[] = [
     lastUpdated: '2 hours ago',
     objective: 'Identify drop-off points during workspace setup and team invite steps on iOS and Android.',
     primaryQuestion: 'Walk me through your first two minutes setting up a new workspace.',
+    usabilityTasks: [
+      {
+        id: 'task_1',
+        scenario: 'Create a new workspace and review the included team seat allowance.',
+        expectedOutcome: 'Participant locates the plan seat summary before inviting teammates.',
+      },
+      {
+        id: 'task_2',
+        scenario: 'Invite two colleagues with Editor permissions and confirm how their access is explained.',
+        expectedOutcome: 'Participant distinguishes Editor vs. Viewer permissions without hesitation.',
+      },
+      {
+        id: 'task_3',
+        scenario: 'Review your billing summary and locate where VAT or invoice details can be added.',
+        expectedOutcome: 'Participant finds invoice settings without backing out of checkout.',
+      },
+    ],
   },
   {
     id: '2',
@@ -247,6 +317,13 @@ export const mockProjects: Project[] = [
     lastUpdated: 'Yesterday',
     objective: 'Validate address lookup clarity and monthly vs. annual billing summary comprehension.',
     primaryQuestion: 'Where would you click first to verify your monthly total before confirming payment?',
+    firstClickTarget: {
+      label: 'Monthly Total & Pay CTA',
+      x: 56,
+      y: 62,
+      width: 34,
+      height: 22,
+    },
   },
   {
     id: '3',
@@ -261,20 +338,232 @@ export const mockProjects: Project[] = [
     lastUpdated: '5 hours ago',
     objective: 'Understand how research ops leads delegate editor vs. viewer seats across regions.',
     primaryQuestion: 'Tell me about the last time you onboarded a cross-functional stakeholder to a live study.',
+    allowAsyncIntake: false,
+    interviewSections: [
+      {
+        id: 'sec_1',
+        phase: 'Warm-up',
+        title: 'Team Structure & Research Cadence',
+        durationMinutes: 5,
+        prompts: [
+          'Tell me about the last time you onboarded a cross-functional stakeholder to a live study.',
+        ],
+      },
+      {
+        id: 'sec_2',
+        phase: 'Core Discovery',
+        title: 'Access Controls & Governance Friction',
+        durationMinutes: 20,
+        prompts: [
+          'How do you decide who gets edit rights versus view-only access on sensitive participant recordings?',
+          'What workarounds or spreadsheets do you rely on today to track workspace seats?',
+        ],
+      },
+      {
+        id: 'sec_3',
+        phase: 'Wrap-up',
+        title: 'Compliance Sign-Off Criteria',
+        durationMinutes: 5,
+        prompts: [
+          'What single change would make quarterly access audits faster for your security team?',
+        ],
+      },
+    ],
   },
   {
     id: '4',
     name: 'Pricing Page First-Impression Test',
     method: 'Five-Second Test',
-    status: 'Draft',
-    participants: 0,
+    status: 'Live',
+    participants: 18,
     targetParticipants: 50,
-    timeToInsight: '—',
-    neutralityScore: 89,
-    completionRate: 0,
-    lastUpdated: '3 days ago',
+    timeToInsight: '42 mins',
+    neutralityScore: 93,
+    completionRate: 88,
+    lastUpdated: '3 hours ago',
     objective: 'Measure immediate tier comprehension and seat-limit clarity after 5 seconds of exposure.',
-    primaryQuestion: 'What stood out most about the differences between the plans shown?',
+    primaryQuestion: 'Based on what you just saw, what is the main purpose of this screen?',
+    exposureSeconds: 5,
+    fiveSecondConfig: {
+      collectImpressionWords: true,
+      recognitionQuestion: 'Which billing frequency stood out as the primary option?',
+      recognitionOptions: ['Monthly pay-as-you-go', 'Annual workspace plan', 'Per-participant credits', 'Not sure'],
+      correctOptionIndex: 0,
+    },
+  },
+];
+
+export const mockStudyResponses: StudyResponse[] = [
+  {
+    id: 'demo_resp_usab_1',
+    studyId: '1',
+    ownerId: 'demo-user-123',
+    studyName: 'Mobile Onboarding Flow',
+    method: 'Usability Study',
+    source: 'prolific',
+    consentGiven: true,
+    responseText: 'Task 1 smooth; paused on Task 2 role permissions tooltip; completed Task 3.',
+    confidence: 5,
+    clickX: -1,
+    clickY: -1,
+    completionCode: 'LP-1-2026',
+    piiRedactedCount: 0,
+    createdAtLabel: '2 hours ago',
+    taskResults: [
+      { taskId: 'task_1', status: 'completed', durationSec: 28, seq: 6, note: 'Seat summary was easy to spot.' },
+      { taskId: 'task_2', status: 'completed', durationSec: 64, seq: 4, note: 'Editor vs Viewer differences felt hidden.' },
+      { taskId: 'task_3', status: 'completed', durationSec: 41, seq: 5, note: 'Found VAT option under billing footer.' },
+    ],
+  },
+  {
+    id: 'demo_resp_usab_2',
+    studyId: '1',
+    ownerId: 'demo-user-123',
+    studyName: 'Mobile Onboarding Flow',
+    method: 'Usability Study',
+    source: 'direct',
+    consentGiven: true,
+    responseText: 'Completed Task 1, gave up finding role limits on mobile width in Task 2.',
+    confidence: 4,
+    clickX: -1,
+    clickY: -1,
+    completionCode: 'LP-1-2026',
+    piiRedactedCount: 0,
+    createdAtLabel: '5 hours ago',
+    taskResults: [
+      { taskId: 'task_1', status: 'completed', durationSec: 34, seq: 6, note: 'Clear welcome flow.' },
+      { taskId: 'task_2', status: 'gave_up', durationSec: 92, seq: 2, note: 'Could not tell if viewers count toward paid seats.' },
+      { taskId: 'task_3', status: 'completed', durationSec: 48, seq: 5, note: 'Invoice total was transparent.' },
+    ],
+  },
+  {
+    id: 'demo_resp_fc_1',
+    studyId: '2',
+    ownerId: 'demo-user-123',
+    studyName: 'Checkout & Billing Redesign V2',
+    method: 'First-Click Test',
+    source: 'prolific',
+    consentGiven: true,
+    responseText: '[First-Click: 2.1s · 72%, 74%]\nClicked straight on the primary monthly total CTA.',
+    confidence: 5,
+    clickX: 72,
+    clickY: 74,
+    firstClickMs: 2100,
+    hitTargetZone: true,
+    completionCode: 'LP-2-2026',
+    piiRedactedCount: 0,
+    createdAtLabel: 'Yesterday',
+  },
+  {
+    id: 'demo_resp_fc_2',
+    studyId: '2',
+    ownerId: 'demo-user-123',
+    studyName: 'Checkout & Billing Redesign V2',
+    method: 'First-Click Test',
+    source: 'prolific',
+    consentGiven: true,
+    responseText: '[First-Click: 2.6s · 68%, 70%]\nThe highlighted price card immediately drew my attention.',
+    confidence: 5,
+    clickX: 68,
+    clickY: 70,
+    firstClickMs: 2600,
+    hitTargetZone: true,
+    completionCode: 'LP-2-2026',
+    piiRedactedCount: 0,
+    createdAtLabel: 'Yesterday',
+  },
+  {
+    id: 'demo_resp_fc_3',
+    studyId: '2',
+    ownerId: 'demo-user-123',
+    studyName: 'Checkout & Billing Redesign V2',
+    method: 'First-Click Test',
+    source: 'respondent',
+    consentGiven: true,
+    responseText: '[First-Click: 4.4s · 36%, 44%]\nExpected the postal address lookup to show tax updates first.',
+    confidence: 3,
+    clickX: 36,
+    clickY: 44,
+    firstClickMs: 4400,
+    hitTargetZone: false,
+    completionCode: 'LP-2-2026',
+    piiRedactedCount: 0,
+    createdAtLabel: 'Yesterday',
+  },
+  {
+    id: 'demo_resp_fc_4',
+    studyId: '2',
+    ownerId: 'demo-user-123',
+    studyName: 'Checkout & Billing Redesign V2',
+    method: 'First-Click Test',
+    source: 'direct',
+    consentGiven: true,
+    responseText: '[First-Click: 1.9s · 74%, 71%]\nClear summary next to the confirm button.',
+    confidence: 5,
+    clickX: 74,
+    clickY: 71,
+    firstClickMs: 1900,
+    hitTargetZone: true,
+    completionCode: 'LP-2-2026',
+    piiRedactedCount: 0,
+    createdAtLabel: '2 days ago',
+  },
+  {
+    id: 'demo_resp_5s_1',
+    studyId: '4',
+    ownerId: 'demo-user-123',
+    studyName: 'Pricing Page First-Impression Test',
+    method: 'Five-Second Test',
+    source: 'prolific',
+    consentGiven: true,
+    responseText: 'Looked like a transparent research checkout with clear monthly pricing and privacy assurances.',
+    confidence: 5,
+    clickX: -1,
+    clickY: -1,
+    impressionWords: ['Clean', 'Transparent', 'Trustworthy'],
+    recognitionChoiceIndex: 0,
+    recognitionCorrect: true,
+    completionCode: 'LP-4-2026',
+    piiRedactedCount: 0,
+    createdAtLabel: '2 hours ago',
+  },
+  {
+    id: 'demo_resp_5s_2',
+    studyId: '4',
+    ownerId: 'demo-user-123',
+    studyName: 'Pricing Page First-Impression Test',
+    method: 'Five-Second Test',
+    source: 'prolific',
+    consentGiven: true,
+    responseText: 'Saw monthly billing tiers and a security badge, though seat limits took a moment to spot.',
+    confidence: 4,
+    clickX: -1,
+    clickY: -1,
+    impressionWords: ['Transparent', 'Modern', 'Dense'],
+    recognitionChoiceIndex: 0,
+    recognitionCorrect: true,
+    completionCode: 'LP-4-2026',
+    piiRedactedCount: 0,
+    createdAtLabel: '3 hours ago',
+  },
+  {
+    id: 'demo_resp_5s_3',
+    studyId: '4',
+    ownerId: 'demo-user-123',
+    studyName: 'Pricing Page First-Impression Test',
+    method: 'Five-Second Test',
+    source: 'direct',
+    consentGiven: true,
+    responseText: 'Clean layout for SaaS pricing; noticed the CTA button first and annual vs monthly toggle.',
+    confidence: 4,
+    clickX: -1,
+    clickY: -1,
+    impressionWords: ['Clean', 'Professional', 'Trustworthy'],
+    recognitionChoiceIndex: 1,
+    recognitionCorrect: false,
+    completionCode: 'LP-4-2026',
+    piiRedactedCount: 0,
+    createdAtLabel: '4 hours ago',
   },
 ];
 

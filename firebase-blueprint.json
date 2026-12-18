@@ -86,6 +86,26 @@
           "type": "number",
           "description": "Optional Five-Second Test exposure duration in seconds (1-60)."
         },
+        "firstClickTarget": {
+          "type": "object",
+          "description": "Optional First-Click Test expected target zone (label, x, y, width, height percentages)."
+        },
+        "fiveSecondConfig": {
+          "type": "object",
+          "description": "Optional Five-Second Test recall configuration (collectImpressionWords, recognitionQuestion, recognitionOptions, correctOptionIndex)."
+        },
+        "usabilityTasks": {
+          "type": "array",
+          "description": "Optional ordered list of up to 10 structured Usability Study task scenarios (id, scenario, expectedOutcome)."
+        },
+        "interviewSections": {
+          "type": "array",
+          "description": "Optional ordered list of up to 8 timeboxed Moderated Interview discussion phases (id, phase, title, durationMinutes, prompts)."
+        },
+        "allowAsyncIntake": {
+          "type": "boolean",
+          "description": "Whether Moderated Interview allows optional asynchronous written pre-intake responses."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -445,7 +465,8 @@
         },
         "webViewLink": {
           "type": "string",
-          "maxLength": 500
+          "maxLength": 500,
+          "description": "Optional HTTPS Google Drive webViewLink (empty string or https:// URL)."
         },
         "createdAt": {
           "type": "string",
@@ -617,6 +638,26 @@
           "type": "string",
           "maxLength": 1024
         },
+        "firstClickTarget": {
+          "type": "object",
+          "description": "Always null on publicStudies so expected click coordinates stay private in projects/{id}."
+        },
+        "fiveSecondConfig": {
+          "type": "object",
+          "description": "Optional Five-Second Test recall configuration with correctOptionIndex masked as -1."
+        },
+        "usabilityTasks": {
+          "type": "array",
+          "description": "Optional ordered list of up to 10 structured Usability Study task scenarios."
+        },
+        "interviewSections": {
+          "type": "array",
+          "description": "Optional ordered list of up to 8 timeboxed Moderated Interview agenda phases."
+        },
+        "allowAsyncIntake": {
+          "type": "boolean",
+          "description": "Whether Moderated Interview allows optional asynchronous written pre-intake responses."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"
@@ -690,6 +731,30 @@
         },
         "piiRedactedCount": {
           "type": "number"
+        },
+        "firstClickMs": {
+          "type": "number",
+          "description": "Optional time-to-first-click in milliseconds (0-600000)."
+        },
+        "hitTargetZone": {
+          "type": "boolean",
+          "description": "Optional boolean indicating whether click landed in target zone."
+        },
+        "impressionWords": {
+          "type": "array",
+          "description": "Optional list of up to 5 Five-Second Test impression words (each <= 40 chars)."
+        },
+        "recognitionChoiceIndex": {
+          "type": "number",
+          "description": "Optional selected Five-Second Test multiple-choice option index (-1 to 4)."
+        },
+        "recognitionCorrect": {
+          "type": "boolean",
+          "description": "Optional recognition MCQ correctness flag."
+        },
+        "taskResults": {
+          "type": "array",
+          "description": "Optional list of up to 10 per-task Usability Study results (taskId, status, durationSec, seq, note)."
         },
         "createdAt": {
           "type": "string",

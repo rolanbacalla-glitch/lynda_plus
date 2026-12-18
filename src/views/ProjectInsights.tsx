@@ -1,12 +1,11 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Bot,
   Check,
   CheckSquare,
   Copy,
-  Crosshair,
   Download,
   ExternalLink,
   FileAudio,
@@ -34,6 +33,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useSyntheticLab } from '../hooks/useSyntheticLab';
 import MediaUploadModal from '../components/MediaUploadModal';
 import { SyntheticDryRunStudio } from '../components/SyntheticDryRunStudio';
+import { MethodAnalyticsPanel } from '../components/MethodAnalyticsPanel';
 import { exportStudyBriefToDrive } from '../services/googleDriveService';
 import {
   exportInsightToJira,
@@ -91,12 +91,6 @@ const VIDEO_CHAPTERS = [
     quote:
       '“I wanted to invite our PM as a viewer, but I had to hover over a tiny icon to confirm they couldn’t edit scripts.”',
   },
-];
-
-const CLICK_HOTSPOTS = [
-  { id: 'h1', x: 61, y: 60, pct: '54%', label: 'Confirm & Pay CTA' },
-  { id: 'h2', x: 39, y: 52, pct: '29%', label: 'Address Lookup Input' },
-  { id: 'h3', x: 61, y: 42, pct: '17%', label: 'Order Summary Total' },
 ];
 
 interface TimelineMarker {
@@ -174,6 +168,7 @@ const SEGMENT_SPLITS = [
 
 const ProjectInsights: React.FC = () => {
   const { projectId } = useParams();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const {
     projects,
@@ -184,6 +179,7 @@ const ProjectInsights: React.FC = () => {
     addInsight,
     promoteInsightToTask,
     updateProjectStimulus,
+    updateProjectMethodConfig,
     updateProjectQuestions,
     logDriveExport,
   } = useResearch();
@@ -220,7 +216,6 @@ const ProjectInsights: React.FC = () => {
   const [questionError, setQuestionError] = useState<string | null>(null);
   const figmaPrototypeUrl = figmaDraft ?? project?.figmaUrl ?? '';
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [showHotspots, setShowHotspots] = useState(true);
   const [selectedTimelineId, setSelectedTimelineId] = useState<string>(UNIFIED_TIMELINE_MARKERS[0].id);
   const [showNewForm, setShowNewForm] = useState(false);
   const [showUploadModal, setShowUploadModal] = useState(false);
@@ -293,11 +288,6 @@ const ProjectInsights: React.FC = () => {
   const projectResponses = useMemo(
     () => (project ? studyResponses.filter((r) => r.studyId === project.id) : []),
     [studyResponses, project]
-  );
-
-  const liveClickPins = useMemo(
-    () => projectResponses.filter((r) => r.clickX >= 0 && r.clickY >= 0),
-    [projectResponses]
   );
 
   const allProjectInsights = useMemo(
@@ -688,6 +678,14 @@ const ProjectInsights: React.FC = () => {
           </div>
         </form>
       )}
+
+      {/* Method-Specific Analytics & Protocol Panel */}
+      <MethodAnalyticsPanel
+        project={project}
+        responses={projectResponses}
+        onUpdateMethodConfig={(patch) => updateProjectMethodConfig(project.id, patch)}
+        onOpenLiveSession={() => navigate(`/dashboard/projects/${project.id}/session`)}
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Main Column: Findings + Highlight Reel */}
@@ -1645,161 +1643,103 @@ const ProjectInsights: React.FC = () => {
             })()}
           </section>
 
-          {/* Interactive Click Density Layer */}
-          <section className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-[var(--sys-on-surface)]">
-                First-Click Density
-              </h2>
-              <div className="flex items-center gap-3">
-                <input
-                  ref={stimulusFileInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = '';
-                    if (!file || !project) return;
-                    setUploadingStimulusImage(true);
-                    setStimulusUploadError(null);
-                    setStimulusUploadNotice(null);
-                    try {
-                      const compressed = await compressImageFileToStimulusDataUrl(file);
-                      await updateProjectStimulus(project.id, {
-                        stimulusImageUrl: compressed.dataUrl,
-                      });
-                      setStimulusUploadNotice(
-                        `Uploaded “${file.name}” (${compressed.approxKb} KB) and synced to this study.`
-                      );
-                    } catch (err) {
-                      setStimulusUploadError(
-                        err instanceof Error ? err.message : 'Unable to upload screenshot image.'
-                      );
-                    } finally {
-                      setUploadingStimulusImage(false);
-                    }
-                  }}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  disabled={uploadingStimulusImage}
-                  onClick={() => stimulusFileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer disabled:opacity-50"
-                >
-                  {uploadingStimulusImage ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <ImagePlus className="w-3.5 h-3.5" />
-                  )}
-                  <span>{uploadingStimulusImage ? 'Uploading…' : 'Upload Image'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowHotspots((v) => !v)}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
-                >
-                  <Crosshair className="w-3.5 h-3.5" />
-                  <span>{showHotspots ? 'Hide Markers' : 'Show Markers'}</span>
-                </button>
+          {/* Visual Stimulus Attachment (hidden on Moderated Interview; First-Click heatmap lives in MethodAnalyticsPanel above) */}
+          {project.method !== 'Moderated Interview' && (
+            <section className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-[var(--sys-on-surface)]">
+                  {project.method === 'Five-Second Test'
+                    ? `Test Stimulus (${project.exposureSeconds ?? 5}s reveal)`
+                    : 'Study Visual Stimulus'}
+                </h2>
+                <div className="flex items-center gap-3">
+                  <input
+                    ref={stimulusFileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file || !project) return;
+                      setUploadingStimulusImage(true);
+                      setStimulusUploadError(null);
+                      setStimulusUploadNotice(null);
+                      try {
+                        const compressed = await compressImageFileToStimulusDataUrl(file);
+                        await updateProjectStimulus(project.id, {
+                          stimulusImageUrl: compressed.dataUrl,
+                        });
+                        setStimulusUploadNotice(
+                          `Uploaded “${file.name}” (${compressed.approxKb} KB) and synced to this study.`
+                        );
+                      } catch (err) {
+                        setStimulusUploadError(
+                          err instanceof Error ? err.message : 'Unable to upload screenshot image.'
+                        );
+                      } finally {
+                        setUploadingStimulusImage(false);
+                      }
+                    }}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingStimulusImage}
+                    onClick={() => stimulusFileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer disabled:opacity-50"
+                  >
+                    {uploadingStimulusImage ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <ImagePlus className="w-3.5 h-3.5" />
+                    )}
+                    <span>{uploadingStimulusImage ? 'Uploading…' : 'Replace Image'}</span>
+                  </button>
+                </div>
               </div>
-            </div>
 
-            {stimulusUploadNotice && (
-              <p
-                className="text-xs px-2.5 py-1.5 rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)]"
-                style={{ backgroundColor: 'var(--sys-success-bg)', color: 'var(--sys-success-fg)' }}
-              >
-                {stimulusUploadNotice}
-              </p>
-            )}
-            {stimulusUploadError && (
-              <p
-                role="alert"
-                className="text-xs px-2.5 py-1.5 rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)]"
-                style={{ backgroundColor: 'var(--sys-danger-bg)', color: 'var(--sys-danger-fg)' }}
-              >
-                {stimulusUploadError}
-              </p>
-            )}
+              {stimulusUploadNotice && (
+                <p
+                  className="text-xs px-2.5 py-1.5 rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)]"
+                  style={{ backgroundColor: 'var(--sys-success-bg)', color: 'var(--sys-success-fg)' }}
+                >
+                  {stimulusUploadNotice}
+                </p>
+              )}
+              {stimulusUploadError && (
+                <p
+                  role="alert"
+                  className="text-xs px-2.5 py-1.5 rounded-[var(--sys-radius-xs)] border border-[var(--sys-outline-variant)]"
+                  style={{ backgroundColor: 'var(--sys-danger-bg)', color: 'var(--sys-danger-fg)' }}
+                >
+                  {stimulusUploadError}
+                </p>
+              )}
 
-            <div className="relative rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] aspect-[16/10] bg-[var(--sys-surface-low)]">
-              <img
-                src={
-                  (project.stimulusImageUrl &&
-                  (isSafeStimulusImageUrl(project.stimulusImageUrl) ||
-                    project.stimulusImageUrl.startsWith('blob:'))
-                    ? project.stimulusImageUrl
-                    : undefined) || ASSETS.checkoutUi
-                }
-                alt="Study prototype click-density map"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-contain"
-              />
-              {showHotspots &&
-                (liveClickPins.length > 0
-                  ? liveClickPins.map((pin, idx) => (
-                      <div
-                        key={pin.id}
-                        style={{ left: `${pin.clickX}%`, top: `${pin.clickY}%` }}
-                        title={`${pin.source}: (${pin.clickX}%, ${pin.clickY}%)`}
-                        className="absolute -translate-x-1/2 -translate-y-1/2 px-2 py-0.5 rounded-[var(--sys-radius-xs)] bg-[var(--sys-primary)] text-[var(--sys-on-primary)] font-mono text-[11px] font-bold shadow-md tabular-nums"
-                      >
-                        #{idx + 1}
-                      </div>
-                    ))
-                  : isDemoMode && project.id === '2'
-                  ? CLICK_HOTSPOTS.map((spot) => (
-                      <div
-                        key={spot.id}
-                        style={{ left: `${spot.x}%`, top: `${spot.y}%` }}
-                        title={`${spot.label}: ${spot.pct}`}
-                        className="absolute -translate-x-1/2 -translate-y-1/2 px-2 py-0.5 rounded-[var(--sys-radius-xs)] bg-[var(--sys-primary)] text-[var(--sys-on-primary)] font-mono text-[11px] font-bold shadow-md tabular-nums"
-                      >
-                        {spot.pct}
-                      </div>
-                    ))
-                  : null)}
-            </div>
+              <div className="relative rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] aspect-[16/10] bg-[var(--sys-surface-low)]">
+                <img
+                  src={
+                    (project.stimulusImageUrl &&
+                    (isSafeStimulusImageUrl(project.stimulusImageUrl) ||
+                      project.stimulusImageUrl.startsWith('blob:'))
+                      ? project.stimulusImageUrl
+                      : undefined) || ASSETS.checkoutUi
+                  }
+                  alt="Study visual stimulus"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-contain"
+                />
+              </div>
 
-            {liveClickPins.length > 0 ? (
-              <ul className="space-y-2 text-xs tabular-nums">
-                {liveClickPins.slice(0, 6).map((pin, idx) => (
-                  <li
-                    key={pin.id}
-                    className="flex items-center justify-between py-1.5 border-b border-[var(--sys-outline-variant)] last:border-b-0"
-                  >
-                    <span className="text-[var(--sys-on-surface-secondary)]">
-                      Participant #{idx + 1} ({pin.source})
-                    </span>
-                    <span className="font-mono font-semibold text-[var(--sys-on-surface)]">
-                      {pin.clickX}%, {pin.clickY}%
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : isDemoMode && project.id === '2' ? (
-              <ul className="space-y-2 text-xs tabular-nums">
-                {CLICK_HOTSPOTS.map((spot) => (
-                  <li
-                    key={spot.id}
-                    className="flex items-center justify-between py-1.5 border-b border-[var(--sys-outline-variant)] last:border-b-0"
-                  >
-                    <span className="text-[var(--sys-on-surface-secondary)]">{spot.label}</span>
-                    <span className="font-mono font-semibold text-[var(--sys-on-surface)]">
-                      {spot.pct}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
               <p className="text-xs text-[var(--sys-on-surface-tertiary)] leading-relaxed">
                 {project.method === 'First-Click Test'
-                  ? `No live clicks recorded yet. Share /s/${project.id} to capture real participant click pins and time-to-first-click.`
-                  : `Showing attached visual stimulus for this ${project.method}. Live click pins appear automatically if participants submit First-Click coordinates.`}
+                  ? 'Upload a new screen anytime to update the click heatmap and participant runner.'
+                  : project.method === 'Five-Second Test'
+                    ? `Participants view this screen for ${project.exposureSeconds ?? 5} seconds before answering unaided recall questions.`
+                    : 'Fallback screen shown to participants if no interactive Figma prototype embed is attached.'}
               </p>
-            )}
-          </section>
+            </section>
+          )}
 
           {/* Figma Prototype Link & Frame Importer */}
           <section className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 space-y-3">

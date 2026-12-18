@@ -181,8 +181,38 @@ const AgenticSession: React.FC = () => {
     return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
   }, []);
 
+  const structuredSections = useMemo(() => {
+    if (!project?.interviewSections || project.interviewSections.length === 0) return [];
+    let runningIdx = 0;
+    return project.interviewSections.map((section) => {
+      const prompts = section.prompts
+        .map((p) => p.trim())
+        .filter(Boolean)
+        .map((text) => {
+          const flatIndex = runningIdx;
+          runningIdx += 1;
+          return { flatIndex, text };
+        });
+      return {
+        ...section,
+        indexedPrompts: prompts,
+      };
+    });
+  }, [project]);
+
+  const totalGuideMinutes = useMemo(
+    () => structuredSections.reduce((sum, s) => sum + s.durationMinutes, 0),
+    [structuredSections]
+  );
+
   const discussionGuide = useMemo(() => {
     if (!project) return [];
+    if (structuredSections.length > 0) {
+      const fromSections = structuredSections.flatMap((s) =>
+        s.indexedPrompts.map((p) => p.text)
+      );
+      if (fromSections.length > 0) return fromSections;
+    }
     const list =
       project.questions && project.questions.length > 0
         ? project.questions.map((q) => q.trim()).filter(Boolean)
@@ -190,7 +220,7 @@ const AgenticSession: React.FC = () => {
         ? [project.primaryQuestion.trim()]
         : [];
     return list;
-  }, [project]);
+  }, [project, structuredSections]);
 
   const methodProbes = useMemo(() => {
     if (!project) return SUGGESTED_FOLLOWUPS;
@@ -669,59 +699,139 @@ const AgenticSession: React.FC = () => {
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-[var(--sys-on-surface)] inline-flex items-center gap-2">
                   <ListChecks className="w-4 h-4 text-[var(--sys-primary)]" />
-                  <span>Discussion Guide</span>
+                  <span>
+                    {structuredSections.length > 0 ? 'Timeboxed Discussion Guide' : 'Discussion Guide'}
+                  </span>
                 </h3>
                 <span className="text-[11px] font-mono font-semibold text-[var(--sys-on-surface-tertiary)] tabular-nums">
                   {Object.values(askedGuideIndices).filter(Boolean).length}/{discussionGuide.length} asked
+                  {totalGuideMinutes > 0 ? ` · ${totalGuideMinutes}m` : ''}
                 </span>
               </div>
-              <ol className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                {discussionGuide.map((qText, idx) => {
-                  const isAsked = Boolean(askedGuideIndices[idx]);
-                  return (
-                    <li
-                      key={idx}
-                      className={`p-2.5 rounded-[var(--sys-radius-sm)] border text-xs space-y-2 transition-colors ${
-                        isAsked
-                          ? 'bg-[var(--sys-surface-low)] border-[var(--sys-outline-variant)] opacity-75'
-                          : 'bg-[var(--sys-surface-lowest)] border-[var(--sys-outline-variant)]'
-                      }`}
-                    >
-                      <div className="flex items-start gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setAskedGuideIndices((prev) => ({ ...prev, [idx]: !prev[idx] }))
-                          }
-                          aria-label={isAsked ? `Mark Q${idx + 1} unasked` : `Mark Q${idx + 1} asked`}
-                          className={`mt-0.5 w-4 h-4 rounded-[3px] border flex items-center justify-center shrink-0 cursor-pointer ${
-                            isAsked
-                              ? 'bg-[var(--sys-primary)] border-[var(--sys-primary)] text-white'
-                              : 'border-[var(--sys-outline)] bg-transparent'
-                          }`}
-                        >
-                          {isAsked && <Check className="w-3 h-3" />}
-                        </button>
-                        <p className={`flex-1 leading-relaxed ${isAsked ? 'line-through text-[var(--sys-on-surface-tertiary)]' : 'text-[var(--sys-on-surface)]'}`}>
-                          <span className="font-mono font-semibold text-[var(--sys-primary)] mr-1">
-                            Q{idx + 1}.
-                          </span>
-                          {qText}
-                        </p>
+              {structuredSections.length > 0 ? (
+                <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
+                  {structuredSections.map((section) => (
+                    <div key={section.id} className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px] px-1">
+                        <span className="font-semibold text-[var(--sys-on-surface)] truncate">
+                          {section.phase} — {section.title}
+                        </span>
+                        <span className="font-mono text-[var(--sys-primary)] shrink-0 tabular-nums">
+                          {section.durationMinutes} min
+                        </span>
                       </div>
-                      <div className="flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() => handleAskGuideQuestion(idx, qText)}
-                          className="text-[11px] font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
-                        >
-                          {isAsked ? 'Ask again' : 'Ask & log in transcript'}
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
+                      <ol className="space-y-1.5">
+                        {section.indexedPrompts.map(({ flatIndex, text }) => {
+                          const isAsked = Boolean(askedGuideIndices[flatIndex]);
+                          return (
+                            <li
+                              key={`${section.id}-${flatIndex}`}
+                              className={`p-2.5 rounded-[var(--sys-radius-sm)] border text-xs space-y-2 transition-colors ${
+                                isAsked
+                                  ? 'bg-[var(--sys-surface-low)] border-[var(--sys-outline-variant)] opacity-75'
+                                  : 'bg-[var(--sys-surface-lowest)] border-[var(--sys-outline-variant)]'
+                              }`}
+                            >
+                              <div className="flex items-start gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setAskedGuideIndices((prev) => ({
+                                      ...prev,
+                                      [flatIndex]: !prev[flatIndex],
+                                    }))
+                                  }
+                                  aria-label={
+                                    isAsked
+                                      ? `Mark Q${flatIndex + 1} unasked`
+                                      : `Mark Q${flatIndex + 1} asked`
+                                  }
+                                  className={`mt-0.5 w-4 h-4 rounded-[3px] border flex items-center justify-center shrink-0 cursor-pointer ${
+                                    isAsked
+                                      ? 'bg-[var(--sys-primary)] border-[var(--sys-primary)] text-white'
+                                      : 'border-[var(--sys-outline)] bg-transparent'
+                                  }`}
+                                >
+                                  {isAsked && <Check className="w-3 h-3" />}
+                                </button>
+                                <p
+                                  className={`flex-1 leading-relaxed ${
+                                    isAsked
+                                      ? 'line-through text-[var(--sys-on-surface-tertiary)]'
+                                      : 'text-[var(--sys-on-surface)]'
+                                  }`}
+                                >
+                                  <span className="font-mono font-semibold text-[var(--sys-primary)] mr-1">
+                                    Q{flatIndex + 1}.
+                                  </span>
+                                  {text}
+                                </p>
+                              </div>
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => handleAskGuideQuestion(flatIndex, text)}
+                                  className="text-[11px] font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
+                                >
+                                  {isAsked ? 'Ask again' : 'Ask & log in transcript'}
+                                </button>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <ol className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                  {discussionGuide.map((qText, idx) => {
+                    const isAsked = Boolean(askedGuideIndices[idx]);
+                    return (
+                      <li
+                        key={idx}
+                        className={`p-2.5 rounded-[var(--sys-radius-sm)] border text-xs space-y-2 transition-colors ${
+                          isAsked
+                            ? 'bg-[var(--sys-surface-low)] border-[var(--sys-outline-variant)] opacity-75'
+                            : 'bg-[var(--sys-surface-lowest)] border-[var(--sys-outline-variant)]'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAskedGuideIndices((prev) => ({ ...prev, [idx]: !prev[idx] }))
+                            }
+                            aria-label={isAsked ? `Mark Q${idx + 1} unasked` : `Mark Q${idx + 1} asked`}
+                            className={`mt-0.5 w-4 h-4 rounded-[3px] border flex items-center justify-center shrink-0 cursor-pointer ${
+                              isAsked
+                                ? 'bg-[var(--sys-primary)] border-[var(--sys-primary)] text-white'
+                                : 'border-[var(--sys-outline)] bg-transparent'
+                            }`}
+                          >
+                            {isAsked && <Check className="w-3 h-3" />}
+                          </button>
+                          <p className={`flex-1 leading-relaxed ${isAsked ? 'line-through text-[var(--sys-on-surface-tertiary)]' : 'text-[var(--sys-on-surface)]'}`}>
+                            <span className="font-mono font-semibold text-[var(--sys-primary)] mr-1">
+                              Q{idx + 1}.
+                            </span>
+                            {qText}
+                          </p>
+                        </div>
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => handleAskGuideQuestion(idx, qText)}
+                            className="text-[11px] font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
+                          >
+                            {isAsked ? 'Ask again' : 'Ask & log in transcript'}
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
             </section>
           )}
 

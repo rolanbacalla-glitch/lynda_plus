@@ -282,6 +282,19 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
     }
   };
 
+  const isAllowedStripeRedirect = (rawUrl: string): boolean => {
+    try {
+      const parsed = new URL(rawUrl);
+      const host = parsed.hostname.toLowerCase();
+      return (
+        parsed.protocol === 'https:' &&
+        (host === 'checkout.stripe.com' || host === 'billing.stripe.com')
+      );
+    } catch {
+      return false;
+    }
+  };
+
   const handleSelectPack = async (packId: string, amount: number) => {
     if (isDemoMode) {
       setErrorMessage(
@@ -300,6 +313,9 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
     try {
       const result = await createCheckoutSession(packId, userEmail);
       if (result.mode === 'live' && result.url) {
+        if (!isAllowedStripeRedirect(result.url)) {
+          throw new Error('Checkout redirect URL did not match Stripe Checkout.');
+        }
         setStatusMessage(result.message);
         window.location.assign(result.url);
         return;
@@ -337,6 +353,9 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
     try {
       const result = await openBillingPortal(userEmail);
       if (result.mode === 'live' && result.url) {
+        if (!isAllowedStripeRedirect(result.url)) {
+          throw new Error('Billing portal redirect URL did not match Stripe Billing.');
+        }
         setStatusMessage(result.message);
         window.location.assign(result.url);
         return;

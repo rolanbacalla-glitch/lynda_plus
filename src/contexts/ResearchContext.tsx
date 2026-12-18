@@ -30,6 +30,7 @@ import {
   mockTasks,
   mockInboxMessages,
   mockCampaigns,
+  mockStudyResponses,
   ASSETS,
   resolveAvatarUrl,
   type Project,
@@ -44,7 +45,19 @@ import {
   type SessionAnalysis,
   type SessionChapter,
   type ThemeMetric,
+  type ClickTargetZone,
+  type FiveSecondConfig,
+  type UsabilityTaskItem,
+  type InterviewSection,
 } from '../data/mockData';
+import {
+  sanitizeClickTargetZone,
+  sanitizeFiveSecondConfig,
+  sanitizeUsabilityTasks,
+  sanitizeInterviewSections,
+  sanitizeTaskResults,
+  sanitizeImpressionWords,
+} from '../utils/methodConfigUtils';
 
 export interface DriveAuditRecord {
   id: string;
@@ -127,6 +140,16 @@ interface ResearchContextValue {
   updateProjectStimulus: (
     projectId: string,
     patch: { stimulusImageUrl?: string; figmaUrl?: string; exposureSeconds?: number }
+  ) => Promise<void>;
+  updateProjectMethodConfig: (
+    projectId: string,
+    patch: {
+      firstClickTarget?: ClickTargetZone | null;
+      fiveSecondConfig?: FiveSecondConfig | null;
+      usabilityTasks?: UsabilityTaskItem[];
+      interviewSections?: InterviewSection[];
+      allowAsyncIntake?: boolean;
+    }
   ) => Promise<void>;
   updateProjectQuestions: (projectId: string, questions: string[]) => Promise<void>;
   deleteProject: (projectId: string) => void;
@@ -222,7 +245,7 @@ const DEFAULT_STATE: StoredState = {
   inbox: mockInboxMessages,
   campaigns: mockCampaigns,
   driveExports: [],
-  studyResponses: [],
+  studyResponses: mockStudyResponses,
   sessionAnalyses: [],
   workspaceSettings: DEFAULT_WORKSPACE_SETTINGS,
   adminAccounts: [],
@@ -250,7 +273,11 @@ function cloneDefaultState(): StoredState {
     inbox: mockInboxMessages.map((m) => ({ ...m, messages: m.messages.map((item) => ({ ...item })) })),
     campaigns: mockCampaigns.map((c) => ({ ...c })),
     driveExports: [],
-    studyResponses: [],
+    studyResponses: mockStudyResponses.map((r) => ({
+      ...r,
+      impressionWords: r.impressionWords ? [...r.impressionWords] : undefined,
+      taskResults: r.taskResults ? r.taskResults.map((t) => ({ ...t })) : undefined,
+    })),
     sessionAnalyses: [],
     workspaceSettings: { ...DEFAULT_WORKSPACE_SETTINGS },
     adminAccounts: [],
@@ -291,7 +318,10 @@ function loadLocalState(): StoredState {
       inbox,
       campaigns: parsed.campaigns?.length ? parsed.campaigns : defaults.campaigns,
       driveExports: Array.isArray(parsed.driveExports) ? parsed.driveExports : [],
-      studyResponses: Array.isArray(parsed.studyResponses) ? parsed.studyResponses : [],
+      studyResponses:
+        Array.isArray(parsed.studyResponses) && parsed.studyResponses.length > 0
+          ? parsed.studyResponses
+          : defaults.studyResponses,
       sessionAnalyses: Array.isArray(parsed.sessionAnalyses) ? parsed.sessionAnalyses : [],
       workspaceSettings: parsed.workspaceSettings
         ? { ...DEFAULT_WORKSPACE_SETTINGS, ...parsed.workspaceSettings }
@@ -570,6 +600,12 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 typeof data.exposureSeconds === 'number'
                   ? Math.min(60, Math.max(1, Math.round(data.exposureSeconds)))
                   : undefined,
+              firstClickTarget: sanitizeClickTargetZone(data.firstClickTarget),
+              fiveSecondConfig: sanitizeFiveSecondConfig(data.fiveSecondConfig),
+              usabilityTasks: sanitizeUsabilityTasks(data.usabilityTasks),
+              interviewSections: sanitizeInterviewSections(data.interviewSections),
+              allowAsyncIntake:
+                typeof data.allowAsyncIntake === 'boolean' ? data.allowAsyncIntake : undefined,
             };
           });
           setCloudError(null);
@@ -754,6 +790,21 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               confidence: Number(data.confidence || 4),
               clickX: typeof data.clickX === 'number' ? data.clickX : -1,
               clickY: typeof data.clickY === 'number' ? data.clickY : -1,
+              firstClickMs:
+                typeof data.firstClickMs === 'number' && Number.isFinite(data.firstClickMs)
+                  ? Math.max(0, Math.round(data.firstClickMs))
+                  : undefined,
+              hitTargetZone:
+                typeof data.hitTargetZone === 'boolean' ? data.hitTargetZone : undefined,
+              impressionWords: sanitizeImpressionWords(data.impressionWords),
+              recognitionChoiceIndex:
+                typeof data.recognitionChoiceIndex === 'number' &&
+                Number.isFinite(data.recognitionChoiceIndex)
+                  ? Math.round(data.recognitionChoiceIndex)
+                  : undefined,
+              recognitionCorrect:
+                typeof data.recognitionCorrect === 'boolean' ? data.recognitionCorrect : undefined,
+              taskResults: sanitizeTaskResults(data.taskResults),
               completionCode: String(data.completionCode || ''),
               piiRedactedCount: Number(data.piiRedactedCount || 0),
               createdAtLabel: label,
@@ -1044,6 +1095,15 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
     const safeQuestions = sanitizeQuestionsList(project.questions, project.primaryQuestion);
     const safePrimary = safeQuestions[0] || clampStr(project.primaryQuestion, 1000);
+    const rawFiveSecondConfig = sanitizeFiveSecondConfig(project.fiveSecondConfig);
+    // Strip researcher answer keys (firstClickTarget coordinates and MCQ correctOptionIndex)
+    // from public participant documents so expected answers stay private inside projects/{id}.
+    const publicFiveSecondConfig = rawFiveSecondConfig
+      ? { ...rawFiveSecondConfig, correctOptionIndex: -1 }
+      : null;
+    const safeUsabilityTasks = sanitizeUsabilityTasks(project.usabilityTasks) ?? [];
+    const safeInterviewSections = sanitizeInterviewSections(project.interviewSections) ?? [];
+    const safeAllowAsyncIntake = Boolean(project.allowAsyncIntake);
     try {
       await setDoc(doc(db, 'publicStudies', project.id), {
         ownerId,
@@ -1058,6 +1118,11 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         exposureSeconds: safeExposure,
         stimulusImageUrl: safeStimulus,
         figmaUrl: safeFigma,
+        firstClickTarget: null,
+        fiveSecondConfig: publicFiveSecondConfig,
+        usabilityTasks: safeUsabilityTasks,
+        interviewSections: safeInterviewSections,
+        allowAsyncIntake: safeAllowAsyncIntake,
         updatedAt: serverTimestamp(),
       });
     } catch (err) {
@@ -1079,6 +1144,12 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       : '';
     const safeQuestions = sanitizeQuestionsList(project.questions, project.primaryQuestion);
     const safePrimary = safeQuestions[0] || clampStr(project.primaryQuestion, 1000);
+    const safeFirstClickTarget = sanitizeClickTargetZone(project.firstClickTarget);
+    const safeFiveSecondConfig = sanitizeFiveSecondConfig(project.fiveSecondConfig);
+    const safeUsabilityTasks = sanitizeUsabilityTasks(project.usabilityTasks);
+    const safeInterviewSections = sanitizeInterviewSections(project.interviewSections);
+    const safeAllowAsyncIntake =
+      typeof project.allowAsyncIntake === 'boolean' ? project.allowAsyncIntake : false;
 
     const created: Project = {
       ...project,
@@ -1091,6 +1162,11 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         : project.stimulusImageUrl || undefined,
       figmaUrl: cloudFigma || undefined,
       exposureSeconds: safeExposure,
+      firstClickTarget: safeFirstClickTarget,
+      fiveSecondConfig: safeFiveSecondConfig,
+      usabilityTasks: safeUsabilityTasks,
+      interviewSections: safeInterviewSections,
+      allowAsyncIntake: safeAllowAsyncIntake,
       lastUpdated: 'Just now',
     };
 
@@ -1115,6 +1191,11 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           stimulusImageUrl: cloudStimulus,
           figmaUrl: cloudFigma,
           exposureSeconds: safeExposure,
+          firstClickTarget: safeFirstClickTarget ?? null,
+          fiveSecondConfig: safeFiveSecondConfig ?? null,
+          usabilityTasks: safeUsabilityTasks ?? [],
+          interviewSections: safeInterviewSections ?? [],
+          allowAsyncIntake: safeAllowAsyncIntake,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -1231,6 +1312,85 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 stimulusImageUrl: nextStimulus || undefined,
                 figmaUrl: nextFigma || undefined,
                 exposureSeconds: nextExposure,
+                lastUpdated: 'Just now',
+              }
+            : p
+        ),
+      }));
+    }
+  };
+
+  const updateProjectMethodConfig = async (
+    projectId: string,
+    patch: {
+      firstClickTarget?: ClickTargetZone | null;
+      fiveSecondConfig?: FiveSecondConfig | null;
+      usabilityTasks?: UsabilityTaskItem[];
+      interviewSections?: InterviewSection[];
+      allowAsyncIntake?: boolean;
+    }
+  ): Promise<void> => {
+    const target = state.projects.find((p) => p.id === projectId);
+    const nextFirstClickTarget =
+      patch.firstClickTarget !== undefined
+        ? sanitizeClickTargetZone(patch.firstClickTarget) ?? null
+        : target?.firstClickTarget ?? null;
+    const nextFiveSecondConfig =
+      patch.fiveSecondConfig !== undefined
+        ? sanitizeFiveSecondConfig(patch.fiveSecondConfig) ?? null
+        : target?.fiveSecondConfig ?? null;
+    const nextUsabilityTasks =
+      patch.usabilityTasks !== undefined
+        ? sanitizeUsabilityTasks(patch.usabilityTasks) ?? []
+        : target?.usabilityTasks ?? [];
+    const nextInterviewSections =
+      patch.interviewSections !== undefined
+        ? sanitizeInterviewSections(patch.interviewSections) ?? []
+        : target?.interviewSections ?? [];
+    const nextAllowAsyncIntake =
+      patch.allowAsyncIntake !== undefined
+        ? Boolean(patch.allowAsyncIntake)
+        : Boolean(target?.allowAsyncIntake);
+
+    if (activeUid) {
+      try {
+        await updateDoc(doc(db, 'projects', projectId), {
+          firstClickTarget: nextFirstClickTarget,
+          fiveSecondConfig: nextFiveSecondConfig,
+          usabilityTasks: nextUsabilityTasks,
+          interviewSections: nextInterviewSections,
+          allowAsyncIntake: nextAllowAsyncIntake,
+          lastUpdated: 'Just now',
+          updatedAt: serverTimestamp(),
+        });
+        if (target) {
+          await syncPublicStudy({
+            ...target,
+            firstClickTarget: nextFirstClickTarget ?? undefined,
+            fiveSecondConfig: nextFiveSecondConfig ?? undefined,
+            usabilityTasks: nextUsabilityTasks.length > 0 ? nextUsabilityTasks : undefined,
+            interviewSections:
+              nextInterviewSections.length > 0 ? nextInterviewSections : undefined,
+            allowAsyncIntake: nextAllowAsyncIntake,
+          });
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `projects/${projectId}`);
+        throw err;
+      }
+    } else {
+      setState((prev) => ({
+        ...prev,
+        projects: prev.projects.map((p) =>
+          p.id === projectId
+            ? {
+                ...p,
+                firstClickTarget: nextFirstClickTarget ?? undefined,
+                fiveSecondConfig: nextFiveSecondConfig ?? undefined,
+                usabilityTasks: nextUsabilityTasks.length > 0 ? nextUsabilityTasks : undefined,
+                interviewSections:
+                  nextInterviewSections.length > 0 ? nextInterviewSections : undefined,
+                allowAsyncIntake: nextAllowAsyncIntake,
                 lastUpdated: 'Just now',
               }
             : p
@@ -2026,6 +2186,7 @@ export const ResearchProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         addProject,
         updateProjectStatus,
         updateProjectStimulus,
+        updateProjectMethodConfig,
         updateProjectQuestions,
         deleteProject,
         syncPublicStudy,

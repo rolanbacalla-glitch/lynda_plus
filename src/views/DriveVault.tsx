@@ -728,11 +728,11 @@ const DriveVault: React.FC = () => {
                             <span>{auditingFileId === file.id ? 'Auditing...' : 'Audit Script'}</span>
                           </button>
                         )}
-                        {file.webViewLink && (
+                        {file.webViewLink && file.webViewLink.startsWith('https://') && (
                           <a
                             href={file.webViewLink}
                             target="_blank"
-                            rel="noreferrer"
+                            rel="noopener noreferrer"
                             aria-label={`Open ${file.name} in Google Drive`}
                             className="w-8 h-8 rounded-[var(--sys-radius-sm)] sys-btn-secondary inline-flex items-center justify-center no-underline"
                           >
@@ -897,11 +897,11 @@ const DriveVault: React.FC = () => {
                         <p className="text-xs font-semibold text-[var(--sys-on-surface)] truncate">
                           {item.fileName}
                         </p>
-                        {item.webViewLink && (
+                        {item.webViewLink && item.webViewLink.startsWith('https://') && (
                           <a
                             href={item.webViewLink}
                             target="_blank"
-                            rel="noreferrer"
+                            rel="noopener noreferrer"
                             className="text-xs text-[var(--sys-primary)] hover:underline shrink-0"
                           >
                             Open

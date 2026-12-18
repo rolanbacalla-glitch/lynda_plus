@@ -1,8 +1,21 @@
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import type { PublicStudyDoc, StudyMethod, StudyResponse } from '../data/mockData';
+import type {
+  PublicStudyDoc,
+  StudyMethod,
+  StudyResponse,
+  UsabilityTaskResult,
+} from '../data/mockData';
 import { scrubPii } from '../utils/piiScrubber';
 import { isSafeStimulusImageUrl } from './stimulusImageService';
+import {
+  sanitizeClickTargetZone,
+  sanitizeFiveSecondConfig,
+  sanitizeImpressionWords,
+  sanitizeInterviewSections,
+  sanitizeTaskResults,
+  sanitizeUsabilityTasks,
+} from '../utils/methodConfigUtils';
 
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
 
@@ -40,6 +53,12 @@ export async function fetchPublicStudy(studyId: string): Promise<PublicStudyDoc 
         typeof data.figmaUrl === 'string' && data.figmaUrl.startsWith('https://')
           ? data.figmaUrl
           : undefined,
+      firstClickTarget: sanitizeClickTargetZone(data.firstClickTarget),
+      fiveSecondConfig: sanitizeFiveSecondConfig(data.fiveSecondConfig),
+      usabilityTasks: sanitizeUsabilityTasks(data.usabilityTasks),
+      interviewSections: sanitizeInterviewSections(data.interviewSections),
+      allowAsyncIntake:
+        typeof data.allowAsyncIntake === 'boolean' ? data.allowAsyncIntake : undefined,
     };
   } catch (err) {
     // Non-existent or closed public studies reject unauthenticated reads cleanly via rules
@@ -62,6 +81,12 @@ export interface SubmitPublicResponseInput {
   clickX?: number | null;
   clickY?: number | null;
   completionCode: string;
+  firstClickMs?: number | null;
+  hitTargetZone?: boolean;
+  impressionWords?: string[];
+  recognitionChoiceIndex?: number;
+  recognitionCorrect?: boolean;
+  taskResults?: UsabilityTaskResult[];
 }
 
 export async function submitPublicStudyResponse(
@@ -83,7 +108,25 @@ export async function submitPublicStudyResponse(
   const cleanOwnerId = (input.ownerId || '').trim();
   const cleanStudyId = input.studyId.trim();
   const safeResponseText = clamp(scrubbed || input.responseText, 20000, 'Response submitted');
-  const safeConfidence = Math.min(5, Math.max(1, Math.round(input.confidence || 4)));
+  const maxRating = input.method === 'Usability Study' ? 7 : 5;
+  const safeConfidence = Math.min(maxRating, Math.max(1, Math.round(input.confidence || 4)));
+
+  const safeFirstClickMs =
+    typeof input.firstClickMs === 'number' && Number.isFinite(input.firstClickMs) && input.firstClickMs >= 0
+      ? Math.min(600000, Math.round(input.firstClickMs))
+      : undefined;
+  const safeImpressionWords = sanitizeImpressionWords(input.impressionWords);
+  const safeTaskResults = sanitizeTaskResults(input.taskResults)?.map((tr) => ({
+    ...tr,
+    note: tr.note ? scrubPii(tr.note).scrubbed.slice(0, 800) : '',
+  }));
+  const safeRecognitionIndex =
+    typeof input.recognitionChoiceIndex === 'number' &&
+    Number.isFinite(input.recognitionChoiceIndex) &&
+    input.recognitionChoiceIndex >= 0 &&
+    input.recognitionChoiceIndex <= 4
+      ? Math.round(input.recognitionChoiceIndex)
+      : undefined;
 
   const record: StudyResponse = {
     id,
@@ -100,12 +143,20 @@ export async function submitPublicStudyResponse(
     completionCode: clamp(input.completionCode, 40, 'LP-DEMO-2026'),
     piiRedactedCount: Math.min(1000, Math.max(0, redactionCount)),
     createdAtLabel: 'Just now',
+    ...(safeFirstClickMs !== undefined ? { firstClickMs: safeFirstClickMs } : {}),
+    ...(typeof input.hitTargetZone === 'boolean' ? { hitTargetZone: input.hitTargetZone } : {}),
+    ...(safeImpressionWords ? { impressionWords: safeImpressionWords } : {}),
+    ...(safeRecognitionIndex !== undefined ? { recognitionChoiceIndex: safeRecognitionIndex } : {}),
+    ...(typeof input.recognitionCorrect === 'boolean'
+      ? { recognitionCorrect: input.recognitionCorrect }
+      : {}),
+    ...(safeTaskResults ? { taskResults: safeTaskResults } : {}),
   };
 
   if (VALID_ID_REGEX.test(cleanOwnerId) && cleanOwnerId !== 'demo-user-123' && VALID_ID_REGEX.test(cleanStudyId)) {
     const path = `studyResponses/${id}`;
     try {
-      await setDoc(doc(db, 'studyResponses', id), {
+      const firestorePayload: Record<string, unknown> = {
         studyId: cleanStudyId,
         ownerId: cleanOwnerId,
         studyName: record.studyName,
@@ -119,7 +170,19 @@ export async function submitPublicStudyResponse(
         completionCode: record.completionCode,
         piiRedactedCount: record.piiRedactedCount,
         createdAt: serverTimestamp(),
-      });
+      };
+      if (safeFirstClickMs !== undefined) firestorePayload.firstClickMs = safeFirstClickMs;
+      if (typeof input.hitTargetZone === 'boolean') firestorePayload.hitTargetZone = input.hitTargetZone;
+      if (safeImpressionWords) firestorePayload.impressionWords = safeImpressionWords;
+      if (safeRecognitionIndex !== undefined) {
+        firestorePayload.recognitionChoiceIndex = safeRecognitionIndex;
+      }
+      if (typeof input.recognitionCorrect === 'boolean') {
+        firestorePayload.recognitionCorrect = input.recognitionCorrect;
+      }
+      if (safeTaskResults) firestorePayload.taskResults = safeTaskResults;
+
+      await setDoc(doc(db, 'studyResponses', id), firestorePayload);
       return { response: { ...record, createdAtLabel: 'Saved to Firestore' }, persistedToCloud: true };
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, path);
