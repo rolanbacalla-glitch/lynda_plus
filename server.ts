@@ -2708,12 +2708,10 @@ async function startServer() {
       rawStimulusImage.length > 0 && rawStimulusImage.length <= 350_000
         ? rawStimulusImage.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/)
         : null;
-    const stimulusInlinePart = stimulusImageMatch
+    const stimulusImagePart = stimulusImageMatch
       ? {
-          inlineData: {
-            mimeType: stimulusImageMatch[1],
-            data: stimulusImageMatch[2],
-          },
+          mimeType: stimulusImageMatch[1],
+          data: stimulusImageMatch[2],
         }
       : null;
 
@@ -2820,7 +2818,7 @@ async function startServer() {
       'Be constructively critical and realistic — avoid sycophantic praise. Stay faithful to each persona’s tech comfort, scepticism, accessibility needs, and constraints.',
       'Explicitly surface ambiguous question wording, compliance/trust anxieties, missing fallbacks, and likely drop-off triggers.',
       methodGuidance,
-      stimulusInlinePart
+      stimulusImagePart
         ? 'An uploaded visual stimulus screenshot of the interface is attached — inspect its visual hierarchy, labels, contrast, and layout directly when predicting persona reactions.'
         : '',
       '',
@@ -2851,62 +2849,95 @@ async function startServer() {
       .join('\n');
 
     try {
-      const response = await ai.models.generateContent({
+      const interaction = await ai.interactions.create({
         model: 'gemini-4-hydrogen',
-        contents: stimulusInlinePart
-          ? { parts: [stimulusInlinePart, { text: prompt }] }
+        input: stimulusImagePart
+          ? [
+              {
+                type: 'image',
+                mime_type: stimulusImagePart.mimeType,
+                data: stimulusImagePart.data,
+              },
+              {
+                type: 'text',
+                text: prompt,
+              },
+            ]
           : prompt,
-        config: {
-          systemInstruction:
-            'You are a rigorous UX research methodologist and synthetic pre-test simulator writing in British English. Never invent real human metrics; frame all findings honestly as pre-launch synthetic predictions to guide human study prep.',
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
+        system_instruction:
+          'You are a rigorous UX research methodologist and synthetic pre-test simulator writing in British English. Never invent real human metrics; frame all findings honestly as pre-launch synthetic predictions to guide human study prep.',
+        generation_config: {
+          thinking_level: 'low',
+        },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
             properties: {
-              overallReadinessScore: { type: Type.INTEGER },
-              executiveSummary: { type: Type.STRING },
+              overallReadinessScore: { type: 'integer' },
+              executiveSummary: { type: 'string' },
               scriptWarnings: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
+                type: 'array',
+                items: { type: 'string' },
               },
               personaReactions: {
-                type: Type.ARRAY,
+                type: 'array',
                 items: {
-                  type: Type.OBJECT,
+                  type: 'object',
                   properties: {
-                    personaId: { type: Type.STRING },
-                    personaName: { type: Type.STRING },
-                    personaRole: { type: Type.STRING },
+                    personaId: { type: 'string' },
+                    personaName: { type: 'string' },
+                    personaRole: { type: 'string' },
                     predictedOutcome: {
-                      type: Type.STRING,
+                      type: 'string',
                       enum: ['Completed Smoothly', 'Completed with Friction', 'Likely Drop-Off'],
                     },
-                    confidenceScore: { type: Type.INTEGER },
-                    simulatedResponse: { type: Type.STRING },
-                    hesitationTrigger: { type: Type.STRING },
-                    accessibilityOrTrustNote: { type: Type.STRING },
+                    confidenceScore: { type: 'integer' },
+                    simulatedResponse: { type: 'string' },
+                    hesitationTrigger: { type: 'string' },
+                    accessibilityOrTrustNote: { type: 'string' },
                   },
+                  required: [
+                    'personaId',
+                    'personaName',
+                    'personaRole',
+                    'predictedOutcome',
+                    'confidenceScore',
+                    'simulatedResponse',
+                    'hesitationTrigger',
+                    'accessibilityOrTrustNote',
+                  ],
                 },
               },
               predictedFrictions: {
-                type: Type.ARRAY,
+                type: 'array',
                 items: {
-                  type: Type.OBJECT,
+                  type: 'object',
                   properties: {
-                    title: { type: Type.STRING },
-                    description: { type: Type.STRING },
+                    title: { type: 'string' },
+                    description: { type: 'string' },
                     severity: {
-                      type: Type.STRING,
+                      type: 'string',
                       enum: ['Critical', 'Opportunity', 'Positive'],
                     },
                     affectedPersonas: {
-                      type: Type.ARRAY,
-                      items: { type: Type.STRING },
+                      type: 'array',
+                      items: { type: 'string' },
                     },
                   },
+                  required: ['title', 'description', 'severity', 'affectedPersonas'],
                 },
               },
             },
+            required: [
+              'overallReadinessScore',
+              'executiveSummary',
+              'scriptWarnings',
+              'personaReactions',
+              'predictedFrictions',
+            ],
           },
         },
       });
@@ -2933,7 +2964,11 @@ async function startServer() {
         }>;
       }
 
-      const parsed = JSON.parse((response.text ?? '{}').trim()) as RawSyntheticPayload;
+      const rawOutput = (interaction.output_text ?? '{}')
+        .trim()
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '');
+      const parsed = JSON.parse(rawOutput) as RawSyntheticPayload;
       const scrub = (val: unknown, maxLen: number, fallback = '') =>
         scrubPiiText(typeof val === 'string' && val.trim() ? val.trim() : fallback)
           .scrubbed.slice(0, maxLen);
@@ -3020,9 +3055,18 @@ async function startServer() {
         predictedFrictions,
       });
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Failed to run Gemini synthetic dry-run.';
-      res.status(502).json({ error: message });
+      const upstreamStatus =
+        typeof (error as { status?: unknown })?.status === 'number'
+          ? (error as { status: number }).status
+          : 0;
+      const rawMessage =
+        error instanceof Error && error.message.trim()
+          ? error.message.trim()
+          : 'Failed to run Gemini synthetic dry-run.';
+      console.error('[synthetic-dry-run] Gemini error:', upstreamStatus || 502, rawMessage);
+      const status =
+        upstreamStatus === 429 ? 429 : upstreamStatus === 401 || upstreamStatus === 403 ? 502 : 502;
+      res.status(status).json({ error: rawMessage.slice(0, 400) });
     }
   });
 

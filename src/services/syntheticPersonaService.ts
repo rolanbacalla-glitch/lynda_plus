@@ -303,11 +303,19 @@ export async function runSyntheticDryRunApi(
     }),
   });
 
-  const payload = (await response.json().catch(() => ({}))) as Partial<RunSyntheticDryRunResponse> & {
-    error?: string;
-  };
+  const contentType = response.headers.get('content-type') || '';
+  const payload = contentType.includes('application/json')
+    ? ((await response.json().catch(() => ({}))) as Partial<RunSyntheticDryRunResponse> & {
+        error?: string;
+      })
+    : {};
 
   if (!response.ok) {
+    if (!payload.error && (response.status === 502 || response.status === 504)) {
+      throw new Error(
+        `The server gateway timed out or dropped the connection (HTTP ${response.status}). Try running with 1–2 personas or redeploying the latest server build.`
+      );
+    }
     throw new Error(
       payload.error || `Synthetic dry-run failed with HTTP ${response.status}.`
     );
