@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import BuyCreditsModal from '../components/BuyCreditsModal';
 import BrandMark from '../components/BrandMark';
+import PWAInstallButton from '../components/PWAInstallButton';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../contexts/ThemeContext';
 import { useResearch } from '../contexts/ResearchContext';
@@ -556,6 +557,8 @@ const DashboardLayout: React.FC = () => {
                 </div>
               )}
             </div>
+
+            <PWAInstallButton />
 
             <button
               type="button"

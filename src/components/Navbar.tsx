@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import BrandMark from './BrandMark';
+import PWAInstallButton from './PWAInstallButton';
 
 const NAV_LINKS: Array<{ name: string; href?: string; to?: string }> = [
   { name: 'Bias Audit', href: '#bias-audit' },
@@ -65,8 +66,11 @@ const Navbar: React.FC = () => {
           )}
         </nav>
 
-        {/* Zone 3: 1 primary action */}
-        <div className="flex items-center shrink-0">
+        {/* Zone 3: Install App (when available) + 1 primary action */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="hidden md:flex items-center">
+            <PWAInstallButton />
+          </div>
           <button
             type="button"
             onClick={handleOpenWorkspace}
@@ -114,13 +118,16 @@ const Navbar: React.FC = () => {
               )}
             </nav>
 
-            <button
-              type="button"
-              onClick={handleOpenWorkspace}
-              className="w-full min-h-[48px] px-6 py-3 text-sm sys-btn-primary cursor-pointer"
-            >
-              {currentUser ? 'Open Workspace' : 'Sign In'}
-            </button>
+            <div className="space-y-2.5">
+              <PWAInstallButton fullWidth className="min-h-[44px]" />
+              <button
+                type="button"
+                onClick={handleOpenWorkspace}
+                className="w-full min-h-[48px] px-6 py-3 text-sm sys-btn-primary cursor-pointer"
+              >
+                {currentUser ? 'Open Workspace' : 'Sign In'}
+              </button>
+            </div>
           </div>,
           document.body
         )}

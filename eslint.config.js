@@ -7,7 +7,7 @@ import firebaseRulesPlugin from '@firebase/eslint-plugin-security-rules'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', 'dist/**/*']),
+  globalIgnores(['dist', 'dist/**/*', 'dev-dist', 'dev-dist/**/*']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

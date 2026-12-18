@@ -5,6 +5,7 @@ import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { ResearchProvider, useResearch } from './contexts/ResearchContext';
 import { useAuth } from './hooks/useAuth';
 import ErrorBoundary from './components/ErrorBoundary';
+import OfflineIndicator from './components/OfflineIndicator';
 import App from './App';
 import DashboardLayout from './layouts/DashboardLayout';
 import Login from './views/Login';
@@ -132,6 +133,7 @@ const AppRouter: React.FC = () => {
                 </Routes>
               </Suspense>
             </Router>
+            <OfflineIndicator />
           </ResearchProvider>
         </AuthProvider>
       </ThemeProvider>

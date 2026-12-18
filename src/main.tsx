@@ -1,7 +1,10 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
+import { registerSW } from 'virtual:pwa-register'
 import AppRouter from './AppRouter.tsx'
 import './index.css'
+
+registerSW({ immediate: true })
 
 // Ignore uncaught errors originating solely from injected browser extensions
 // (e.g., conflicting Web3 wallet extensions overwriting window.ethereum).

@@ -3279,8 +3279,27 @@ async function startServer() {
   if (NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false },
       appType: 'spa',
+    });
+    // Prevent spurious "[vite] Error: WebSocket closed without opened" errors in proxied previews where HMR WS is disabled
+    app.get('/@vite/client', async (_req, res, next) => {
+      try {
+        const transformed = await vite.transformRequest('/@vite/client');
+        if (!transformed?.code) {
+          next();
+          return;
+        }
+        const safeCode = transformed.code.replace(
+          'transport.connect(createHMRHandler(handleMessage));',
+          '/* HMR WebSocket disabled */'
+        );
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.send(safeCode);
+      } catch {
+        next();
+      }
     });
     app.use(vite.middlewares);
   } else {
@@ -3352,6 +3371,14 @@ async function startServer() {
     app.use(
       express.static(distDir, {
         index: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith(`${path.sep}sw.js`) || filePath.endsWith('/sw.js')) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else if (filePath.endsWith('.webmanifest')) {
+            res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
       })
     );
     app.get('/{*splat}', (_req, res) => {
