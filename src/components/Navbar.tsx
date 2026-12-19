@@ -8,7 +8,6 @@ import PWAInstallButton from './PWAInstallButton';
 
 const NAV_LINKS: Array<{ name: string; href?: string; to?: string }> = [
   { name: 'Bias Audit', href: '#bias-audit' },
-  { name: 'Privacy Shield', href: '#privacy-shield' },
   { name: 'Samples', href: '#samples' },
   { name: 'Solutions', href: '#solutions' },
   { name: 'Pricing', href: '#pricing' },

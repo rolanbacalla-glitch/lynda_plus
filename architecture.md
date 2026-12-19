@@ -22,13 +22,13 @@ We utilise a dual-model strategy to balance speed and depth:
 
 | Component | Model | Responsibility |
 |-----------|-------|----------------|
-| **Privacy Shield** | Gemini 3.1 Flash | Real-time, in-buffer PII masking (Face, Docs). |
-| **Synthesis Engine** | Gemini 1.5 Pro | Thematic analysis, "Aha!" moment extraction. |
-| **Bias Detector** | Gemini 1.5 Pro | Deep-dive auditing of research objectives and scripts. |
+| **Text PII Redaction** | Shared Deterministic Module | Scrubs emails, IBANs (mod-97), cards (Luhn), phones, UK NI, sort codes & postcodes from text. |
+| **Synthesis Engine** | Gemini / Ollama | Thematic analysis and insight extraction. |
+| **Bias Detector** | Gemini / Ollama | Auditing of research objectives and scripts. |
 
 ### 3. Data Governance & Privacy
 
-- **In-Buffer Redaction**: PII is masked locally in the participant buffer before transmission to Google Cloud Storage (London).
+- **Shared Text Scrubbing**: `src/utils/piiScrubber.ts` runs client-side before submission and server-side on transcripts and synthesis outputs. Video/audio frames are not auto-masked.
 - **Insight GraphQL API**: Serves synthesis results to the researcher dashboard via role-based access controls.
 - **Sovereignty Layer**: Automated diversity quotas and ethical AI guardrails are built into the recruitment system.
 

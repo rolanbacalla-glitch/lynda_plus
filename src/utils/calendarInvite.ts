@@ -86,7 +86,7 @@ export function buildSessionIcsContent(session: ResearchSession, joinUrl?: strin
     `Study: ${session.studyName}`,
     `Participant: ${session.participantName}`,
     `Duration: ${durationMins} minutes`,
-    `Privacy Shield: ${session.privacyShield ? 'Active (face blur & PII scrubbing enabled)' : 'Standard recording'}`,
+    `Privacy: Automatic text PII scrubbing on transcripts & written notes`,
   ];
   if (safeJoinUrl) {
     descriptionLines.push(`Participant Recording Booth: ${safeJoinUrl}`);

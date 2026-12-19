@@ -407,7 +407,7 @@ const BuyCreditsModalContent: React.FC<Omit<BuyCreditsModalProps, 'isOpen'>> = (
               <p className="text-sm text-[var(--sys-on-surface-secondary)] mt-1">
                 {isRootAdmin && !isDemoMode
                   ? 'As Root Owner, payment is not required. Add or set workspace synthesis hours directly with zero Stripe checkout.'
-                  : `Credits apply immediately to transcription, Privacy Shield redaction, and thematic synthesis. Current balance: ${currentHours.toFixed(1)}h.`}
+                  : `Credits apply immediately to transcription, text PII scrubbing, and thematic synthesis. Current balance: ${currentHours.toFixed(1)}h.`}
               </p>
             </div>
             <button

@@ -1,12 +1,11 @@
 import React from 'react';
 import { CheckCircle2, Minus } from 'lucide-react';
-import { ASSETS } from '../data/mockData';
 
 const COMPETITOR_ROWS = [
   {
-    dimension: 'Testing Live Production Flows (Billing, KYC, Clinical)',
-    incumbents: 'Prototype tools (Maze, Lyssna) stop at Figma; recording bots expose raw PII to US buckets',
-    lynda: 'Client-side Privacy Shield masks faces, cards & IBANs in-browser before bytes leave the device',
+    dimension: 'Text PII Scrubbing on Responses & Transcripts',
+    incumbents: 'Many tools store raw free-text emails, IBANs, cards, and phone numbers in notes',
+    lynda: 'Automatic text scrubbing redacts emails, IBANs, cards, phones, NI numbers, sort codes & postcodes',
   },
   {
     dimension: 'Research Rigour for PMs & Designers',
@@ -27,25 +26,6 @@ const COMPETITOR_ROWS = [
     dimension: 'Stakeholder Seat Pricing',
     incumbents: 'Per-viewer licensing restricts Legal, Engineering, and Leadership from watching clips',
     lynda: 'Unlimited viewer seats included on Team & Regulated plans so evidence actually ships',
-  },
-];
-
-const TESTIMONIALS = [
-  {
-    quote:
-      'Legal blocked every US recording bot from touching our live payout screens. LyndaPlus’s in-buffer Privacy Shield cleared InfoSec review in five days so we finally tested real treasury flows.',
-    author: 'Hannah Lindqvist',
-    role: 'Staff Product Designer, Finway Payments',
-    outcome: '0 PII incidents across 120 live billing sessions',
-    avatar: ASSETS.avatarSarah,
-  },
-  {
-    quote:
-      'Our PMs run weekly discovery without a dedicated UXR on every squad. Auditing Google Docs scripts before launch eliminated leading questions and saved a full sprint of rework.',
-    author: 'David Okafor',
-    role: 'Head of Research Ops, CareBridge Health',
-    outcome: '78% faster synthesis with Drive & Linear handoff',
-    avatar: ASSETS.avatarMarcus,
   },
 ];
 
@@ -115,37 +95,6 @@ const Comparison: React.FC = () => {
               </tbody>
             </table>
           </div>
-        </div>
-
-        {/* Attributable Testimonials Adjacent to Claims */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {TESTIMONIALS.map((item) => (
-            <figure
-              key={item.author}
-              className="p-6 md:p-8 rounded-[var(--sys-radius-lg)] sys-surface-lowest flex flex-col justify-between gap-6"
-            >
-              <blockquote className="text-base text-[var(--sys-on-surface)] leading-relaxed">
-                “{item.quote}”
-              </blockquote>
-              <figcaption className="pt-4 border-t border-[var(--sys-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <img
-                    src={item.avatar}
-                    alt={item.author}
-                    referrerPolicy="no-referrer"
-                    className="w-10 h-10 rounded-[var(--sys-radius-sm)] object-cover border border-[var(--sys-outline-variant)] shrink-0"
-                  />
-                  <div>
-                    <p className="text-sm font-semibold text-[var(--sys-on-surface)]">{item.author}</p>
-                    <p className="text-xs text-[var(--sys-on-surface-secondary)]">{item.role}</p>
-                  </div>
-                </div>
-                <span className="text-xs font-mono font-medium text-[var(--sys-primary)] tabular-nums">
-                  {item.outcome}
-                </span>
-              </figcaption>
-            </figure>
-          ))}
         </div>
       </div>
     </section>

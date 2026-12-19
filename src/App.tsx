@@ -3,7 +3,6 @@ import { Moon, Sun } from 'lucide-react';
 import Navbar from './components/Navbar';
 import Hero from './components/Hero';
 import BiasAlertDemo from './components/BiasAlertDemo';
-import PrivacyShieldDemo from './components/PrivacyShieldDemo';
 import SampleGallery from './components/SampleGallery';
 import Comparison from './components/Comparison';
 import Solutions from './components/Solutions';
@@ -20,7 +19,6 @@ function App() {
       <main>
         <Hero />
         <BiasAlertDemo />
-        <PrivacyShieldDemo />
         <SampleGallery />
         <Comparison />
         <Solutions />
@@ -42,9 +40,6 @@ function App() {
           >
             <a href="#bias-audit" className="hover:text-[var(--sys-on-surface)] no-underline">
               Bias Audit
-            </a>
-            <a href="#privacy-shield" className="hover:text-[var(--sys-on-surface)] no-underline">
-              Privacy Shield
             </a>
             <a href="#samples" className="hover:text-[var(--sys-on-surface)] no-underline">
               Samples

@@ -25,10 +25,10 @@ const PRICING_TIERS: PricingTier[] = [
     monthlyPrice: 0,
     annualPrice: 0,
     quotaValue: 'Unlimited',
-    quotaUnit: 'script audits · 2 redacted sessions / mo',
+    quotaUnit: 'script audits · automatic text PII scrubbing',
     features: [
       'Unlimited Observer Bias Audits (web & Google Docs)',
-      'Client-side Privacy Shield preview on 2 sessions/mo',
+      'Automatic text PII redaction on responses & transcripts',
       'Five-second & first-click prototype testing',
       '1-click Google Drive brief exports',
       '1 creator seat · BYO participant links',
@@ -43,10 +43,10 @@ const PRICING_TIERS: PricingTier[] = [
     monthlyPrice: 112,
     annualPrice: 89,
     quotaValue: 'Unlimited viewers',
-    quotaUnit: '3 creators · 15 redacted sessions / mo',
+    quotaUnit: '3 creators · 15 sessions / mo',
     features: [
       'Everything in Starter',
-      '15 redacted sessions/mo with Privacy Shield',
+      '15 transcribed & synthesised sessions/mo',
       'Unlimited viewer seats for PM, Design & Engineering',
       'Public /s/:studyId participant links + Prolific & Respondent routing',
       'Google Drive brief exports & thematic synthesis',
@@ -57,14 +57,14 @@ const PRICING_TIERS: PricingTier[] = [
   {
     id: 'team',
     name: 'Team',
-    audience: 'For product squads testing live flows weekly.',
+    audience: 'For product squads running discovery weekly.',
     monthlyPrice: 379,
     annualPrice: 299,
     quotaValue: 'Unlimited viewers',
     quotaUnit: '10 creators · 40 hrs synthesis / mo',
     features: [
       'Everything in Starter',
-      'Full Client-Side Privacy Shield (face, card & IBAN masking)',
+      'Automatic text PII redaction across notes, responses & transcripts',
       'Unlimited viewer seats for Legal, PM & Engineering',
       'Google Drive Vault sync + Linear & Jira evidence handoff',
       'BYO Customer Panel CRM + Prolific & Respondent routing',
@@ -83,9 +83,9 @@ const PRICING_TIERS: PricingTier[] = [
     features: [
       'Everything in Team',
       'Dedicated London (europe-west2) Firestore & storage isolation',
-      'Cryptographic pre-ingestion redaction audit certificates',
-      'SAML SSO, SCIM provisioning & custom retention policies',
-      'Signed DPA, HIPAA BAA & InfoSec onboarding partner',
+      'Workgroup-level text PII redaction policy locks',
+      'Workspace admin governance & role-based access controls',
+      'Onboarding support & custom retention planning',
     ],
     featured: false,
     cta: 'Book Compliance Demo',
@@ -260,7 +260,7 @@ const Pricing: React.FC = () => {
                   Viewer Seat &amp; Panel Markup Calculator
                 </h3>
                 <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-0.5">
-                  Estimate annual savings by removing per-viewer seat taxes and marketplace panel markups.
+                  Illustrative annual estimate comparing LyndaPlus plans against typical per-creator, per-viewer, and panel markup assumptions.
                 </p>
               </div>
 
@@ -335,7 +335,7 @@ const Pricing: React.FC = () => {
                   £{annualSavingsEstimate.toLocaleString()}
                 </p>
                 <p className="text-[11px] text-[var(--sys-on-surface-secondary)] mt-0.5">
-                  vs. £{incumbentAnnual.toLocaleString()}/yr stack
+                  vs. illustrative £{incumbentAnnual.toLocaleString()}/yr
                 </p>
               </div>
             </div>
@@ -458,10 +458,10 @@ const Pricing: React.FC = () => {
         <div className="mt-10 rounded-[var(--sys-radius-lg)] border border-[var(--sys-outline-variant)] bg-[var(--sys-surface-low)] px-6 py-4 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-[var(--sys-on-surface-secondary)]">
           <div className="flex items-center gap-2.5 text-[var(--sys-on-surface)] font-medium">
             <ShieldCheck className="w-4 h-4 text-[var(--sys-primary)] shrink-0" />
-            <span>Zero-AI-Training &amp; Zero-Data-Retention Pledge: your research transcripts are never used to train foundation models.</span>
+            <span>Automatic text PII scrubbing runs on written participant responses and transcripts before workspace storage.</span>
           </div>
           <p className="font-medium text-[var(--sys-on-surface-secondary)] shrink-0">
-            UK-GDPR DPA · London (europe-west2) · Zero Viewer Seat Tax
+            London (europe-west2) · Zero Viewer Seat Tax
           </p>
         </div>
       </div>
@@ -485,7 +485,7 @@ const Pricing: React.FC = () => {
                     Book a Compliance Demo
                   </h3>
                   <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-1">
-                    Review UK/EU data residency, DPA/BAA terms, and SAML SSO with our team.
+                    Review UK/EU data residency, workspace governance, and team onboarding with our team.
                   </p>
                 </div>
                 <button

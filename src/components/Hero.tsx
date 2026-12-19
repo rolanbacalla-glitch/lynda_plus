@@ -4,20 +4,17 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  Eye,
-  EyeOff,
   Lock,
   ShieldCheck,
   Wand2,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
-import { ASSETS } from '../data/mockData';
 
 const PROOF_METRICS = [
   {
-    label: 'Pre-Ingestion PII Masking',
-    value: 'In-Buffer',
-    detail: 'Faces, IBANs & cards blurred before upload',
+    label: 'Text PII Scrubbing',
+    value: 'Automatic',
+    detail: 'Emails, cards, IBANs, phones & NI numbers scrubbed',
   },
   {
     label: 'Leading Questions Caught',
@@ -36,13 +33,12 @@ const PROOF_METRICS = [
   },
 ];
 
-type ShowcaseTab = 'redaction' | 'bias' | 'synthesis';
+type ShowcaseTab = 'bias' | 'synthesis';
 
 const Hero: React.FC = () => {
   const { currentUser } = useAuth();
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<ShowcaseTab>('redaction');
-  const [shieldActive, setShieldActive] = useState(true);
+  const [activeTab, setActiveTab] = useState<ShowcaseTab>('bias');
   const [biasFixed, setBiasFixed] = useState(false);
 
   const handleLaunchWorkspace = () => {
@@ -57,19 +53,19 @@ const Hero: React.FC = () => {
           <div className="lg:col-span-6 flex flex-col justify-between py-2">
             <div>
               <p className="text-xs font-medium text-[var(--sys-on-surface-tertiary)] mb-5">
-                Compliance-First User Research · Client-Side Privacy Shield · Sovereign UK/EU Sync
+                Compliance-Minded User Research · Automated Bias Guard · Sovereign UK/EU Sync
               </p>
 
               <h1 className="text-[clamp(2.25rem,4.1vw,3.65rem)] font-bold text-[var(--sys-on-surface)] leading-[1.06] tracking-tight mb-6">
                 Usability research built for{' '}
                 <span className="text-[var(--sys-primary)]">
-                  regulated
+                  rigorous
                 </span>{' '}
                 product teams.
               </h1>
 
               <p className="text-base md:text-lg text-[var(--sys-on-surface-secondary)] leading-relaxed max-w-xl mb-8">
-                Test live billing, KYC, and clinical flows with real customers without Legal blocking your recordings. LyndaPlus masks PII inside the participant’s browser before upload, enforces unbiased scripts, and syncs directly with Google Drive and Linear.
+                Compose unbiased scripts, pre-test flows with synthetic personas, scrub common PII from written responses and transcripts automatically, and sync structured briefs straight to Google Drive and Linear.
               </p>
 
               <div className="flex flex-wrap items-center gap-3">
@@ -82,10 +78,10 @@ const Hero: React.FC = () => {
                   <ArrowRight className="w-4 h-4" />
                 </button>
                 <a
-                  href="#privacy-shield"
+                  href="#bias-audit"
                   className="inline-flex items-center gap-2 min-h-[44px] px-5 py-3 text-sm sys-btn-secondary whitespace-nowrap shrink-0 no-underline"
                 >
-                  Test Privacy Shield Live
+                  Try Bias Audit Live
                 </a>
               </div>
             </div>
@@ -93,7 +89,7 @@ const Hero: React.FC = () => {
             <div className="mt-10 pt-6 border-t border-[var(--sys-outline-variant)] flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-[var(--sys-on-surface-tertiary)]">
               <span className="inline-flex items-center gap-1.5 text-[var(--sys-on-surface-secondary)] font-medium">
                 <ShieldCheck className="w-4 h-4 text-[var(--sys-primary)]" />
-                FCA, GDPR &amp; HIPAA Ready
+                Automatic Text PII Redaction
               </span>
               <span aria-hidden="true">·</span>
               <span>Google Drive &amp; Linear Native</span>
@@ -114,7 +110,6 @@ const Hero: React.FC = () => {
                 >
                   {(
                     [
-                      { id: 'redaction', label: 'Privacy Shield' },
                       { id: 'bias', label: 'Bias Guard' },
                       { id: 'synthesis', label: 'Evidence Clips' },
                     ] as const
@@ -144,108 +139,6 @@ const Hero: React.FC = () => {
 
               {/* Active Product Canvas */}
               <div className="p-5 md:p-6 flex-1 flex flex-col justify-between gap-5">
-                {activeTab === 'redaction' && (
-                  <>
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <p className="text-xs font-semibold text-[var(--sys-on-surface)]">
-                          Live Production Flow Capture
-                        </p>
-                        <p className="text-xs text-[var(--sys-on-surface-tertiary)]">
-                          app.finway-treasury.co.uk/settlements
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setShieldActive((v) => !v)}
-                        className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1 text-xs sys-btn-secondary cursor-pointer whitespace-nowrap"
-                      >
-                        {shieldActive ? (
-                          <>
-                            <Eye className="w-3.5 h-3.5" />
-                            <span>Inspect Unmasked</span>
-                          </>
-                        ) : (
-                          <>
-                            <EyeOff className="w-3.5 h-3.5 text-[var(--sys-primary)]" />
-                            <span>Enable Shield</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-stretch">
-                      <div className="sm:col-span-8 p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-3 tabular-nums">
-                        <div className="flex items-center justify-between text-xs pb-2.5 border-b border-[var(--sys-outline-variant)]">
-                          <span className="font-semibold text-[var(--sys-on-surface)]">
-                            Treasury Payout #4081
-                          </span>
-                          <span className="font-mono font-bold text-[var(--sys-on-surface)]">
-                            £14,280.00
-                          </span>
-                        </div>
-
-                        <div className="space-y-2 text-xs">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[var(--sys-on-surface-tertiary)]">Source IBAN</span>
-                            <span
-                              className={`font-mono font-semibold transition-all ${
-                                shieldActive
-                                  ? 'blur-[5px] select-none text-[var(--sys-on-surface)]'
-                                  : 'text-[var(--sys-on-surface)]'
-                              }`}
-                            >
-                              GB29 NWBK 6016 1331
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-[var(--sys-on-surface-tertiary)]">Beneficiary</span>
-                            <span
-                              className={`font-mono transition-all ${
-                                shieldActive
-                                  ? 'bg-[var(--sys-on-surface)] text-transparent select-none rounded px-1.5'
-                                  : 'text-[var(--sys-on-surface)]'
-                              }`}
-                            >
-                              h.lindqvist@finway.co.uk
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="sm:col-span-4 relative rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] min-h-[120px] bg-[var(--sys-surface-low)]">
-                        <img
-                          src={ASSETS.avatarSarah}
-                          alt="Participant camera preview inside Privacy Shield"
-                          referrerPolicy="no-referrer"
-                          className={`w-full h-full object-cover transition-all duration-200 ${
-                            shieldActive ? 'blur-lg scale-110' : 'blur-0 scale-100'
-                          }`}
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent flex flex-col justify-end p-2.5 text-white">
-                          <span className="text-[11px] font-mono">
-                            {shieldActive ? 'Face Masked · P-014' : 'Raw Feed'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="pt-3 border-t border-[var(--sys-outline-variant)] flex items-center justify-between text-xs text-[var(--sys-on-surface-secondary)]">
-                      <span>
-                        {shieldActive
-                          ? 'In-buffer redaction active: 0 raw PII frames written'
-                          : 'Raw preview shown for comparison only'}
-                      </span>
-                      <a
-                        href="#privacy-shield"
-                        className="font-semibold text-[var(--sys-primary)] hover:underline no-underline whitespace-nowrap"
-                      >
-                        Full sandbox →
-                      </a>
-                    </div>
-                  </>
-                )}
-
                 {activeTab === 'bias' && (
                   <>
                     <div className="space-y-2">
@@ -322,13 +215,16 @@ const Hero: React.FC = () => {
                 {activeTab === 'synthesis' && (
                   <>
                     <div className="space-y-3">
+                      <p className="text-[11px] font-mono uppercase tracking-wider text-[var(--sys-on-surface-tertiary)]">
+                        Illustrative Synthesis Output
+                      </p>
                       <div className="p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-2">
                         <div className="flex items-center justify-between text-xs tabular-nums">
                           <span className="font-semibold" style={{ color: 'var(--sys-danger-fg)' }}>
-                            Critical · 9 mentions · Clip 04:12
+                            Critical · Timestamped Clip
                           </span>
                           <span className="font-mono text-[var(--sys-primary)] font-semibold">
-                            Linear LIN-214
+                            Linear / Jira Export
                           </span>
                         </div>
                         <p className="text-sm font-bold text-[var(--sys-on-surface)]">
@@ -341,10 +237,10 @@ const Hero: React.FC = () => {
 
                       <div className="p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-1.5">
                         <p className="text-xs font-semibold text-[var(--sys-primary)]">
-                          Segment Split Detected · Enterprise vs. Self-Serve
+                          Cohort Comparison
                         </p>
                         <p className="text-xs text-[var(--sys-on-surface-secondary)] leading-relaxed">
-                          4/4 Enterprise admins requested SAML gate visibility, while 3/4 self-serve PMs abandoned when forced through SSO setup.
+                          Compare high-confidence vs. low-confidence responses side by side before promoting findings to your sprint backlog.
                         </p>
                       </div>
                     </div>

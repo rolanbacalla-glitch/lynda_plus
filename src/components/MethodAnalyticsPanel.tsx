@@ -881,7 +881,7 @@ export const MethodAnalyticsPanel: React.FC<MethodAnalyticsPanelProps> = ({
         </div>
       ) : (
         <p className="text-xs text-[var(--sys-on-surface-tertiary)] border-t border-[var(--sys-outline-variant)] pt-4">
-          This interview uses a flat question script ({project.questions?.length ?? 1} prompts). Launch the Live Session Room for real-time Privacy Shield redaction, bias alerts, and timestamped clips.
+          This interview uses a flat question script ({project.questions?.length ?? 1} prompts). Launch the Live Session Room for live note-taking with text PII scrubbing, bias alerts, and timestamped clips.
         </p>
       )}
     </section>

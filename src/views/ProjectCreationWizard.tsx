@@ -76,8 +76,6 @@ const ProjectCreationWizard: React.FC = () => {
   const nextQuestionIdRef = useRef(2);
   const [exposureSeconds, setExposureSeconds] = useState(5);
   const [targetParticipants, setTargetParticipants] = useState(25);
-  const [privacyShield, setPrivacyShield] = useState(true);
-  const [voiceAnonymise, setVoiceAnonymise] = useState(false);
   const [autoCorrect, setAutoCorrect] = useState(true);
 
   // Method-specific configuration states
@@ -1485,45 +1483,17 @@ const ProjectCreationWizard: React.FC = () => {
             </div>
           </div>
 
-          <div className="p-5 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-4">
+          <div className="p-5 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-[var(--sys-on-surface)]">
               <ShieldCheck className="w-4 h-4 text-[var(--sys-primary)]" />
-              <span>Privacy & Compliance Guardrails</span>
+              <span>Automatic Text PII Redaction</span>
             </div>
-
-            <label className="flex items-center justify-between gap-4 cursor-pointer">
-              <div>
-                <p className="text-sm font-medium text-[var(--sys-on-surface)]">
-                  In-Buffer Privacy Shield (Face & Billing PII Masking)
-                </p>
-                <p className="text-xs text-[var(--sys-on-surface-tertiary)]">
-                  Automatically redacts personal identifiers before video frames are written.
-                </p>
-              </div>
-              <input
-                type="checkbox"
-                checked={privacyShield}
-                onChange={(e) => setPrivacyShield(e.target.checked)}
-                className="w-4 h-4 accent-[var(--sys-primary)]"
-              />
-            </label>
-
-            <label className="flex items-center justify-between gap-4 cursor-pointer">
-              <div>
-                <p className="text-sm font-medium text-[var(--sys-on-surface)]">
-                  Audio Voice Anonymisation
-                </p>
-                <p className="text-xs text-[var(--sys-on-surface-tertiary)]">
-                  Neutralise participant vocal timbre for external stakeholder sharing.
-                </p>
-              </div>
-              <input
-                type="checkbox"
-                checked={voiceAnonymise}
-                onChange={(e) => setVoiceAnonymise(e.target.checked)}
-                className="w-4 h-4 accent-[var(--sys-primary)]"
-              />
-            </label>
+            <p className="text-xs text-[var(--sys-on-surface-secondary)] leading-relaxed">
+              Written participant responses, notes, and transcripts automatically scrub emails,
+              payment card numbers, IBANs, phone numbers, UK National Insurance numbers, sort codes,
+              and postcodes. Video and audio streams are not auto-masked—ask participants to use
+              dummy details when sharing screens.
+            </p>
           </div>
 
           <div className="pt-4 border-t border-[var(--sys-outline-variant)] flex items-center justify-between">
@@ -1625,10 +1595,9 @@ const ProjectCreationWizard: React.FC = () => {
               </span>
             </div>
             <div className="p-4 flex justify-between gap-4">
-              <span className="text-[var(--sys-on-surface-tertiary)]">Privacy Shield</span>
+              <span className="text-[var(--sys-on-surface-tertiary)]">Text PII Redaction</span>
               <span className="font-semibold text-[var(--sys-on-surface)]">
-                {privacyShield ? 'Enabled' : 'Disabled'}
-                {voiceAnonymise ? ' + Voice Masking' : ''}
+                Automatic (text &amp; transcripts)
               </span>
             </div>
             <div className="p-4 flex items-center justify-between gap-4">

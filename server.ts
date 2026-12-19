@@ -15,6 +15,7 @@ import {
 import { getAuth as getAdminAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { FieldValue, getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
 import { GoogleGenAI, Type } from '@google/genai';
+import { scrubPii as scrubPiiText } from './src/utils/piiScrubber.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -743,37 +744,6 @@ function createAiRateLimiter(maxRequests: number, windowMs: number) {
 
     next();
   };
-}
-
-function scrubPiiText(text: string): { scrubbed: string; redactionCount: number } {
-  const rules: Array<{ pattern: RegExp; replacement: string }> = [
-    {
-      pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
-      replacement: '[REDACTED_EMAIL]',
-    },
-    {
-      pattern: /\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,4})?\b/g,
-      replacement: '[REDACTED_IBAN]',
-    },
-    {
-      pattern: /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g,
-      replacement: '[REDACTED_CARD]',
-    },
-    {
-      pattern:
-        /(?<!\w)(?:\+(?:44|3[0-9]|4[0-9])[\s.-]?(?:\(0\)[\s.-]?)?(?:\d[\s.-]?){8,11}\d|0(?:7\d{3}|1\d{3}|2\d{2}|3\d{2}|8\d{2})[\s.-]?\d{3}[\s.-]?\d{3,4})(?!\w)/g,
-      replacement: '[REDACTED_PHONE]',
-    },
-  ];
-  let scrubbed = text;
-  let redactionCount = 0;
-  for (const rule of rules) {
-    scrubbed = scrubbed.replace(rule.pattern, () => {
-      redactionCount += 1;
-      return rule.replacement;
-    });
-  }
-  return { scrubbed, redactionCount };
 }
 
 function normalizeMimeType(rawMime: string, originalName: string): string {
@@ -3155,7 +3125,7 @@ async function startServer() {
       '',
       `Study Title: ${studyName}`,
       `Methodology: ${method}`,
-      `Privacy Shield Enforced: ${privacyShieldEnabled ? 'Yes (browser-level PII masking active)' : 'No'}`,
+      `Text PII Redaction Enabled: ${privacyShieldEnabled ? 'Yes (automatic text scrubbing on written responses)' : 'No'}`,
       objective ? `Study Objective: ${objective}` : '',
       questionnaireQuestions.length > 1
         ? [

@@ -555,24 +555,15 @@ const AdminConsole: React.FC = () => {
 
             <div className="divide-y divide-[var(--sys-outline-variant)]">
               <PolicyRow
-                title="SAML SSO Enforcement"
-                description="Require enterprise single sign-on verification for team workspace access."
-                enabled={workspaceSettings.samlSsoEnforced}
-                disabled={savingPolicy}
-                onToggle={(next) =>
-                  void handleToggleSetting('samlSsoEnforced', next, 'SAML SSO Enforcement')
-                }
-              />
-              <PolicyRow
-                title="Mandatory Privacy Shield Default"
-                description="Enable client-side PII masking automatically for every newly created study."
+                title="Automatic Text PII Redaction Default"
+                description="Scrub emails, cards, IBANs, phone numbers, NI numbers, sort codes, and UK postcodes on written responses and transcripts."
                 enabled={workspaceSettings.privacyShieldDefault}
                 disabled={savingPolicy}
                 onToggle={(next) =>
                   void handleToggleSetting(
                     'privacyShieldDefault',
                     next,
-                    'Privacy Shield Default'
+                    'Text PII Redaction Default'
                   )
                 }
               />

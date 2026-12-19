@@ -396,7 +396,7 @@ const HowToGuide: React.FC = () => {
                 No guide topics match “{searchQuery}”
               </p>
               <p className="text-xs text-[var(--sys-on-surface-secondary)] max-w-md mx-auto">
-                Try searching for a broader term such as Privacy Shield, bias audit, personas,
+                Try searching for a broader term such as text redaction, bias audit, personas,
                 vouchers, quotas, Google Drive, or account removal.
               </p>
               <div className="pt-2">
@@ -600,10 +600,10 @@ const HowToGuide: React.FC = () => {
               <span>Home</span>
             </Link>
             <a
-              href="/#privacy-shield"
+              href="/#samples"
               className="whitespace-nowrap shrink-0 hover:text-[var(--sys-on-surface)] no-underline"
             >
-              Privacy Shield
+              Samples
             </a>
             <a
               href="/#pricing"

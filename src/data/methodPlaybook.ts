@@ -158,7 +158,7 @@ export const METHOD_PLAYBOOK: Record<StudyMethod, MethodPlaybookEntry> = {
   },
   'Moderated Interview': {
     method: 'Moderated Interview',
-    shortDesc: 'Structured live discussion guide with Privacy Shield, real-time bias alerts, and AI follow-ups.',
+    shortDesc: 'Structured live discussion guide with live note scrubbing, real-time bias alerts, and AI follow-ups.',
     bestFor: 'Deep qualitative discovery, uncovering "why" behind habits, and probing edge cases live.',
     participantFlowSummary:
       'Questions load directly into your Live Session Room as a clickable Discussion Guide checklist—and can also be shared via /s/ as a pre-session async intake.',

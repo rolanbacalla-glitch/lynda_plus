@@ -8,34 +8,17 @@ import {
   Circle,
   Download,
   Loader2,
-  Mic,
   Monitor,
-  ShieldCheck,
   Sparkles,
   Square,
   VideoOff,
 } from 'lucide-react';
 import { useResearch } from '../contexts/ResearchContext';
 import { useAuth } from '../hooks/useAuth';
-import { ASSETS } from '../data/mockData';
-import PrivacyOverlay from '../components/PrivacyOverlay';
 import { analyzeSessionMedia, MAX_MEDIA_BYTES } from '../services/mediaAnalysisService';
 
-type CaptureMode = 'idle' | 'live' | 'simulated';
+type CaptureMode = 'idle' | 'live';
 type CaptureSource = 'camera' | 'screen';
-
-interface RedactionBox {
-  xPct: number;
-  yPct: number;
-  wPct: number;
-  hPct: number;
-  label: string;
-}
-
-const REDACTION_ZONES: RedactionBox[] = [
-  { xPct: 0.08, yPct: 0.12, wPct: 0.24, hPct: 0.36, label: 'FACE REDACTED' },
-  { xPct: 0.44, yPct: 0.56, wPct: 0.44, hPct: 0.26, label: 'BILLING PII MASKED' },
-];
 
 function drawCoverImage(
   ctx: CanvasRenderingContext2D,
@@ -62,90 +45,17 @@ function drawCoverImage(
   ctx.drawImage(source, sx, sy, sw, sh, 0, 0, destW, destH);
 }
 
-function burnPrivacyShieldIntoCanvas(
-  ctx: CanvasRenderingContext2D,
-  scratchCanvas: HTMLCanvasElement,
-  width: number,
-  height: number
-) {
-  const scratchCtx = scratchCanvas.getContext('2d');
-  for (const zone of REDACTION_ZONES) {
-    const x = Math.round(zone.xPct * width);
-    const y = Math.round(zone.yPct * height);
-    const w = Math.round(zone.wPct * width);
-    const h = Math.round(zone.hPct * height);
-
-    if (scratchCtx) {
-      scratchCtx.clearRect(0, 0, scratchCanvas.width, scratchCanvas.height);
-      scratchCtx.drawImage(
-        ctx.canvas,
-        x,
-        y,
-        w,
-        h,
-        0,
-        0,
-        scratchCanvas.width,
-        scratchCanvas.height
-      );
-      const prevSmooth = ctx.imageSmoothingEnabled;
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(
-        scratchCanvas,
-        0,
-        0,
-        scratchCanvas.width,
-        scratchCanvas.height,
-        x,
-        y,
-        w,
-        h
-      );
-      ctx.imageSmoothingEnabled = prevSmooth;
-    }
-
-    ctx.fillStyle = 'rgba(11, 16, 28, 0.58)';
-    ctx.fillRect(x, y, w, h);
-
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '600 14px "JetBrains Mono", monospace';
-    ctx.fillText(zone.label, x + 12, y + 26);
-  }
-
-  // Burned-in audit watermark in top-right corner
-  const badgeW = 310;
-  const badgeH = 30;
-  const bx = width - badgeW - 20;
-  const by = 20;
-  ctx.fillStyle = 'rgba(11, 16, 28, 0.84)';
-  ctx.fillRect(bx, by, badgeW, badgeH);
-  ctx.strokeStyle = 'rgba(52, 211, 153, 0.85)';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(bx, by, badgeW, badgeH);
-  ctx.fillStyle = '#6ee7b7';
-  ctx.font = '600 12px "JetBrains Mono", monospace';
-  ctx.fillText('PRIVACY SHIELD · BURNED-IN PII MASK', bx + 12, by + 19);
-}
-
 const ParticipantRecording: React.FC = () => {
   const { projectId } = useParams();
   const navigate = useNavigate();
-  const { projects, participants, saveSessionAnalysis } = useResearch();
+  const { projects, saveSessionAnalysis } = useResearch();
   const { isDemoMode, signInWithGoogle } = useAuth();
   const project = projects.find((p) => p.id === projectId) || projects[0] || null;
 
   const [captureSource, setCaptureSource] = useState<CaptureSource>('camera');
-  const [participantName, setParticipantName] = useState(
-    participants[0]?.name || 'Participant 1'
-  );
+  const [participantName, setParticipantName] = useState('Participant 1');
   const [isRecording, setIsRecording] = useState(false);
   const [elapsedTime, setElapsedTime] = useState(0);
-  const [shieldActive, setShieldActive] = useState(true);
-  const [voiceAnonymise, setVoiceAnonymise] = useState(false);
   const [captureMode, setCaptureMode] = useState<CaptureMode>('idle');
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
@@ -155,35 +65,10 @@ const ParticipantRecording: React.FC = () => {
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const studioImgRef = useRef<HTMLImageElement | null>(null);
   const streamRefs = useRef<MediaStream[]>([]);
-  const audioCtxRef = useRef<AudioContext | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const rafRef = useRef<number | null>(null);
-  const shieldActiveRef = useRef(shieldActive);
-  const voiceAnonymiseRef = useRef(voiceAnonymise);
-  const isSimulatedCanvasRef = useRef(false);
-
-  useEffect(() => {
-    shieldActiveRef.current = shieldActive;
-  }, [shieldActive]);
-
-  useEffect(() => {
-    voiceAnonymiseRef.current = voiceAnonymise;
-  }, [voiceAnonymise]);
-
-  useEffect(() => {
-    const img = new Image();
-    img.src = ASSETS.heroStudio;
-    studioImgRef.current = img;
-
-    const scratch = document.createElement('canvas');
-    scratch.width = 22;
-    scratch.height = 14;
-    scratchCanvasRef.current = scratch;
-  }, []);
 
   const stopRenderLoop = useCallback(() => {
     if (rafRef.current !== null) {
@@ -194,10 +79,6 @@ const ParticipantRecording: React.FC = () => {
 
   const stopMediaTracks = useCallback(() => {
     stopRenderLoop();
-    if (audioCtxRef.current) {
-      void audioCtxRef.current.close().catch(() => undefined);
-      audioCtxRef.current = null;
-    }
     for (const stream of streamRefs.current) {
       stream.getTracks().forEach((track) => track.stop());
     }
@@ -233,13 +114,11 @@ const ParticipantRecording: React.FC = () => {
   }, [recordedUrl]);
 
   const startCanvasRecorderLoop = useCallback(
-    (audioTracks: MediaStreamTrack[], simulated: boolean) => {
+    (audioTracks: MediaStreamTrack[]) => {
       const canvas = canvasRef.current;
       if (!canvas) return false;
       const ctx = canvas.getContext('2d');
       if (!ctx) return false;
-
-      isSimulatedCanvasRef.current = simulated;
 
       const drawFrame = () => {
         const w = canvas.width;
@@ -248,21 +127,8 @@ const ParticipantRecording: React.FC = () => {
         ctx.fillRect(0, 0, w, h);
 
         const video = videoRef.current;
-        if (!isSimulatedCanvasRef.current && video && video.readyState >= 2) {
+        if (video && video.readyState >= 2) {
           drawCoverImage(ctx, video, video.videoWidth || w, video.videoHeight || h, w, h);
-        } else if (studioImgRef.current && studioImgRef.current.complete) {
-          drawCoverImage(
-            ctx,
-            studioImgRef.current,
-            studioImgRef.current.naturalWidth || w,
-            studioImgRef.current.naturalHeight || h,
-            w,
-            h
-          );
-        }
-
-        if (shieldActiveRef.current && scratchCanvasRef.current) {
-          burnPrivacyShieldIntoCanvas(ctx, scratchCanvasRef.current, w, h);
         }
 
         rafRef.current = window.requestAnimationFrame(drawFrame);
@@ -277,55 +143,9 @@ const ParticipantRecording: React.FC = () => {
       const canvasStream = canvas.captureStream(30);
       streamRefs.current.push(canvasStream);
 
-      let outputAudioTracks = audioTracks;
-      if (voiceAnonymiseRef.current && audioTracks.length > 0 && typeof AudioContext !== 'undefined') {
-        try {
-          const ctx = new AudioContext();
-          audioCtxRef.current = ctx;
-          const dest = ctx.createMediaStreamDestination();
-
-          const lowpass = ctx.createBiquadFilter();
-          lowpass.type = 'lowpass';
-          lowpass.frequency.value = 2200;
-
-          const formantDip = ctx.createBiquadFilter();
-          formantDip.type = 'peaking';
-          formantDip.frequency.value = 480;
-          formantDip.Q.value = 1.4;
-          formantDip.gain.value = -6;
-
-          const delay = ctx.createDelay(0.1);
-          delay.delayTime.value = 0.018;
-
-          const lfo = ctx.createOscillator();
-          lfo.frequency.value = 14;
-          const lfoGain = ctx.createGain();
-          lfoGain.gain.value = 0.0025;
-          lfo.connect(lfoGain);
-          lfoGain.connect(delay.delayTime);
-          lfo.start();
-
-          const compressor = ctx.createDynamicsCompressor();
-          lowpass.connect(formantDip);
-          formantDip.connect(delay);
-          delay.connect(compressor);
-          compressor.connect(dest);
-
-          for (const track of audioTracks) {
-            const src = ctx.createMediaStreamSource(new MediaStream([track]));
-            src.connect(lowpass);
-          }
-
-          streamRefs.current.push(dest.stream);
-          outputAudioTracks = dest.stream.getAudioTracks();
-        } catch {
-          outputAudioTracks = audioTracks;
-        }
-      }
-
       const combined = new MediaStream([
         ...canvasStream.getVideoTracks(),
-        ...outputAudioTracks,
+        ...audioTracks,
       ]);
 
       const preferredMime = [
@@ -379,12 +199,10 @@ const ParticipantRecording: React.FC = () => {
       typeof MediaRecorder !== 'undefined';
 
     if (!canCaptureLive) {
-      setCaptureMode('simulated');
+      setCaptureMode('idle');
       setFallbackNotice(
-        'Camera and screen capture APIs are unavailable in this browser. Recording from simulated canvas with burned-in Privacy Shield.'
+        'Camera and screen capture APIs are unavailable in this browser. Please switch to a modern desktop browser or upload an existing recording from Study Insights.'
       );
-      startCanvasRecorderLoop([], true);
-      setIsRecording(true);
       return;
     }
 
@@ -433,16 +251,14 @@ const ParticipantRecording: React.FC = () => {
         };
       }
 
-      startCanvasRecorderLoop(audioTracks, false);
+      startCanvasRecorderLoop(audioTracks);
       setIsRecording(true);
     } catch {
       stopMediaTracks();
-      setCaptureMode('simulated');
+      setCaptureMode('idle');
       setFallbackNotice(
-        'Camera or screen permission was denied or no device was detected. Recording simulated studio canvas with burned-in Privacy Shield.'
+        'Camera or screen permission was denied, or no capture device was detected. Allow access in your browser settings to record, or upload a clip from Study Insights.'
       );
-      startCanvasRecorderLoop([], true);
-      setIsRecording(true);
     }
   };
 
@@ -470,13 +286,13 @@ const ParticipantRecording: React.FC = () => {
     setAnalyzing(true);
     setAnalysisError(null);
     try {
-      const filename = `${project.id}-privacy-shield.webm`;
+      const filename = `${project.id}-session.webm`;
       const file = new File([recordedBlob], filename, { type: 'video/webm' });
       const result = await analyzeSessionMedia({
         file,
         studyName: project.name,
         studyObjective: project.objective,
-        participantName: participantName.trim() || 'Participant',
+        participantName: participantName.trim() || 'Participant 1',
       });
 
       const mediaObjectUrl = URL.createObjectURL(file);
@@ -515,7 +331,7 @@ const ParticipantRecording: React.FC = () => {
       <div className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-10 text-center space-y-4">
         <h1 className="text-xl font-bold text-[var(--sys-on-surface)]">No study selected</h1>
         <p className="text-sm text-[var(--sys-on-surface-secondary)]">
-          Create a research study first to launch the Privacy Shield Recording Booth.
+          Create a research study first to launch the Recording Booth.
         </p>
         <Link
           to="/dashboard/create"
@@ -528,7 +344,7 @@ const ParticipantRecording: React.FC = () => {
     );
   }
 
-  const downloadFilename = `${project.id}-privacy-shield.webm`;
+  const downloadFilename = `${project.id}-session.webm`;
 
   return (
     <div className="space-y-6">
@@ -538,7 +354,7 @@ const ParticipantRecording: React.FC = () => {
             Recording Booth
           </h1>
           <p className="text-sm text-[var(--sys-on-surface-secondary)] mt-1">
-            {project.name} · Canvas-burned Privacy Shield &amp; WebM capture
+            {project.name} · Camera or screen WebM capture with automatic transcript PII scrubbing
           </p>
         </div>
 
@@ -588,7 +404,7 @@ const ParticipantRecording: React.FC = () => {
             {/* Hidden raw capture feed drawn into the compositing canvas */}
             <video ref={videoRef} autoPlay muted playsInline className="hidden" />
 
-            {/* Live compositing canvas with pixel-burned Privacy Shield */}
+            {/* Live compositing canvas */}
             <canvas
               ref={canvasRef}
               width={1280}
@@ -608,26 +424,32 @@ const ParticipantRecording: React.FC = () => {
 
             {/* Pre-flight standby preview */}
             {!isRecording && !recordedUrl && (
-              <>
-                <img
-                  src={ASSETS.heroStudio}
-                  alt="Camera pre-flight feed"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover opacity-80"
-                />
-                {shieldActive && <PrivacyOverlay />}
-              </>
+              <div className="w-full h-full flex flex-col items-center justify-center gap-3 p-6 text-center text-white/75">
+                {captureSource === 'screen' ? (
+                  <Monitor className="w-10 h-10 text-white/50" />
+                ) : (
+                  <Camera className="w-10 h-10 text-white/50" />
+                )}
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-white">
+                    {captureSource === 'screen'
+                      ? 'Ready to capture screen & microphone'
+                      : 'Ready to capture camera & microphone'}
+                  </p>
+                  <p className="text-xs text-white/60 max-w-sm">
+                    Your browser will prompt for permission when you click Start Recording.
+                  </p>
+                </div>
+              </div>
             )}
 
             <div className="pointer-events-none absolute bottom-4 left-4 z-30 bg-black/80 text-white px-3.5 py-2 rounded-[var(--sys-radius-sm)] border border-white/15 font-mono text-xs tabular-nums">
               {isRecording
                 ? `REC ${formatTime(elapsedTime)} · ${
-                    captureMode === 'live' ? 'Canvas Live WebM' : 'Canvas Simulated WebM'
-                  }${shieldActive ? ' · Shield Burn-In ON' : ''}${
-                    voiceAnonymise ? ' · Voice Mask ON' : ''
+                    captureMode === 'live' ? 'Live WebM' : 'Connecting'
                   }`
                 : recordedUrl
-                  ? `Recorded ${formatTime(elapsedTime)} · Burned-in WebM Ready`
+                  ? `Recorded ${formatTime(elapsedTime)} · WebM Ready`
                   : `Standby · ${captureSource === 'screen' ? 'Screen + Mic' : 'Camera + Mic'} Ready`}
             </div>
           </div>
@@ -694,25 +516,6 @@ const ParticipantRecording: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setShieldActive((s) => !s)}
-              className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2 text-xs sys-btn-secondary cursor-pointer"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{shieldActive ? 'Disable Privacy Mask' : 'Enable Privacy Mask'}</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={isRecording}
-              onClick={() => setVoiceAnonymise((v) => !v)}
-              className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2 text-xs sys-btn-secondary cursor-pointer disabled:opacity-50"
-            >
-              <Mic className="w-3.5 h-3.5" />
-              <span>{voiceAnonymise ? 'Voice Mask: On' : 'Voice Mask: Off'}</span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => {
                 handleStopRecording();
                 navigate('/dashboard/sessions');
@@ -759,7 +562,7 @@ const ParticipantRecording: React.FC = () => {
               type="text"
               value={participantName}
               onChange={(e) => setParticipantName(e.target.value)}
-              placeholder="e.g. Sarah Chen"
+              placeholder="e.g. Participant 1"
               className="w-full h-9 px-3 text-xs sys-input"
             />
           </div>
@@ -768,11 +571,10 @@ const ParticipantRecording: React.FC = () => {
             <h2 className="text-base font-bold text-[var(--sys-on-surface)]">Pre-Flight Checklist</h2>
             <ul className="space-y-3 text-sm text-[var(--sys-on-surface-secondary)]">
               {[
-                '1280×720 Canvas burn-in Privacy Shield pixelation',
-                'Optional Web Audio vocal formant & pitch masking',
                 'Camera + Mic or Screen Share + Mic WebM capture',
-                'Direct Gemini transcription & chapter synthesis',
-                'Client-side PII scrubbing before storage',
+                '1280×720 local browser recording before upload',
+                'Automatic text PII scrubbing on generated transcripts & notes',
+                'Use dummy credentials when testing live forms (video is not auto-masked)',
               ].map((item) => (
                 <li key={item} className="flex items-start gap-2.5">
                   <Check className="w-4 h-4 text-[var(--sys-primary)] shrink-0 mt-0.5" />

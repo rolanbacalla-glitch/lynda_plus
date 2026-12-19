@@ -53,10 +53,10 @@ const SampleGallery: React.FC = () => {
               03. Interactive Sample Gallery
             </p>
             <h2 className="text-3xl md:text-4xl font-bold text-[var(--sys-on-surface)] leading-tight mb-3">
-              Inspect real research artefacts with zero sign-up.
+              Inspect example research artefacts with zero sign-up.
             </h2>
             <p className="text-base text-[var(--sys-on-surface-secondary)] leading-relaxed">
-              Explore synthesised findings, neutrality-audited scripts, and client-side redacted transcripts across regulated workflows—or launch any study as a participant.
+              Explore illustrative findings, neutrality-audited scripts, and live client-side PII scrubbing on demo transcripts—or try any example study in the participant runner.
             </p>
           </div>
 

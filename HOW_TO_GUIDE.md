@@ -1,6 +1,6 @@
 # LyndaPlus — User & Administrator How-To Guide
 
-Welcome to **LyndaPlus**, a compliance-first user research platform designed for regulated product, design, and research teams. Use this guide to compose unbiased studies, pre-test scripts with AI personas, protect customer PII with Client-Side Privacy Shield, run moderated or unmoderated sessions, synthesise evidence into tracked tasks, and administer workspace governance.
+Welcome to **LyndaPlus**, a user research platform designed for product, design, and research teams. Use this guide to compose unbiased studies, pre-test scripts with AI personas, apply automatic text PII redaction, run moderated or unmoderated sessions, synthesise evidence into tracked tasks, and administer workspace governance.
 
 > **In-App Guide:** You can also browse an interactive, searchable version of this guide inside the app at **`/guide`** (public) or **`/dashboard/guide`** (when signed in).
 
@@ -28,19 +28,20 @@ Navigate to **`/login`** (or click **Sign In** from the landing page):
 
 ---
 
-## 2. Testing Client-Side Privacy Shield
+## 2. Automatic Text PII Redaction
 
-LyndaPlus redacts sensitive customer data **inside the participant's browser buffer** before video or transcript bytes ever reach cloud storage.
+LyndaPlus automatically scrubs common personal identifiers from **written responses, live notes, and generated transcripts** using a shared deterministic module (`src/utils/piiScrubber.ts`) on both the browser and server.
 
-### 2.1 Homepage Interactive Preview (`/#privacy-shield`)
-1. Toggle **Biometric Face Blur**, **Card, IBAN & Sort Code Mask**, and **Customer Email & Account ID** to inspect live DOM and camera redaction.
-2. Switch to **Local Webcam Test** and click **Start Local Camera Test** to verify real-time canvas blurring locally on your own camera (no frames are uploaded).
-3. Click **Generate Audit Receipt** to create a SHA-256 signed JSON proof manifest and download it for InfoSec or compliance sign-off.
+### 2.1 Covered Text Patterns
+- Email addresses (`[REDACTED_EMAIL]`)
+- IBANs — case-insensitive with ISO 7064 mod-97 checksum validation (`[REDACTED_IBAN]`)
+- Payment card numbers — 13–19 digits with Luhn checksum validation (`[REDACTED_CARD]`)
+- UK National Insurance numbers (`[REDACTED_NI]`)
+- UK sort codes and 8-digit account numbers in banking context (`[REDACTED_SORT_CODE]`, `[REDACTED_ACCOUNT]`)
+- UK, EU, and international phone numbers (`[REDACTED_PHONE]`)
+- UK postcodes (`[REDACTED_POSTCODE]`)
 
-### 2.2 Privacy Shield Inside Live Studies & Recordings
-- Enable **Privacy Shield** in **Study Composer** (`/dashboard/create`) or when scheduling a session (`/dashboard/sessions`).
-- In **Recording Booth** (`/dashboard/projects/:projectId/record`), redaction zones are pixel-burned directly onto the recording canvas before WebM encoding.
-- In **Live Sessions** (`/dashboard/projects/:projectId/session`), moderators can verify Privacy Shield status and export redaction certificates per session.
+> **Important limitation:** Redaction currently applies to **text only**. Video frames, audio voices, and free-text person names are not automatically masked—ask participants to use dummy details when sharing screens or recording.
 
 ---
 
@@ -78,7 +79,7 @@ Before recruiting paid human participants, dry-run your script with synthetic pe
 
 ### 5.1 Sharing Public Study Links (`/s/:studyId`)
 1. Publish your study as **Live** and preview the participant experience via **Study Preview** (`/dashboard/preview`).
-2. Copy the shareable URL (`https://<your-app-url>/s/<studyId>`). Participants complete the study with **no login required**, and any personal identifiers entered in responses are scrubbed by Privacy Shield.
+2. Copy the shareable URL (`https://<your-app-url>/s/<studyId>`). Participants complete the study with **no login required**, and common identifiers entered in written responses are scrubbed automatically.
 
 ### 5.2 Participant Panel & External Recruiting
 - **Participant Panel (`/dashboard/panel`)**: Maintain your own BYO customer panel with tags, reliability scores, shortlisting, and session history.
@@ -92,7 +93,7 @@ Before recruiting paid human participants, dry-run your script with synthetic pe
 ### 6.1 Recording Booth (`/dashboard/projects/:projectId/record`)
 1. Open a study's recording booth from **Overview** or **Sessions**.
 2. Choose **Camera**, **Screen Share**, or **Simulated Feed** (helpful when testing without a camera).
-3. Start and stop recording to capture a Privacy-Shielded `.webm` clip locally, or upload an existing audio/video recording.
+3. Start and stop recording to capture a `.webm` clip locally, or upload an existing audio/video recording.
 4. Click **Analyse Recording** to run Gemini transcription and thematic synthesis, automatically generating structured findings in **Study Insights**.
 
 ### 6.2 Study Insights & Action Items
@@ -123,12 +124,12 @@ Before recruiting paid human participants, dry-run your script with synthetic pe
 
 Verified workspace administrators have access to the **Admin Control Centre**:
 
-- **Governance (`?tab=governance`)**: Enforce SAML SSO, mandatory Privacy Shield defaults, UK/EU data residency (`EU-West (London)`, `EU-Central (Frankfurt)`, `UK-South`), British English defaults, and adjust the global synthesis pool.
+- **Governance (`?tab=governance`)**: Configure Automatic Text PII Redaction defaults, UK/EU data residency (`EU-West (London)`, `EU-Central (Frankfurt)`, `UK-South`), British English defaults, and adjust the global synthesis pool.
 - **Users & Workgroups (`?tab=users`)**:
   - View **Active**, **Suspended**, and **Pending** (unverified email) users in one table.
   - Approve, suspend, change plan tier, or permanently **Deny / Delete** any user (including pending sign-ups).
   - Edit hours inline or click **Reset** (single user) / **Reset Quotas** (bulk) to restore plan-default hours, zero out balances, or set a custom quota.
-  - Create workgroups with seat caps, regional routing, and Privacy Shield locks, and grant/revoke delegated admins.
+  - Create workgroups with seat caps, regional routing, and text PII redaction locks, and grant/revoke delegated admins.
 - **Billing, Sales & Vouchers (`?tab=billing`)**:
   - Log enterprise invoices or comped grants and export the billing ledger as CSV.
   - Use **Voucher Creation & Generator** to create custom codes, click **Generate** for a random code, or switch to **Batch Generator** to mint 1–50 unique codes at once, copy all, filter by status (`Active`, `Paused`, `Ended`), and export as CSV.

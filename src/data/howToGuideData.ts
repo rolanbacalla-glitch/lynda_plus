@@ -70,11 +70,11 @@ export const GUIDE_CATEGORIES: Array<{ id: GuideCategory; label: string }> = [
 
 export const QUICK_START_CHECKLIST: QuickStartItem[] = [
   {
-    id: 'test-privacy-shield',
-    label: 'Test Client-Side Privacy Shield live',
-    detail: 'Toggle face blur, IBAN masking, and generate a SHA-256 JSON audit receipt on the homepage preview.',
-    dashboardTo: '/#privacy-shield',
-    publicTo: '/#privacy-shield',
+    id: 'test-text-redaction',
+    label: 'Inspect automatic text PII redaction',
+    detail: 'Open the Sample Gallery Redacted Transcript tab to see checksum-validated scrubbing on demo text.',
+    dashboardTo: '/#samples',
+    publicTo: '/#samples',
   },
   {
     id: 'sign-in-or-demo',
@@ -100,7 +100,7 @@ export const QUICK_START_CHECKLIST: QuickStartItem[] = [
   {
     id: 'record-and-synthesise',
     label: 'Capture or upload a session recording',
-    detail: 'Record via camera, screen share, or simulated feed with Privacy Shield burn-in, then synthesise into Study Insights.',
+    detail: 'Record via camera or screen share, or upload a clip, then synthesise into Study Insights with scrubbed transcripts.',
     dashboardTo: '/dashboard/sessions',
     publicTo: '/login',
   },
@@ -118,7 +118,7 @@ export const PLAN_QUOTA_REFERENCE: PlanQuotaRow[] = [
     plan: 'Free',
     defaultHours: '15.0h',
     whoFor: 'Individual researchers getting started',
-    keyHighlights: 'Personal quota, Observer Bias Audits, Privacy Shield, voucher redemption',
+    keyHighlights: 'Personal quota, Observer Bias Audits, text PII scrubbing, voucher redemption',
   },
   {
     plan: 'Starter',
@@ -136,7 +136,7 @@ export const PLAN_QUOTA_REFERENCE: PlanQuotaRow[] = [
     plan: 'Enterprise',
     defaultHours: '250.0h',
     whoFor: 'Regulated orgs & multi-squad UXR ops',
-    keyHighlights: 'Workgroup Privacy Shield locks, SAML SSO policy, delegated admins',
+    keyHighlights: 'Workgroup redaction locks, delegated admins, governance controls',
   },
 ];
 
@@ -181,46 +181,41 @@ export const GUIDE_CHAPTERS: GuideChapter[] = [
     ],
   },
   {
-    id: 'privacy-shield',
+    id: 'text-redaction',
     number: '02',
-    title: 'Client-Side Privacy Shield & Audit Receipts',
+    title: 'Automatic Text PII Redaction',
     category: 'privacy',
     categoryLabel: 'Privacy & Vault',
     audience: 'All Users',
-    readTime: '3 min read',
+    readTime: '2 min read',
     summary:
-      'Mask faces, card numbers, IBANs, and customer emails inside the browser buffer before any recording bytes leave the participant’s device.',
+      'LyndaPlus automatically scrubs common personal identifiers from written participant responses, notes, and generated transcripts using shared deterministic rules.',
     steps: [
       {
-        title: 'Inspect live masking in the homepage simulator',
+        title: 'What gets scrubbed automatically',
         detail:
-          'Visit the Privacy Shield section on the landing page and toggle Biometric Face Blur, Card/IBAN & Sort Code Mask, and Customer Email & Account ID to watch sensitive fields blur and unblur in real time.',
+          'Email addresses, ISO 7064 mod-97 validated IBANs, Luhn-validated payment card numbers, UK National Insurance numbers, contextual UK sort codes and account numbers, UK/EU/international phone numbers, and UK postcodes.',
       },
       {
-        title: 'Verify frame-by-frame masking on your webcam',
+        title: 'Where text redaction runs',
         detail:
-          'Switch to the Local Webcam Test tab and click Start Local Camera Test. Canvas blurring runs 100% locally on your device—no frames are recorded or uploaded.',
+          'Scrubbing runs in the browser before study responses or live notes leave the device, and again on the server using the same shared module after transcription and before synthesis.',
       },
       {
-        title: 'Generate a signed SHA-256 Audit Receipt',
+        title: 'Compare raw vs. scrubbed demo text',
         detail:
-          'Click Generate Audit Receipt to sign a pre-ingestion manifest and download the JSON certificate for InfoSec, GDPR, FCA, or HIPAA compliance records.',
-      },
-      {
-        title: 'Enforce Privacy Shield in real studies & recordings',
-        detail:
-          'Keep Privacy Shield enabled in Study Composer and Sessions. During Recording Booth capture, redaction zones are pixel-burned directly onto the recording canvas before WebM encoding.',
+          'Visit the Sample Gallery on the homepage and open the Redacted Transcript tab to inspect how identifiers are replaced with tokens such as [REDACTED_EMAIL] or [REDACTED_IBAN].',
       },
     ],
     callout: {
-      label: 'Compliance note',
-      text: 'Workspace administrators can enforce Mandatory Privacy Shield Default globally or lock it per workgroup so researchers cannot accidentally turn redaction off.',
+      label: 'Important limitation',
+      text: 'Automatic redaction currently applies to text only (not video frames, audio voices, or free-text person names). Always ask participants to use dummy details when sharing screens or recording.',
     },
     actions: [
       {
-        label: 'Try Interactive Privacy Shield',
-        dashboardTo: '/#privacy-shield',
-        publicTo: '/#privacy-shield',
+        label: 'View Sample Gallery',
+        dashboardTo: '/#samples',
+        publicTo: '/#samples',
       },
       {
         label: 'Open Sessions',
@@ -332,7 +327,7 @@ export const GUIDE_CHAPTERS: GuideChapter[] = [
       {
         title: 'Preview and share your public study link (/s/:studyId)',
         detail:
-          'Once a study is set to Live, open Study Preview to verify the participant flow, then copy the /s/<studyId> URL. Participants complete the study without needing a LyndaPlus account, and Privacy Shield scrubs personal identifiers automatically.',
+          'Once a study is set to Live, open Study Preview to verify the participant flow, then copy the /s/<studyId> URL. Participants complete the study without needing a LyndaPlus account, and common identifiers in written responses are scrubbed automatically.',
       },
       {
         title: 'Manage your BYO Participant Panel',
@@ -347,7 +342,7 @@ export const GUIDE_CHAPTERS: GuideChapter[] = [
       {
         title: 'Schedule and run moderated sessions',
         detail:
-          'In Sessions, schedule interviews with Privacy Shield enabled, export .ics calendar invites, and launch the live session view to track highlights in real time.',
+          'In Sessions, schedule interviews, export .ics calendar invites, and launch the live session view to capture notes and highlights in real time.',
       },
     ],
     actions: [
@@ -377,12 +372,12 @@ export const GUIDE_CHAPTERS: GuideChapter[] = [
     audience: 'Researchers',
     readTime: '4 min read',
     summary:
-      'Record camera or screen sessions with burned-in Privacy Shield, transcribe and synthesise clips into severity-ranked insights, and hand off tasks to engineering.',
+      'Record camera or screen sessions, transcribe and synthesise clips into severity-ranked insights with scrubbed transcripts, and hand off tasks to engineering.',
     steps: [
       {
         title: 'Capture or upload media in Recording Booth',
         detail:
-          'From any study card or Sessions list, open the Recording Booth. Choose Camera, Screen Share, or Simulated Feed to record a Privacy-Shielded .webm clip locally, or upload an existing audio/video file.',
+          'From any study card or Sessions list, open the Recording Booth. Choose Camera, Screen Share, or Simulated Feed to record a .webm clip locally, or upload an existing audio/video file.',
       },
       {
         title: 'Run AI transcription & thematic synthesis',
@@ -506,7 +501,7 @@ export const GUIDE_CHAPTERS: GuideChapter[] = [
       {
         title: 'Enforce global governance policies',
         detail:
-          'In Admin Console → Governance, configure SAML SSO enforcement, Mandatory Privacy Shield Default, UK/EU Data Residency (London, Frankfurt, or UK-South), en-GB spelling defaults, and the global synthesis pool.',
+          'In Admin Console → Governance, configure Automatic Text PII Redaction defaults, UK/EU Data Residency (London, Frankfurt, or UK-South), en-GB spelling defaults, and the global synthesis pool.',
       },
       {
         title: 'Manage Active, Suspended & Pending users',

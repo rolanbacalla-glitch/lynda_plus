@@ -1311,7 +1311,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                 onChange={(e) => setWgLockPrivacy(e.target.checked)}
                 className="rounded"
               />
-              <span>Enforce Privacy Shield PII redaction lock for this workgroup</span>
+              <span>Lock automatic text PII redaction for this workgroup</span>
             </label>
 
             <button
@@ -1331,7 +1331,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
               Active &amp; Archived Workgroups ({workgroups.length})
             </h2>
             <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-1">
-              Manage seat caps, regional routing, Privacy Shield locks, and archive status.
+              Manage seat caps, regional routing, text PII redaction locks, and archive status.
             </p>
           </div>
           <div className="divide-y divide-[var(--sys-outline-variant)]">
@@ -1378,22 +1378,22 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                         onClick={() => {
                           const unlocking = wg.privacyShieldLocked;
                           onRequestDelete({
-                            label: `${unlocking ? 'Unlock' : 'Lock'} Privacy Shield for "${wg.name}"`,
+                            label: `${unlocking ? 'Unlock' : 'Lock'} Text PII Redaction for "${wg.name}"`,
                             description: unlocking
-                              ? 'Disabling the Privacy Shield lock allows researchers in this workgroup to turn off automatic PII redaction on studies.'
-                              : 'Locking Privacy Shield enforces mandatory PII redaction across all studies in this workgroup.',
+                              ? 'Disabling this lock allows researchers in this workgroup to adjust text PII redaction defaults on studies.'
+                              : 'Locking this enforces automatic text PII redaction across all studies in this workgroup.',
                             severity: unlocking ? 'danger' : 'warning',
-                            confirmLabel: unlocking ? 'Unlock Privacy Shield' : 'Enforce Privacy Lock',
+                            confirmLabel: unlocking ? 'Unlock Redaction' : 'Enforce Redaction Lock',
                             impactDetails: [
                               `Workgroup: ${wg.name} (${assignedCount} assigned members)`,
-                              `Privacy Shield Lock: ${wg.privacyShieldLocked ? 'Locked' : 'Flexible'} → ${!wg.privacyShieldLocked ? 'Locked' : 'Flexible'}`,
+                              `Text Redaction Lock: ${wg.privacyShieldLocked ? 'Locked' : 'Flexible'} → ${!wg.privacyShieldLocked ? 'Locked' : 'Flexible'}`,
                             ],
                             onConfirm: async () => {
                               await updateWorkgroup(wg.id, {
                                 privacyShieldLocked: !wg.privacyShieldLocked,
                               });
                               onNotice(
-                                `Privacy Shield lock ${
+                                `Text PII redaction lock ${
                                   !wg.privacyShieldLocked ? 'enabled' : 'disabled'
                                 } for ${wg.name}.`
                               );
@@ -1402,7 +1402,7 @@ const AdminUsersWorkgroupsTab: React.FC<AdminUsersWorkgroupsTabProps> = ({
                         }}
                         className="px-2.5 py-1.5 text-xs sys-btn-secondary cursor-pointer"
                       >
-                        {wg.privacyShieldLocked ? 'Privacy Locked' : 'Privacy Flexible'}
+                        {wg.privacyShieldLocked ? 'Redaction Locked' : 'Redaction Flexible'}
                       </button>
 
                       <button

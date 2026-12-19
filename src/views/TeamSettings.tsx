@@ -252,7 +252,7 @@ const TeamSettings: React.FC = () => {
     next: boolean
   ) => {
     if (!isAdmin) return;
-    const label = key === 'samlSsoEnforced' ? 'SAML SSO Enforcement' : 'Privacy Shield Default';
+    const label = key === 'samlSsoEnforced' ? 'SAML SSO Enforcement' : 'Text PII Redaction Default';
     setPendingWarning({
       label: `${next ? 'Enable' : 'Disable'} ${label}`,
       description: !next
@@ -527,41 +527,7 @@ const TeamSettings: React.FC = () => {
             </h2>
             <div className="text-xs space-y-2 text-[var(--sys-on-surface-secondary)]">
               <div className="flex items-center justify-between py-1.5 border-b border-[var(--sys-outline-variant)]">
-                <span>SAML SSO Enforcement</span>
-                {isAdmin ? (
-                  <button
-                    type="button"
-                    disabled={savingPolicy}
-                    onClick={() =>
-                      void handleTogglePolicy(
-                        'samlSsoEnforced',
-                        !workspaceSettings.samlSsoEnforced
-                      )
-                    }
-                    className="font-mono font-semibold underline cursor-pointer"
-                    style={{
-                      color: workspaceSettings.samlSsoEnforced
-                        ? 'var(--sys-success-fg)'
-                        : 'var(--sys-on-surface-tertiary)',
-                    }}
-                  >
-                    {workspaceSettings.samlSsoEnforced ? 'Active' : 'Disabled'}
-                  </button>
-                ) : (
-                  <span
-                    className="font-mono font-semibold"
-                    style={{
-                      color: workspaceSettings.samlSsoEnforced
-                        ? 'var(--sys-success-fg)'
-                        : 'var(--sys-on-surface-tertiary)',
-                    }}
-                  >
-                    {workspaceSettings.samlSsoEnforced ? 'Active' : 'Disabled'}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center justify-between py-1.5 border-b border-[var(--sys-outline-variant)]">
-                <span>Privacy Shield Default</span>
+                <span>Text PII Redaction Default</span>
                 {isAdmin ? (
                   <button
                     type="button"

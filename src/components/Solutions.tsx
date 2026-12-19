@@ -21,28 +21,28 @@ const SOLUTIONS_DATA: Record<CategoryKey, { title: string; items: SolutionDetail
       {
         id: 'fintech',
         label: 'Fintech & Payments',
-        headline: 'Test live checkout, KYC & treasury screens with zero PII exposure',
+        headline: 'Audit scripts and scrub sensitive text in billing & checkout studies',
         summary:
-          'Stop testing stripped-down Figma mocks when real friction lives in production. Privacy Shield masks IBANs, cards, balances, and faces in-browser prior to storage.',
+          'Catch leading prompts before launch and automatically scrub emails, IBANs, card numbers, sort codes, and UK postcodes from written participant responses and transcripts.',
         workflow: [
-          'Enforce automated financial DOM & face masking per study',
-          'Keep recordings & Firestore indexes inside London (europe-west2)',
-          'Export compliance-ready briefs straight to Google Drive for Legal review',
+          'Run Observer Bias Audits on every script before fieldwork begins',
+          'Keep study data & Firestore indexes inside London (europe-west2)',
+          'Export structured briefs straight to Google Drive for team review',
         ],
-        metric: 'FCA & GDPR pre-ingestion compliance',
+        metric: 'UK/EU data residency (europe-west2)',
       },
       {
         id: 'healthcare',
         label: 'Digital Health & Clinical',
-        headline: 'Protect patient narratives while fixing high-stakes clinician workflows',
+        headline: 'Capture clinician feedback with structured, unbiased research workflows',
         summary:
-          'Capture exact UI hesitation across EHR portals and patient onboarding while redacting personal health identifiers before frames leave the browser.',
+          'Combine first-click, five-second, and moderated discovery studies with automatic text PII redaction on written notes and transcripts.',
         workflow: [
-          'Apply biometric face blur and patient-ID DOM masking automatically',
+          'Automatically scrub common identifiers from responses and transcripts',
           'Route consent-verified BYO patient panels without third-party data brokers',
           'Share clip-backed evidence with unlimited clinician & compliance viewers',
         ],
-        metric: 'Built for HIPAA & NHS DSPT workflows',
+        metric: 'Automatic text PII redaction',
       },
       {
         id: 'b2b-saas',
@@ -67,13 +67,13 @@ const SOLUTIONS_DATA: Record<CategoryKey, { title: string; items: SolutionDetail
         label: 'Research Ops & UX Leads',
         headline: 'Set methodological & compliance guardrails across every squad',
         summary:
-          'Democratise research safely—every PM script passes neutrality checks and every recording passes Privacy Shield automatically.',
+          'Democratise research safely—every PM script passes neutrality checks and written participant responses pass automatic text PII redaction.',
         workflow: [
           'Audit Google Drive scripts in bulk before fieldwork begins',
           'Enforce owner-scoped Firestore governance and role permissions',
           'Maintain a single auditable trail of Drive exports and clips',
         ],
-        metric: '100% script neutrality coverage',
+        metric: 'Pre-launch bias & spelling checks',
       },
       {
         id: 'product-managers',
@@ -86,7 +86,7 @@ const SOLUTIONS_DATA: Record<CategoryKey, { title: string; items: SolutionDetail
           'Export concise Google Doc synthesis briefs for leadership reviews',
           'Convert high-mention friction into formatted engineering issues',
         ],
-        metric: 'Saves 14+ hours per 10-interview sprint',
+        metric: 'Google Drive, Linear & Jira handoff',
       },
       {
         id: 'product-designers',
@@ -99,7 +99,7 @@ const SOLUTIONS_DATA: Record<CategoryKey, { title: string; items: SolutionDetail
           'Verify production checkout & onboarding flows with masked real data',
           'Share timestamped evidence clips with zero viewer seat limits',
         ],
-        metric: 'Results back in under 2 hours median',
+        metric: 'First-click, 5-second & Figma embeds',
       },
     ],
   },

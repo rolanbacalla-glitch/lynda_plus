@@ -50,11 +50,9 @@ import {
   compressImageFileToStimulusDataUrl,
   isSafeStimulusImageUrl,
 } from '../services/stimulusImageService';
-import { ASSETS, mockThemes, type InsightItem } from '../data/mockData';
+import { ASSETS, type InsightItem } from '../data/mockData';
 import { METHOD_PLAYBOOK } from '../data/methodPlaybook';
 import { auditResearchQuestion } from '../data/biasAnalyzer';
-
-const HIGHLIGHT_REEL_VIDEO_URL = `${import.meta.env.BASE_URL}samples/ux-highlight-reel.mp4`;
 
 function escapeCsvCell(value: unknown): string {
   const raw = String(value ?? '');
@@ -62,36 +60,6 @@ function escapeCsvCell(value: unknown): string {
   const neutralized = /^[=+\-@\t\r]/.test(trimmedLeading) ? `'${raw}` : raw;
   return `"${neutralized.replace(/"/g, '""')}"`;
 }
-
-const VIDEO_CHAPTERS = [
-  {
-    id: 'ch1',
-    time: '04:12',
-    startSeconds: 0,
-    label: 'Address lookup friction',
-    speaker: 'Sarah Chen',
-    quote:
-      '“I typed my street name into the lookup field and thought the form froze when manual entry disappeared.”',
-  },
-  {
-    id: 'ch2',
-    time: '09:40',
-    startSeconds: 6,
-    label: 'Order summary clarity',
-    speaker: 'Marcus Miller',
-    quote:
-      '“Seeing the line-item tax next to the Confirm button gave me immediate confidence on the final charge.”',
-  },
-  {
-    id: 'ch3',
-    time: '14:05',
-    startSeconds: 24,
-    label: 'Seat role hesitation',
-    speaker: 'Elena Rodriguez',
-    quote:
-      '“I wanted to invite our PM as a viewer, but I had to hover over a tiny icon to confirm they couldn’t edit scripts.”',
-  },
-];
 
 interface TimelineMarker {
   id: string;
@@ -104,67 +72,14 @@ interface TimelineMarker {
   chapterId: string;
 }
 
-const UNIFIED_TIMELINE_MARKERS: TimelineMarker[] = [
-  {
-    id: 'tm-1',
-    pct: 12,
-    time: '04:12',
-    startSeconds: 0,
-    kind: 'hesitation',
-    label: '4.2s Rage-Click Spike',
-    detail: 'Participants clicked disabled postcode suggestion 3× before finding manual entry.',
-    chapterId: 'ch1',
-  },
-  {
-    id: 'tm-2',
-    pct: 36,
-    time: '07:18',
-    startSeconds: 4,
-    kind: 'redaction',
-    label: 'In-Buffer IBAN Masking',
-    detail: 'Privacy Shield scrubbed 2 live sort codes and 1 card PAN in browser memory.',
-    chapterId: 'ch2',
-  },
-  {
-    id: 'tm-3',
-    pct: 58,
-    time: '09:40',
-    startSeconds: 6,
-    kind: 'chapter',
-    label: 'Order Summary Clarity',
-    detail: 'Tax line item adjacent to Confirm reduced final-step hesitation.',
-    chapterId: 'ch2',
-  },
-  {
-    id: 'tm-4',
-    pct: 84,
-    time: '14:05',
-    startSeconds: 24,
-    kind: 'hesitation',
-    label: 'Role Permission Hover Loop',
-    detail: 'PMs hovered seat permission badges for 6.1s to verify Viewer vs. Editor scope.',
-    chapterId: 'ch3',
-  },
-];
-
-const SEGMENT_SPLITS = [
-  {
-    id: 'split-1',
-    topic: 'SSO & Workspace Permission Gates',
-    segmentA: { name: 'Enterprise Legal & Security', stance: 'Mandates SAML SSO before sharing clip URLs', share: '4/4 accounts' },
-    segmentB: { name: 'Self-Serve Product Squads', stance: 'Abandoned onboarding when SSO blocked 1-click invite', share: '3/4 squads' },
-    impact: 'High churn risk on self-serve activation · Keep guest viewer links token-scoped',
-    chapterId: 'ch3',
-  },
-  {
-    id: 'split-2',
-    topic: 'Address Lookup vs. Manual Override',
-    segmentA: { name: 'UK Retail Buyers', stance: 'Preferred automatic postcode autocomplete', share: '5/6 users' },
-    segmentB: { name: 'EU / Corporate Treasury', stance: 'Needed immediate manual multi-line input', share: '4/4 users' },
-    impact: '£18k/mo estimated checkout drop-off · Surface manual fallback link upfront',
-    chapterId: 'ch1',
-  },
-];
+interface SegmentSplitItem {
+  id: string;
+  topic: string;
+  segmentA: { name: string; stance: string; share: string };
+  segmentB: { name: string; stance: string; share: string };
+  impact: string;
+  chapterId?: string;
+}
 
 const ProjectInsights: React.FC = () => {
   const { projectId } = useParams();
@@ -191,7 +106,7 @@ const ProjectInsights: React.FC = () => {
   const [severityFilter, setSeverityFilter] = useState<'All' | InsightItem['severity']>('All');
   const [selectedAnalysisId, setSelectedAnalysisId] = useState<string>('');
   const [activeChapterId, setActiveChapterId] = useState(
-    searchParams.get('chapter') || VIDEO_CHAPTERS[0].id
+    searchParams.get('chapter') || ''
   );
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
@@ -216,7 +131,7 @@ const ProjectInsights: React.FC = () => {
   const [questionError, setQuestionError] = useState<string | null>(null);
   const figmaPrototypeUrl = figmaDraft ?? project?.figmaUrl ?? '';
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [selectedTimelineId, setSelectedTimelineId] = useState<string>(UNIFIED_TIMELINE_MARKERS[0].id);
+  const [selectedTimelineId, setSelectedTimelineId] = useState<string>('');
   const [showNewForm, setShowNewForm] = useState(false);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [newTitle, setNewTitle] = useState('');
@@ -266,12 +181,12 @@ const ProjectInsights: React.FC = () => {
     projectAnalyses.find((a) => a.id === selectedAnalysisId) || projectAnalyses[0] || null;
 
   const displayChapters = useMemo(
-    () => (activeAnalysis?.chapters?.length ? activeAnalysis.chapters : VIDEO_CHAPTERS),
+    () => (activeAnalysis?.chapters?.length ? activeAnalysis.chapters : []),
     [activeAnalysis]
   );
 
   const displayThemes = useMemo(
-    () => (activeAnalysis?.themes?.length ? activeAnalysis.themes : mockThemes),
+    () => (activeAnalysis?.themes?.length ? activeAnalysis.themes : []),
     [activeAnalysis]
   );
 
@@ -310,13 +225,9 @@ const ProjectInsights: React.FC = () => {
   }, [allProjectInsights, severityFilter]);
 
   const activeChapter =
-    displayChapters.find((c) => c.id === activeChapterId) || displayChapters[0];
+    displayChapters.find((c) => c.id === activeChapterId) || displayChapters[0] || null;
 
   const displayTimelineMarkers = useMemo<TimelineMarker[]>(() => {
-    if (!activeAnalysis && allProjectInsights.length === 0 && projectResponses.length === 0) {
-      return UNIFIED_TIMELINE_MARKERS;
-    }
-
     const totalPiiRedacted = projectResponses.reduce((sum, r) => sum + (r.piiRedactedCount || 0), 0);
     const derived: TimelineMarker[] = displayChapters.slice(0, 4).map((ch, idx) => {
       const pct = Math.min(92, Math.max(10, Math.round(((idx + 1) / (displayChapters.length + 1)) * 100)));
@@ -348,14 +259,14 @@ const ProjectInsights: React.FC = () => {
         kind: 'redaction',
         label: `${totalPiiRedacted} PII Item${totalPiiRedacted === 1 ? '' : 's'} Scrubbed`,
         detail: 'Sensitive identifiers redacted in browser memory before Firestore persistence.',
-        chapterId: displayChapters[0]?.id || activeChapter.id,
+        chapterId: displayChapters[0]?.id || '',
       });
     }
 
-    return derived.length > 0 ? derived : UNIFIED_TIMELINE_MARKERS;
-  }, [activeAnalysis, allProjectInsights, projectResponses, displayChapters, activeChapter]);
+    return derived;
+  }, [allProjectInsights, projectResponses, displayChapters]);
 
-  const displaySegmentSplits = useMemo(() => {
+  const displaySegmentSplits = useMemo<SegmentSplitItem[]>(() => {
     const criticalInsights = allProjectInsights.filter((i) => i.severity === 'Critical');
     const positiveOrOpp = allProjectInsights.filter(
       (i) => i.severity === 'Positive' || i.severity === 'Opportunity'
@@ -363,15 +274,7 @@ const ProjectInsights: React.FC = () => {
     const confidentResp = projectResponses.filter((r) => r.confidence >= 4);
     const hesitantResp = projectResponses.filter((r) => r.confidence <= 2);
 
-    if (
-      !activeAnalysis &&
-      allProjectInsights.length === 0 &&
-      projectResponses.length === 0
-    ) {
-      return SEGMENT_SPLITS;
-    }
-
-    const splits: typeof SEGMENT_SPLITS = [];
+    const splits: SegmentSplitItem[] = [];
     if (criticalInsights[0] && positiveOrOpp[0]) {
       splits.push({
         id: `live-split-insights-${project?.id || 'study'}`,
@@ -387,7 +290,7 @@ const ProjectInsights: React.FC = () => {
           share: `${positiveOrOpp[0].mentions} mention${positiveOrOpp[0].mentions === 1 ? '' : 's'}`,
         },
         impact: criticalInsights[0].description,
-        chapterId: displayChapters[0]?.id || activeChapter.id,
+        chapterId: displayChapters[0]?.id,
       });
     }
 
@@ -406,12 +309,12 @@ const ProjectInsights: React.FC = () => {
           share: `${hesitantResp.length}/${projectResponses.length} responses`,
         },
         impact: 'Compare click-coordinate scatter against low-confidence verbatims before shipping.',
-        chapterId: displayChapters[Math.min(1, displayChapters.length - 1)]?.id || activeChapter.id,
+        chapterId: displayChapters[Math.min(1, displayChapters.length - 1)]?.id,
       });
     }
 
-    return splits.length > 0 ? splits : SEGMENT_SPLITS;
-  }, [activeAnalysis, allProjectInsights, projectResponses, project, displayChapters, activeChapter]);
+    return splits;
+  }, [allProjectInsights, projectResponses, project, displayChapters]);
 
   const handleLogInsight = (e: React.FormEvent) => {
     e.preventDefault();
@@ -510,7 +413,7 @@ const ProjectInsights: React.FC = () => {
         </div>
         <h1 className="text-2xl font-bold text-slate-950 mt-1">{project.name}</h1>
         <p className="text-xs text-slate-700 mt-1">
-          {project.method} · {project.participants} participants · {project.neutralityScore}% Script Neutrality · Privacy Shield Enforced (UK/EU Zero-PII)
+          {project.method} · {project.participants} participants · {project.neutralityScore}% Script Neutrality · Automatic Text PII Redaction
         </p>
         {project.objective && (
           <p className="text-xs text-slate-800 mt-2 leading-relaxed">
@@ -796,7 +699,7 @@ const ProjectInsights: React.FC = () => {
                         type="button"
                         onClick={async () => {
                           const url = new URL(window.location.href);
-                          url.searchParams.set('chapter', activeChapter.id);
+                          if (activeChapter?.id) url.searchParams.set('chapter', activeChapter.id);
                           try {
                             const res = await exportInsightToLinear(
                               insight,
@@ -832,7 +735,7 @@ const ProjectInsights: React.FC = () => {
                         type="button"
                         onClick={async () => {
                           const url = new URL(window.location.href);
-                          url.searchParams.set('chapter', activeChapter.id);
+                          if (activeChapter?.id) url.searchParams.set('chapter', activeChapter.id);
                           try {
                             const res = await exportInsightToJira(
                               insight,
@@ -868,7 +771,7 @@ const ProjectInsights: React.FC = () => {
                         type="button"
                         onClick={async () => {
                           const url = new URL(window.location.href);
-                          url.searchParams.set('chapter', activeChapter.id);
+                          if (activeChapter?.id) url.searchParams.set('chapter', activeChapter.id);
                           try {
                             const res = await notifySlackInsight(
                               insight,
@@ -994,25 +897,27 @@ const ProjectInsights: React.FC = () => {
                   <Upload className="w-3.5 h-3.5" />
                   <span>Upload Clip</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const url = new URL(window.location.href);
-                    url.searchParams.set('chapter', activeChapter.id);
-                    void navigator.clipboard.writeText(url.toString());
-                    setCopiedClipLink(true);
-                    window.setTimeout(() => setCopiedClipLink(false), 2000);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)] text-[var(--sys-on-surface)] hover:bg-[var(--sys-surface-low)] cursor-pointer whitespace-nowrap"
-                >
-                  {copiedClipLink ? (
-                    <Check className="w-3.5 h-3.5 text-[var(--sys-primary)]" />
-                  ) : (
-                    <Link2 className="w-3.5 h-3.5" />
-                  )}
-                  <span>{copiedClipLink ? 'Copied' : 'Copy Clip Link'}</span>
-                </button>
-                {!isAudioUpload && (
+                {activeChapter && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const url = new URL(window.location.href);
+                      url.searchParams.set('chapter', activeChapter.id);
+                      void navigator.clipboard.writeText(url.toString());
+                      setCopiedClipLink(true);
+                      window.setTimeout(() => setCopiedClipLink(false), 2000);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-[var(--sys-radius-sm)] border border-[var(--sys-outline-variant)] text-[var(--sys-on-surface)] hover:bg-[var(--sys-surface-low)] cursor-pointer whitespace-nowrap"
+                  >
+                    {copiedClipLink ? (
+                      <Check className="w-3.5 h-3.5 text-[var(--sys-primary)]" />
+                    ) : (
+                      <Link2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiedClipLink ? 'Copied' : 'Copy Clip Link'}</span>
+                  </button>
+                )}
+                {!isAudioUpload && uploadedMediaUrl && (
                   <>
                     <button
                       type="button"
@@ -1068,12 +973,11 @@ const ProjectInsights: React.FC = () => {
                 </div>
                 <audio controls src={uploadedMediaUrl} className="w-full" />
               </div>
-            ) : (
+            ) : uploadedMediaUrl ? (
               <div className="rounded-[var(--sys-radius-md)] overflow-hidden border border-[var(--sys-outline-variant)] relative aspect-video bg-[#0B0C10]">
                 <video
                   ref={videoRef}
-                  src={uploadedMediaUrl || HIGHLIGHT_REEL_VIDEO_URL}
-                  poster={ASSETS.heroStudio}
+                  src={uploadedMediaUrl}
                   controls
                   muted={isMuted}
                   playsInline
@@ -1098,83 +1002,117 @@ const ProjectInsights: React.FC = () => {
                   }}
                   className="w-full h-full object-cover cursor-pointer"
                 />
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent flex flex-col justify-end p-5 md:p-6 text-white">
-                  <div className="flex items-center gap-2 text-xs font-mono text-white/80 tabular-nums mb-1.5">
-                    <span className="px-1.5 py-0.5 rounded bg-white/15 text-white font-semibold">
-                      {activeChapter.time}
-                    </span>
-                    <span>·</span>
-                    <span>{activeChapter.speaker}</span>
-                    <span>·</span>
-                    <span>{isPlaying ? 'Playing' : 'Paused'}</span>
+                {activeChapter && (
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent flex flex-col justify-end p-5 md:p-6 text-white">
+                    <div className="flex items-center gap-2 text-xs font-mono text-white/80 tabular-nums mb-1.5">
+                      <span className="px-1.5 py-0.5 rounded bg-white/15 text-white font-semibold">
+                        {activeChapter.time}
+                      </span>
+                      <span>·</span>
+                      <span>{activeChapter.speaker}</span>
+                      <span>·</span>
+                      <span>{isPlaying ? 'Playing' : 'Paused'}</span>
+                    </div>
+                    <p className="text-sm md:text-base font-medium leading-relaxed max-w-2xl">
+                      {activeChapter.quote}
+                    </p>
+                    <div className="pointer-events-auto relative mt-3.5 h-1.5 w-full rounded-full bg-white/20">
+                      <div
+                        className="h-full rounded-full bg-white transition-all duration-150"
+                        style={{ width: `${videoProgress}%` }}
+                      />
+                      {displayChapters.map((chapter, idx) => {
+                        const leftPct = Math.min(92, Math.max(4, idx * 24 + 4));
+                        const isCurrent = chapter.id === activeChapter.id;
+                        return (
+                          <button
+                            key={chapter.id}
+                            type="button"
+                            title={`${chapter.time} · ${chapter.label}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveChapterId(chapter.id);
+                              setSearchParams({ chapter: chapter.id }, { replace: true });
+                              const video = videoRef.current;
+                              if (video) {
+                                video.currentTime = chapter.startSeconds;
+                                void video.play();
+                              }
+                            }}
+                            style={{ left: `${leftPct}%` }}
+                            className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full border border-[#0B0C10] transition-transform cursor-pointer hover:scale-125 ${
+                              isCurrent ? 'bg-[var(--sys-primary)] scale-125' : 'bg-white/85'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
                   </div>
-                  <p className="text-sm md:text-base font-medium leading-relaxed max-w-2xl">
-                    {activeChapter.quote}
+                )}
+              </div>
+            ) : (
+              <div className="rounded-[var(--sys-radius-md)] border border-dashed border-[var(--sys-outline)] bg-[var(--sys-surface-low)] p-8 text-center space-y-3">
+                <div className="mx-auto w-10 h-10 rounded-full bg-[var(--sys-surface-container)] flex items-center justify-center text-[var(--sys-on-surface-tertiary)]">
+                  <Video className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-[var(--sys-on-surface)]">
+                    No session recording uploaded yet
                   </p>
-                  {/* Interactive Scrubber with Chapter Markers */}
-                  <div className="pointer-events-auto relative mt-3.5 h-1.5 w-full rounded-full bg-white/20">
-                    <div
-                      className="h-full rounded-full bg-white transition-all duration-150"
-                      style={{ width: `${videoProgress}%` }}
-                    />
-                    {displayChapters.map((chapter, idx) => {
-                      const leftPct = Math.min(92, Math.max(4, idx * 24 + 4));
-                      const isCurrent = chapter.id === activeChapter.id;
-                      return (
-                        <button
-                          key={chapter.id}
-                          type="button"
-                          title={`${chapter.time} · ${chapter.label}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setActiveChapterId(chapter.id);
-                            setSearchParams({ chapter: chapter.id }, { replace: true });
-                            const video = videoRef.current;
-                            if (video) {
-                              video.currentTime = chapter.startSeconds;
-                              void video.play();
-                            }
-                          }}
-                          style={{ left: `${leftPct}%` }}
-                          className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full border border-[#0B0C10] transition-transform cursor-pointer hover:scale-125 ${
-                            isCurrent ? 'bg-[var(--sys-primary)] scale-125' : 'bg-white/85'
-                          }`}
-                        />
-                      );
-                    })}
-                  </div>
+                  <p className="text-xs text-[var(--sys-on-surface-secondary)] max-w-md mx-auto">
+                    Upload an audio or video clip—or record in the Booth—to generate a scrubbed transcript, timestamped chapters, and highlight playback.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowUploadModal(true)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sys-btn-primary cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload Recording</span>
+                  </button>
+                  <Link
+                    to={`/dashboard/projects/${project.id}/record`}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sys-btn-secondary no-underline"
+                  >
+                    <Video className="w-3.5 h-3.5" />
+                    <span>Open Recording Booth</span>
+                  </Link>
                 </div>
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {displayChapters.map((chapter) => {
-                const active = chapter.id === activeChapter.id;
-                return (
-                  <button
-                    key={chapter.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveChapterId(chapter.id);
-                      setSearchParams({ chapter: chapter.id }, { replace: true });
-                      const video = videoRef.current;
-                      if (video) {
-                        video.currentTime = chapter.startSeconds;
-                        void video.play();
-                      }
-                    }}
-                    className={`text-left p-3.5 rounded-[var(--sys-radius-sm)] border transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-[var(--sys-primary-container)] border-[var(--sys-primary)] text-[var(--sys-on-primary-container)]'
-                        : 'bg-[var(--sys-surface-low)] border-[var(--sys-outline-variant)] text-[var(--sys-on-surface)] hover:border-[var(--sys-outline)]'
-                    }`}
-                  >
-                    <p className="text-xs font-mono font-semibold tabular-nums">{chapter.time}</p>
-                    <p className="text-xs font-semibold mt-1 truncate">{chapter.label}</p>
-                  </button>
-                );
-              })}
-            </div>
+            {displayChapters.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {displayChapters.map((chapter) => {
+                  const active = activeChapter ? chapter.id === activeChapter.id : false;
+                  return (
+                    <button
+                      key={chapter.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveChapterId(chapter.id);
+                        setSearchParams({ chapter: chapter.id }, { replace: true });
+                        const video = videoRef.current;
+                        if (video) {
+                          video.currentTime = chapter.startSeconds;
+                          void video.play();
+                        }
+                      }}
+                      className={`text-left p-3.5 rounded-[var(--sys-radius-sm)] border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[var(--sys-primary-container)] border-[var(--sys-primary)] text-[var(--sys-on-primary-container)]'
+                          : 'bg-[var(--sys-surface-low)] border-[var(--sys-outline-variant)] text-[var(--sys-on-surface)] hover:border-[var(--sys-outline)]'
+                      }`}
+                    >
+                      <p className="text-xs font-mono font-semibold tabular-nums">{chapter.time}</p>
+                      <p className="text-xs font-semibold mt-1 truncate">{chapter.label}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {activeAnalysis?.transcript && (
               <div className="pt-4 border-t border-[var(--sys-outline-variant)] space-y-2.5">
@@ -1203,89 +1141,94 @@ const ProjectInsights: React.FC = () => {
             )}
 
             {/* Unified Behavioral & Video Event Timeline */}
-            <div className="pt-4 border-t border-[var(--sys-outline-variant)] space-y-3 tabular-nums">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[var(--sys-on-surface)]">
-                  Synchronized Behavioral &amp; Privacy Timeline
-                </span>
-                <div className="flex items-center gap-4 text-[11px] text-[var(--sys-on-surface-tertiary)]">
-                  <span className="inline-flex items-center gap-1">
-                    <MousePointerClick className="w-3 h-3 text-[var(--sys-danger-fg)]" />
-                    Hesitation Spike
+            {displayTimelineMarkers.length > 0 && (
+              <div className="pt-4 border-t border-[var(--sys-outline-variant)] space-y-3 tabular-nums">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--sys-on-surface)]">
+                    Session &amp; Redaction Timeline
                   </span>
-                  <span className="inline-flex items-center gap-1">
-                    <ShieldCheck className="w-3 h-3 text-[var(--sys-primary)]" />
-                    PII Redaction
-                  </span>
-                </div>
-              </div>
-
-              <div className="relative h-8 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] px-3 flex items-center">
-                <div className="w-full h-1 rounded-full bg-[var(--sys-outline-variant)] relative">
-                  <div
-                    className="h-full rounded-full bg-[var(--sys-primary)] transition-all duration-150"
-                    style={{ width: `${videoProgress}%` }}
-                  />
-                  {displayTimelineMarkers.map((marker) => {
-                    const isSelected = marker.id === selectedTimelineId;
-                    return (
-                      <button
-                        key={marker.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedTimelineId(marker.id);
-                          setActiveChapterId(marker.chapterId);
-                          setSearchParams({ chapter: marker.chapterId }, { replace: true });
-                          const video = videoRef.current;
-                          if (video) {
-                            video.currentTime = marker.startSeconds;
-                            void video.play();
-                          }
-                        }}
-                        style={{ left: `${marker.pct}%` }}
-                        title={`${marker.time} · ${marker.label}`}
-                        className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full border-2 border-[var(--sys-surface-lowest)] transition-transform cursor-pointer hover:scale-125 ${
-                          isSelected ? 'scale-125 ring-2 ring-[var(--sys-primary)]/40' : ''
-                        }`}
-                      >
-                        <span
-                          className="block w-full h-full rounded-full"
-                          style={{
-                            backgroundColor:
-                              marker.kind === 'hesitation'
-                                ? 'var(--sys-danger-fg)'
-                                : marker.kind === 'redaction'
-                                ? 'var(--sys-primary)'
-                                : 'var(--sys-success-fg)',
-                          }}
-                        />
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {(() => {
-                const selectedMarker =
-                  displayTimelineMarkers.find((m) => m.id === selectedTimelineId) ||
-                  displayTimelineMarkers[0];
-                return (
-                  <div className="p-3.5 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                    <div className="space-y-0.5">
-                      <p className="font-semibold text-[var(--sys-on-surface)]">
-                        <span className="font-mono text-[var(--sys-primary)] mr-2">
-                          {selectedMarker.time}
-                        </span>
-                        {selectedMarker.label}
-                      </p>
-                      <p className="text-[var(--sys-on-surface-secondary)]">
-                        {selectedMarker.detail}
-                      </p>
-                    </div>
+                  <div className="flex items-center gap-4 text-[11px] text-[var(--sys-on-surface-tertiary)]">
+                    <span className="inline-flex items-center gap-1">
+                      <MousePointerClick className="w-3 h-3 text-[var(--sys-danger-fg)]" />
+                      Critical Finding
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <ShieldCheck className="w-3 h-3 text-[var(--sys-primary)]" />
+                      PII Redaction
+                    </span>
                   </div>
-                );
-              })()}
-            </div>
+                </div>
+
+                <div className="relative h-8 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] px-3 flex items-center">
+                  <div className="w-full h-1 rounded-full bg-[var(--sys-outline-variant)] relative">
+                    <div
+                      className="h-full rounded-full bg-[var(--sys-primary)] transition-all duration-150"
+                      style={{ width: `${videoProgress}%` }}
+                    />
+                    {displayTimelineMarkers.map((marker) => {
+                      const isSelected = marker.id === (selectedTimelineId || displayTimelineMarkers[0]?.id);
+                      return (
+                        <button
+                          key={marker.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedTimelineId(marker.id);
+                            if (marker.chapterId) {
+                              setActiveChapterId(marker.chapterId);
+                              setSearchParams({ chapter: marker.chapterId }, { replace: true });
+                            }
+                            const video = videoRef.current;
+                            if (video) {
+                              video.currentTime = marker.startSeconds;
+                              void video.play();
+                            }
+                          }}
+                          style={{ left: `${marker.pct}%` }}
+                          title={`${marker.time} · ${marker.label}`}
+                          className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full border-2 border-[var(--sys-surface-lowest)] transition-transform cursor-pointer hover:scale-125 ${
+                            isSelected ? 'scale-125 ring-2 ring-[var(--sys-primary)]/40' : ''
+                          }`}
+                        >
+                          <span
+                            className="block w-full h-full rounded-full"
+                            style={{
+                              backgroundColor:
+                                marker.kind === 'hesitation'
+                                  ? 'var(--sys-danger-fg)'
+                                  : marker.kind === 'redaction'
+                                  ? 'var(--sys-primary)'
+                                  : 'var(--sys-success-fg)',
+                            }}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {(() => {
+                  const selectedMarker =
+                    displayTimelineMarkers.find((m) => m.id === selectedTimelineId) ||
+                    displayTimelineMarkers[0];
+                  if (!selectedMarker) return null;
+                  return (
+                    <div className="p-3.5 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                      <div className="space-y-0.5">
+                        <p className="font-semibold text-[var(--sys-on-surface)]">
+                          <span className="font-mono text-[var(--sys-primary)] mr-2">
+                            {selectedMarker.time}
+                          </span>
+                          {selectedMarker.label}
+                        </p>
+                        <p className="text-[var(--sys-on-surface-secondary)]">
+                          {selectedMarker.detail}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
           </section>
 
           {/* Segment Splits & Contradiction Detector */}
@@ -1297,59 +1240,68 @@ const ProjectInsights: React.FC = () => {
                   <span>Segment Splits &amp; Conflicting Evidence</span>
                 </h2>
                 <p className="text-xs text-[var(--sys-on-surface-tertiary)] mt-1">
-                  Opposing participant signals surfaced across segments so teams don’t average away critical trade-offs.
+                  Opposing participant signals surfaced across cohorts so teams don’t average away critical trade-offs.
                 </p>
               </div>
             </div>
 
-            <div className="space-y-3">
-              {displaySegmentSplits.map((split) => (
-                <div
-                  key={split.id}
-                  className="p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-3"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold text-[var(--sys-on-surface)]">{split.topic}</h3>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveChapterId(split.chapterId);
-                        setSearchParams({ chapter: split.chapterId }, { replace: true });
-                        const ch = displayChapters.find((c) => c.id === split.chapterId);
-                        if (ch && videoRef.current) {
-                          videoRef.current.currentTime = ch.startSeconds;
-                          void videoRef.current.play();
-                        }
-                      }}
-                      className="text-xs font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
-                    >
-                      Jump to clip →
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                    <div className="p-3 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)] space-y-1">
-                      <p className="font-semibold text-[var(--sys-on-surface)]">
-                        {split.segmentA.name} ·{' '}
-                        <span className="font-mono text-[var(--sys-primary)]">{split.segmentA.share}</span>
-                      </p>
-                      <p className="text-[var(--sys-on-surface-secondary)]">{split.segmentA.stance}</p>
+            {displaySegmentSplits.length === 0 ? (
+              <div className="p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] text-xs text-[var(--sys-on-surface-secondary)]">
+                No conflicting segment signals detected yet. Log both critical and positive insights—or collect varied participant confidence scores—to compare cohorts here.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {displaySegmentSplits.map((split) => (
+                  <div
+                    key={split.id}
+                    className="p-4 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-[var(--sys-on-surface)]">{split.topic}</h3>
+                      {split.chapterId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!split.chapterId) return;
+                            setActiveChapterId(split.chapterId);
+                            setSearchParams({ chapter: split.chapterId }, { replace: true });
+                            const ch = displayChapters.find((c) => c.id === split.chapterId);
+                            if (ch && videoRef.current) {
+                              videoRef.current.currentTime = ch.startSeconds;
+                              void videoRef.current.play();
+                            }
+                          }}
+                          className="text-xs font-semibold text-[var(--sys-primary)] hover:underline cursor-pointer"
+                        >
+                          Jump to clip →
+                        </button>
+                      )}
                     </div>
-                    <div className="p-3 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)] space-y-1">
-                      <p className="font-semibold text-[var(--sys-on-surface)]">
-                        {split.segmentB.name} ·{' '}
-                        <span className="font-mono text-[var(--sys-warning-fg)]">{split.segmentB.share}</span>
-                      </p>
-                      <p className="text-[var(--sys-on-surface-secondary)]">{split.segmentB.stance}</p>
-                    </div>
-                  </div>
 
-                  <p className="text-xs font-medium text-[var(--sys-on-surface-tertiary)]">
-                    Business Impact: <span className="text-[var(--sys-on-surface)]">{split.impact}</span>
-                  </p>
-                </div>
-              ))}
-            </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                      <div className="p-3 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)] space-y-1">
+                        <p className="font-semibold text-[var(--sys-on-surface)]">
+                          {split.segmentA.name} ·{' '}
+                          <span className="font-mono text-[var(--sys-primary)]">{split.segmentA.share}</span>
+                        </p>
+                        <p className="text-[var(--sys-on-surface-secondary)]">{split.segmentA.stance}</p>
+                      </div>
+                      <div className="p-3 rounded-[var(--sys-radius-sm)] bg-[var(--sys-surface-lowest)] border border-[var(--sys-outline-variant)] space-y-1">
+                        <p className="font-semibold text-[var(--sys-on-surface)]">
+                          {split.segmentB.name} ·{' '}
+                          <span className="font-mono text-[var(--sys-warning-fg)]">{split.segmentB.share}</span>
+                        </p>
+                        <p className="text-[var(--sys-on-surface-secondary)]">{split.segmentB.stance}</p>
+                      </div>
+                    </div>
+
+                    <p className="text-xs font-medium text-[var(--sys-on-surface-tertiary)]">
+                      Impact: <span className="text-[var(--sys-on-surface)]">{split.impact}</span>
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
 
           {/* Live Participant Submissions (/s/:studyId) */}
@@ -1442,32 +1394,38 @@ const ProjectInsights: React.FC = () => {
           {/* Thematic Analysis */}
           <section className="rounded-[var(--sys-radius-lg)] sys-surface-lowest p-6 space-y-5">
             <h2 className="text-base font-bold text-[var(--sys-on-surface)]">Thematic Breakdown</h2>
-            <div className="space-y-4 tabular-nums">
-              {displayThemes.map((theme) => (
-                <div key={theme.name} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-[var(--sys-on-surface)]">{theme.name}</span>
-                    <span className="font-mono text-[var(--sys-on-surface-tertiary)]">
-                      {theme.count} · {theme.sentiment}
-                    </span>
+            {displayThemes.length === 0 ? (
+              <p className="text-xs text-[var(--sys-on-surface-secondary)] leading-relaxed">
+                No themes extracted yet. Upload or synthesise a session recording to generate theme frequencies and sentiment.
+              </p>
+            ) : (
+              <div className="space-y-4 tabular-nums">
+                {displayThemes.map((theme) => (
+                  <div key={theme.name} className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-[var(--sys-on-surface)]">{theme.name}</span>
+                      <span className="font-mono text-[var(--sys-on-surface-tertiary)]">
+                        {theme.count} · {theme.sentiment}
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-[var(--sys-surface-container)] overflow-hidden">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${Math.min(100, Math.round((theme.count / themeMaxCount) * 100))}%`,
+                          backgroundColor:
+                            theme.sentiment === 'Positive'
+                              ? 'var(--sys-success-fg)'
+                              : theme.sentiment === 'Negative'
+                              ? 'var(--sys-danger-fg)'
+                              : 'var(--sys-primary)',
+                        }}
+                      />
+                    </div>
                   </div>
-                  <div className="h-2 rounded-full bg-[var(--sys-surface-container)] overflow-hidden">
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${Math.min(100, Math.round((theme.count / themeMaxCount) * 100))}%`,
-                        backgroundColor:
-                          theme.sentiment === 'Positive'
-                            ? 'var(--sys-success-fg)'
-                            : theme.sentiment === 'Negative'
-                            ? 'var(--sys-danger-fg)'
-                            : 'var(--sys-primary)',
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </section>
 
           {/* Study Questionnaire Manager */}

@@ -812,7 +812,7 @@ export const mockInboxMessages: InboxMessage[] = [
         id: 'm1-1',
         author: 'Sarah Chen',
         time: '2:11 PM',
-        body: 'Hi team — I ran the browser audio check and confirmed Privacy Shield masking on my secondary monitor. I will join the session link 5 minutes early.',
+        body: 'Hi team — I ran the browser audio check and everything looks clear on my secondary monitor. I will join the session link 5 minutes early.',
       },
       {
         id: 'm1-2',

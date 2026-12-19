@@ -7,7 +7,7 @@ LyndaPlus is a high-end, AI-powered user research platform designed to deliver d
 ## ✨ Key Features
 
 - **🕵️ Observer Bias Detector (Gemini 1.5 Pro)**: Real-time auditing of research questions to ensure neutrality and objective data collection.
-- **🛡️ Privacy Shield (Gemini 3.1 Flash)**: In-buffer, real-time PII masking (Face, Documents, Screen) during participant sessions.
+- **🛡️ Automatic Text PII Redaction**: Shared browser/server deterministic scrubbing for emails, checksum-validated IBANs, Luhn-validated cards, phone numbers, UK NI numbers, sort codes, and postcodes in written responses, notes, and transcripts.
 - **📊 Multimodal Synthesis Dashboard**: Automated thematic analysis, interactive heatmaps, and card-sort dendrograms for rapid synthesis.
 - **🚀 Video-to-Insight**: AI-curated highlight reels from hours of qualitative footage.
 

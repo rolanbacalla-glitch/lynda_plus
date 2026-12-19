@@ -100,7 +100,7 @@ export function buildStudyBriefMarkdown(
     `- Status: ${project.status}`,
     `- Human Participants: ${project.participants} / ${project.targetParticipants}`,
     `- Script Neutrality Score: ${project.neutralityScore}/100`,
-    `- Privacy Shield: Preview Mode (Visual Overlay Only — Full Media Redaction Planned)`,
+    `- Text PII Redaction: Automatic on written responses, notes, and transcripts`,
     `- Exported: ${new Date().toISOString()}`,
     '',
     '## Study Objective',

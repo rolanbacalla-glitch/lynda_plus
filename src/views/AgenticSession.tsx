@@ -5,8 +5,6 @@ import {
   Camera,
   CameraOff,
   Check,
-  Eye,
-  EyeOff,
   ListChecks,
   Loader2,
   Mic,
@@ -16,7 +14,6 @@ import {
   Send,
   Sparkles,
 } from 'lucide-react';
-import PrivacyOverlay from '../components/PrivacyOverlay';
 import BiasPanel from '../components/BiasPanel';
 import { useResearch } from '../contexts/ResearchContext';
 import { useAuth } from '../hooks/useAuth';
@@ -68,27 +65,7 @@ const SUGGESTED_FOLLOWUPS = [
   'Walk me through what made you pause before selecting the plan tier.',
 ];
 
-const INITIAL_TRANSCRIPT: TranscriptEntry[] = [
-  {
-    id: 'tr1',
-    speaker: 'Participant',
-    time: '12:44',
-    text: 'I am looking for where to enter my street address manually, because my studio suite does not show up in postal autocomplete.',
-    note: 'Friction noted',
-  },
-  {
-    id: 'tr2',
-    speaker: 'Moderator',
-    time: '12:45',
-    text: 'Thank you for sharing that. What did you expect to happen after typing the first few letters?',
-  },
-  {
-    id: 'tr3',
-    speaker: 'Participant',
-    time: '12:46',
-    text: 'Usually there is a secondary link right beneath the dropdown that lets me expand street, city, and postcode fields.',
-  },
-];
+const INITIAL_TRANSCRIPT: TranscriptEntry[] = [];
 
 const AgenticSession: React.FC = () => {
   const { projectId } = useParams();
@@ -101,8 +78,7 @@ const AgenticSession: React.FC = () => {
     (s) => s.projectId === project?.id && s.status === 'Live'
   );
 
-  const [showPrivacyShield, setShowPrivacyShield] = useState(true);
-  const [elapsedSeconds, setElapsedSeconds] = useState(765); // 12:45
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [transcript, setTranscript] = useState<TranscriptEntry[]>(INITIAL_TRANSCRIPT);
   const [askedGuideIndices, setAskedGuideIndices] = useState<Record<number, boolean>>({});
   const [suggestionIdx, setSuggestionIdx] = useState(0);
@@ -411,7 +387,7 @@ const AgenticSession: React.FC = () => {
         'Participant highlighted friction during this live moderated walkthrough.',
       severity: 'Opportunity',
       clipTime: formatTimer(elapsedSeconds),
-      participantName: activeSession?.participantName || 'Sarah Chen',
+      participantName: activeSession?.participantName || 'Participant',
       mentions: 1,
     });
     setSavedNotice(true);
@@ -434,7 +410,7 @@ const AgenticSession: React.FC = () => {
       const formattedTranscript = transcript
         .map((entry) => `[${entry.time}] ${entry.speaker}: ${entry.text}`)
         .join('\n');
-      const participantName = activeSession?.participantName || 'Sarah Chen';
+      const participantName = activeSession?.participantName || 'Participant';
 
       const result = await synthesizeTranscript({
         projectId: project.id,
@@ -494,7 +470,7 @@ const AgenticSession: React.FC = () => {
           </Link>
           <h1 className="text-2xl font-bold text-[var(--sys-on-surface)]">{project.name}</h1>
           <p className="text-xs text-[var(--sys-on-surface-secondary)] font-mono tabular-nums">
-            Live Session · {activeSession?.participantName || 'Sarah Chen'} · Elapsed{' '}
+            Live Session · {activeSession?.participantName || 'Participant'} · Elapsed{' '}
             {formatTimer(elapsedSeconds)}
           </p>
         </div>
@@ -507,15 +483,6 @@ const AgenticSession: React.FC = () => {
           >
             {isCameraActive ? <CameraOff className="w-3.5 h-3.5" /> : <Camera className="w-3.5 h-3.5" />}
             <span>{isCameraActive ? 'Stop Camera' : 'Enable Camera'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowPrivacyShield((v) => !v)}
-            className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 text-xs sys-btn-secondary whitespace-nowrap cursor-pointer"
-          >
-            {showPrivacyShield ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-            <span>{showPrivacyShield ? 'Privacy Shield On' : 'Privacy Shield Off'}</span>
           </button>
 
           <button
@@ -573,7 +540,6 @@ const AgenticSession: React.FC = () => {
               referrerPolicy="no-referrer"
               className="w-full h-full object-contain opacity-95"
             />
-            {showPrivacyShield && <PrivacyOverlay />}
 
             {isCameraActive && (
               <div className="absolute top-4 right-4 z-30 w-40 aspect-video rounded-[var(--sys-radius-md)] overflow-hidden border border-white/25 bg-black shadow-lg">
@@ -591,10 +557,10 @@ const AgenticSession: React.FC = () => {
               <div className="flex items-center gap-3">
                 <span className="font-mono font-semibold">{formatTimer(elapsedSeconds)}</span>
                 <span aria-hidden="true" className="opacity-40">·</span>
-                <span>{activeSession?.participantName || 'Sarah Chen'} (Live Stimulus)</span>
+                <span>{activeSession?.participantName || 'Participant'} (Live Stimulus)</span>
               </div>
               <span className="font-mono opacity-80">
-                {isCameraActive ? 'Camera Active' : showPrivacyShield ? 'Privacy Shield Active' : 'Live Monitor'}
+                {isCameraActive ? 'Camera Active' : 'Live Monitor'}
               </span>
             </div>
           </div>
@@ -625,37 +591,43 @@ const AgenticSession: React.FC = () => {
             </div>
 
             <div className="p-5 space-y-4 max-h-[340px] overflow-y-auto">
-              {transcript.map((entry) => (
-                <div key={entry.id} className="flex items-start gap-3.5">
-                  <div
-                    className={`w-8 h-8 rounded-[var(--sys-radius-sm)] flex items-center justify-center text-xs font-bold shrink-0 ${
-                      entry.speaker === 'Moderator'
-                        ? 'bg-[var(--sys-primary-container)] text-[var(--sys-on-primary-container)]'
-                        : 'bg-[var(--sys-surface-container)] text-[var(--sys-on-surface)]'
-                    }`}
-                  >
-                    {entry.speaker === 'Moderator' ? 'M' : 'P'}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 text-xs text-[var(--sys-on-surface-tertiary)] tabular-nums">
-                      <span className="font-semibold text-[var(--sys-on-surface)]">
-                        {entry.speaker}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono">{entry.time}</span>
-                      {entry.note && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="text-[var(--sys-primary)] font-medium">{entry.note}</span>
-                        </>
-                      )}
+              {transcript.length === 0 ? (
+                <p className="text-xs text-[var(--sys-on-surface-tertiary)] py-6 text-center">
+                  No transcript lines logged yet. Type notes below or use Voice Dictate to capture dialogue in real time.
+                </p>
+              ) : (
+                transcript.map((entry) => (
+                  <div key={entry.id} className="flex items-start gap-3.5">
+                    <div
+                      className={`w-8 h-8 rounded-[var(--sys-radius-sm)] flex items-center justify-center text-xs font-bold shrink-0 ${
+                        entry.speaker === 'Moderator'
+                          ? 'bg-[var(--sys-primary-container)] text-[var(--sys-on-primary-container)]'
+                          : 'bg-[var(--sys-surface-container)] text-[var(--sys-on-surface)]'
+                      }`}
+                    >
+                      {entry.speaker === 'Moderator' ? 'M' : 'P'}
                     </div>
-                    <p className="text-sm text-[var(--sys-on-surface-secondary)] leading-relaxed mt-1">
-                      {entry.text}
-                    </p>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 text-xs text-[var(--sys-on-surface-tertiary)] tabular-nums">
+                        <span className="font-semibold text-[var(--sys-on-surface)]">
+                          {entry.speaker}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono">{entry.time}</span>
+                        {entry.note && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[var(--sys-primary)] font-medium">{entry.note}</span>
+                          </>
+                        )}
+                      </div>
+                      <p className="text-sm text-[var(--sys-on-surface-secondary)] leading-relaxed mt-1">
+                        {entry.text}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
 
             <form

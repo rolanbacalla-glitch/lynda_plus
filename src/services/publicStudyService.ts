@@ -92,7 +92,9 @@ export interface SubmitPublicResponseInput {
 export async function submitPublicStudyResponse(
   input: SubmitPublicResponseInput
 ): Promise<{ response: StudyResponse; persistedToCloud: boolean }> {
-  const { scrubbed, redactionCount } = scrubPii(input.responseText);
+  const responseScrub = scrubPii(input.responseText);
+  const scrubbed = responseScrub.scrubbed;
+  let totalRedactions = responseScrub.redactionCount;
   const rand = Math.random().toString(36).replace(/[^a-z0-9]/gi, '').slice(0, 6);
   const id = `resp_${Date.now()}_${rand}`;
 
@@ -115,11 +117,23 @@ export async function submitPublicStudyResponse(
     typeof input.firstClickMs === 'number' && Number.isFinite(input.firstClickMs) && input.firstClickMs >= 0
       ? Math.min(600000, Math.round(input.firstClickMs))
       : undefined;
-  const safeImpressionWords = sanitizeImpressionWords(input.impressionWords);
-  const safeTaskResults = sanitizeTaskResults(input.taskResults)?.map((tr) => ({
-    ...tr,
-    note: tr.note ? scrubPii(tr.note).scrubbed.slice(0, 800) : '',
-  }));
+  const scrubbedImpressionInput = Array.isArray(input.impressionWords)
+    ? input.impressionWords.map((word) => {
+        const res = scrubPii(String(word || ''));
+        totalRedactions += res.redactionCount;
+        return res.scrubbed;
+      })
+    : undefined;
+  const safeImpressionWords = sanitizeImpressionWords(scrubbedImpressionInput);
+  const safeTaskResults = sanitizeTaskResults(input.taskResults)?.map((tr) => {
+    if (!tr.note) return { ...tr, note: '' };
+    const noteScrub = scrubPii(tr.note);
+    totalRedactions += noteScrub.redactionCount;
+    return {
+      ...tr,
+      note: noteScrub.scrubbed.slice(0, 800),
+    };
+  });
   const safeRecognitionIndex =
     typeof input.recognitionChoiceIndex === 'number' &&
     Number.isFinite(input.recognitionChoiceIndex) &&
@@ -141,7 +155,7 @@ export async function submitPublicStudyResponse(
     clickX,
     clickY,
     completionCode: clamp(input.completionCode, 40, 'LP-DEMO-2026'),
-    piiRedactedCount: Math.min(1000, Math.max(0, redactionCount)),
+    piiRedactedCount: Math.min(1000, Math.max(0, totalRedactions)),
     createdAtLabel: 'Just now',
     ...(safeFirstClickMs !== undefined ? { firstClickMs: safeFirstClickMs } : {}),
     ...(typeof input.hitTargetZone === 'boolean' ? { hitTargetZone: input.hitTargetZone } : {}),

@@ -1,36 +1,30 @@
-import React, { useMemo, useState } from 'react';
-import { Users, Check } from 'lucide-react';
+import React, { useState } from 'react';
+import { Check, ExternalLink } from 'lucide-react';
 import { useResearch } from '../contexts/ResearchContext';
-import { ASSETS } from '../data/mockData';
 
 const RecruitmentEngine: React.FC = () => {
   const { addCampaign } = useResearch();
-  const [campaignName, setCampaignName] = useState('Q2 Billing & Seats Discovery');
-  const [role, setRole] = useState('Senior Product Designer');
-  const [skills, setSkills] = useState('Figma, Design Systems, B2B SaaS');
-  const [experience, setExperience] = useState('Senior / Lead');
-  const [region, setRegion] = useState('Remote Global');
-  const [goal, setGoal] = useState(25);
+  const [campaignName, setCampaignName] = useState('');
+  const [role, setRole] = useState('');
+  const [skills, setSkills] = useState('');
+  const [region, setRegion] = useState('Europe & UK');
+  const [goal, setGoal] = useState(12);
   const [launched, setLaunched] = useState(false);
-
-  const estimatedPool = useMemo(() => {
-    const base = region === 'Remote Global' ? 68 : region === 'North America' ? 42 : 34;
-    const expMod = experience === 'Executive' ? -18 : experience === 'Senior / Lead' ? -6 : 12;
-    const skillCount = skills.split(',').filter((s) => s.trim()).length;
-    return Math.max(12, base + expMod - skillCount * 4);
-  }, [region, experience, skills]);
 
   const handleLaunch = (e: React.FormEvent) => {
     e.preventDefault();
     if (!campaignName.trim()) return;
     addCampaign({
       name: campaignName.trim(),
-      targetRole: role.trim() || 'Product Professional',
-      skills: skills.trim() || 'General SaaS',
+      targetRole: role.trim() || 'Target Participant',
+      skills: skills.trim() || 'General criteria',
       region,
       status: 'Sourcing',
-      goal,
+      goal: Math.max(1, goal),
     });
+    setCampaignName('');
+    setRole('');
+    setSkills('');
     setLaunched(true);
     window.setTimeout(() => setLaunched(false), 3000);
   };
@@ -43,14 +37,14 @@ const RecruitmentEngine: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[var(--sys-outline-variant)]">
         <div>
           <h2 className="text-lg font-bold text-[var(--sys-on-surface)]">
-            Audience Targeting Builder
+            External Panel &amp; Recruiting Brief Builder
           </h2>
           <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-0.5">
-            Define persona filters to estimate available verified panellists and launch sourcing.
+            Track target criteria and participant quotas locally, then invite participants via Prolific, Respondent, User Interviews, or your own customer list.
           </p>
         </div>
-        <span className="text-xs font-mono text-[var(--sys-on-surface-tertiary)] tabular-nums">
-          Pool: 12,400 verified members
+        <span className="text-xs font-mono text-[var(--sys-on-surface-tertiary)]">
+          BYO / External Panels
         </span>
       </div>
 
@@ -69,6 +63,7 @@ const RecruitmentEngine: React.FC = () => {
               required
               value={campaignName}
               onChange={(e) => setCampaignName(e.target.value)}
+              placeholder="e.g. Q2 Billing & Seats Discovery"
               className="w-full h-10 px-3.5 text-sm sys-input"
             />
           </div>
@@ -86,6 +81,7 @@ const RecruitmentEngine: React.FC = () => {
                 type="text"
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
+                placeholder="e.g. Senior Product Designer"
                 className="w-full h-10 px-3.5 text-sm sys-input"
               />
             </div>
@@ -95,38 +91,20 @@ const RecruitmentEngine: React.FC = () => {
                 htmlFor="target-skills"
                 className="block text-xs font-semibold text-[var(--sys-on-surface-secondary)]"
               >
-                Skills & Tools
+                Screening Criteria
               </label>
               <input
                 id="target-skills"
                 type="text"
                 value={skills}
                 onChange={(e) => setSkills(e.target.value)}
+                placeholder="e.g. Figma, B2B SaaS billing"
                 className="w-full h-10 px-3.5 text-sm sys-input"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="target-exp"
-                className="block text-xs font-semibold text-[var(--sys-on-surface-secondary)]"
-              >
-                Seniority
-              </label>
-              <select
-                id="target-exp"
-                value={experience}
-                onChange={(e) => setExperience(e.target.value)}
-                className="w-full h-10 px-3 text-sm sys-input"
-              >
-                <option value="Mid-Level">Mid-Level</option>
-                <option value="Senior / Lead">Senior / Lead</option>
-                <option value="Executive">Executive</option>
-              </select>
-            </div>
-
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label
                 htmlFor="target-region"
@@ -140,9 +118,9 @@ const RecruitmentEngine: React.FC = () => {
                 onChange={(e) => setRegion(e.target.value)}
                 className="w-full h-10 px-3 text-sm sys-input"
               >
+                <option value="Europe & UK">Europe &amp; UK</option>
                 <option value="Remote Global">Remote Global</option>
                 <option value="North America">North America</option>
-                <option value="Europe & UK">Europe & UK</option>
                 <option value="APAC">APAC</option>
               </select>
             </div>
@@ -152,13 +130,13 @@ const RecruitmentEngine: React.FC = () => {
                 htmlFor="target-goal"
                 className="block text-xs font-semibold text-[var(--sys-on-surface-secondary)]"
               >
-                Participant Goal
+                Participant Quota
               </label>
               <input
                 id="target-goal"
                 type="number"
-                min={5}
-                max={200}
+                min={1}
+                max={500}
                 value={goal}
                 onChange={(e) => setGoal(Number(e.target.value))}
                 className="w-full h-10 px-3.5 text-sm font-mono sys-input tabular-nums"
@@ -167,41 +145,34 @@ const RecruitmentEngine: React.FC = () => {
           </div>
         </div>
 
-        {/* Dynamic Match Estimator */}
+        {/* Honest External Panel Handoff Card */}
         <div className="lg:col-span-5 rounded-[var(--sys-radius-md)] bg-[var(--sys-surface-low)] border border-[var(--sys-outline-variant)] p-6 flex flex-col justify-between gap-6">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[var(--sys-on-surface-tertiary)]">
-                Estimated Match Pool
-              </span>
-              <Users className="w-4 h-4 text-[var(--sys-primary)]" />
-            </div>
-
-            <div className="tabular-nums">
-              <p className="text-3xl font-bold font-mono text-[var(--sys-on-surface)]">
-                {estimatedPool} matches
-              </p>
-              <p className="text-xs text-[var(--sys-on-surface-secondary)] mt-1">
-                Est. fill time: {estimatedPool > goal * 1.5 ? 'Under 12 hours' : '24–36 hours'} · 94% show-up reliability
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2 pt-2">
-              <div className="flex -space-x-2">
-                {[ASSETS.avatarSarah, ASSETS.avatarMarcus, ASSETS.avatarElena].map((src, i) => (
-                  <img
-                    key={i}
-                    src={src}
-                    alt="Matched verified panellist"
-                    referrerPolicy="no-referrer"
-                    className="w-8 h-8 rounded-full object-cover border-2 border-[var(--sys-surface-low)]"
-                  />
-                ))}
-              </div>
-              <span className="text-xs text-[var(--sys-on-surface-tertiary)] tabular-nums">
-                +{estimatedPool - 3} more verified panellists
-              </span>
-            </div>
+          <div className="space-y-3">
+            <p className="text-xs font-semibold text-[var(--sys-on-surface-tertiary)] uppercase tracking-wide">
+              How Recruiting Works
+            </p>
+            <p className="text-xs text-[var(--sys-on-surface-secondary)] leading-relaxed">
+              LyndaPlus does not resell a built-in participant marketplace. Save a campaign brief here to track quotas, then distribute your study&apos;s <span className="font-mono">/s/:studyId</span> link through your preferred panel with zero markup.
+            </p>
+            <ul className="space-y-2 text-xs pt-1">
+              {[
+                { name: 'Prolific', href: 'https://www.prolific.com/' },
+                { name: 'Respondent', href: 'https://www.respondent.io/' },
+                { name: 'User Interviews', href: 'https://www.userinterviews.com/' },
+              ].map((panel) => (
+                <li key={panel.name}>
+                  <a
+                    href={panel.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 font-medium text-[var(--sys-primary)] hover:underline"
+                  >
+                    <span>{panel.name}</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </li>
+              ))}
+            </ul>
           </div>
 
           <button
@@ -211,10 +182,10 @@ const RecruitmentEngine: React.FC = () => {
             {launched ? (
               <>
                 <Check className="w-4 h-4" />
-                <span>Campaign Launched</span>
+                <span>Campaign Brief Saved</span>
               </>
             ) : (
-              <span>Launch Sourcing Campaign</span>
+              <span>Save Campaign Brief</span>
             )}
           </button>
         </div>

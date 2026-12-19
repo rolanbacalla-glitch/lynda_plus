@@ -49,7 +49,7 @@ const IntegrationsHub: React.FC = () => {
   const linearMarkdownPayload = activeStudy
     ? [
         `## Research Evidence: ${activeStudy.name}`,
-        `Method: ${activeStudy.method} · Script Neutrality: ${activeStudy.neutralityScore}/100 · Privacy Shield: Enforced`,
+        `Method: ${activeStudy.method} · Script Neutrality: ${activeStudy.neutralityScore}/100 · Text PII Redaction: Automatic`,
         '',
         ...effectiveInsights.map(
           (i) =>

@@ -1280,7 +1280,7 @@ const PublicStudyRunner: React.FC = () => {
                       >
                         <ShieldCheck className="w-3.5 h-3.5" />
                         <span>
-                          Privacy Shield scrubbed {submissionMeta.piiRedactedCount} personal identifier
+                          Automatically redacted {submissionMeta.piiRedactedCount} text identifier
                           {submissionMeta.piiRedactedCount === 1 ? '' : 's'} before storage
                         </span>
                       </p>
